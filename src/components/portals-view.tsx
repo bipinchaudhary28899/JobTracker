@@ -1,0 +1,248 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import { ExternalLink, Info, MoreHorizontal, Pencil, Plus, Search, Star, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { NativeSelect } from "@/components/native-select";
+import { useQuickActions } from "@/components/quick-actions";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { deletePortal, recordPortalVisit, savePortal, togglePortalFavorite } from "@/lib/actions";
+import { PORTAL_CATEGORIES } from "@/lib/constants";
+import { cn } from "@/lib/utils";
+
+type Portal = {
+  id: string; name: string; url: string | null; category: string; first_explored: string | null;
+  last_visited: string | null; visits: number; jobs_discovered: number; is_favorite: boolean; is_preset: boolean;
+  notes: string | null; applications: number; callbacks: number; interviews: number; offers: number;
+};
+
+const fmt = (d: string | null) =>
+  d ? new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "Never";
+
+function favicon(url: string | null) {
+  try {
+    return url ? `https://www.google.com/s2/favicons?domain=${new URL(url).hostname}&sz=64` : null;
+  } catch {
+    return null;
+  }
+}
+
+export function PortalsView({ portals, today }: { portals: Portal[]; today: string }) {
+  const { openActivity } = useQuickActions();
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState("");
+  const [editing, setEditing] = useState<Portal | null | "new">(null);
+  const [, start] = useTransition();
+
+  const list = useMemo(
+    () => portals.filter((p) => (!cat || p.category === cat) && (!q || p.name.toLowerCase().includes(q.toLowerCase()))),
+    [portals, q, cat],
+  );
+
+  const open = (p: Portal) => {
+    // Opening a portal from here is an explicit action, so record the visit.
+    if (p.url) window.open(p.url, "_blank", "noopener,noreferrer");
+    start(async () => {
+      const res = await recordPortalVisit(p.id);
+      if (res.ok) toast.success(`Logged a visit to ${p.name}`, { description: "Counted toward today's square." });
+      else toast.error(res.error);
+    });
+  };
+
+  const totals = portals.reduce(
+    (t, p) => ({ apps: t.apps + p.applications, cb: t.cb + p.callbacks, iv: t.iv + p.interviews, used: t.used + (p.visits || p.applications ? 1 : 0) }),
+    { apps: 0, cb: 0, iv: 0, used: 0 },
+  );
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Career portals</h1>
+          <p className="text-sm text-muted-foreground">
+            {totals.used} of {portals.length} explored · {totals.apps} applications · {totals.cb} callbacks · {totals.iv} interviews
+          </p>
+        </div>
+        <Button onClick={() => setEditing("new")}><Plus /> Add portal</Button>
+      </div>
+
+      <div className="flex items-start gap-2.5 rounded-lg border border-border bg-secondary/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+        <Info className="mt-0.5 size-4 shrink-0" />
+        <p>
+          CareerQuest does not track your browsing. Visits are recorded only when you open a portal with <span className="text-foreground">Open</span> here or log an activity.
+          Applications, callbacks and interviews come from the applications you link to each portal.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <div className="relative min-w-52 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search portals…" className="pl-8" />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {["", ...PORTAL_CATEGORIES].map((c) => (
+            <button
+              key={c || "all"}
+              onClick={() => setCat(c)}
+              className={cn(
+                "rounded-full border px-3 py-1.5 text-xs transition-colors",
+                cat === c ? "border-transparent bg-foreground text-background" : "border-border text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {c || "All"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {list.map((p) => {
+          const icon = favicon(p.url);
+          const rate = p.applications ? Math.round((p.callbacks / p.applications) * 100) : null;
+          return (
+            <div key={p.id} className="surface group flex flex-col rounded-xl border border-border p-4 transition-colors hover:border-foreground/15">
+              <div className="flex items-start gap-3">
+                <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-secondary">
+                  {icon ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={icon} alt="" className="size-5" loading="lazy" />
+                  ) : (
+                    <span className="text-sm font-semibold">{p.name[0]}</span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate font-medium">{p.name}</p>
+                    <button
+                      onClick={() => start(async () => { await togglePortalFavorite(p.id); })}
+                      aria-label={p.is_favorite ? "Unfavourite" : "Favourite"}
+                      className="text-muted-foreground hover:text-amber-400"
+                    >
+                      <Star className={cn("size-3.5", p.is_favorite && "fill-amber-400 text-amber-400")} />
+                    </button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{p.category} · last visit {fmt(p.last_visited)}</p>
+                </div>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="size-7" aria-label="Portal actions"><MoreHorizontal /></Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => openActivity({ type: "searched_jobs", portalId: p.id })}>
+                      <Search /> Log jobs found
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setEditing(p)}><Pencil /> Edit</DropdownMenuItem>
+                    {!p.is_preset && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => start(async () => {
+                            const r = await deletePortal(p.id);
+                            if (r.ok) toast.success(`Removed ${p.name}`);
+                            else toast.error(r.error);
+                          })}
+                        >
+                          <Trash2 /> Remove
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+
+              <div className="mt-4 grid grid-cols-5 gap-1 text-center">
+                {[
+                  ["Visits", p.visits], ["Found", p.jobs_discovered], ["Applied", p.applications],
+                  ["Callbacks", p.callbacks], ["Interviews", p.interviews],
+                ].map(([l, v]) => (
+                  <div key={l as string} className="rounded-md bg-secondary/50 py-1.5">
+                    <p className="text-sm font-semibold tabular-nums">{v}</p>
+                    <p className="text-[10px] text-muted-foreground">{l}</p>
+                  </div>
+                ))}
+              </div>
+
+              {p.notes && <p className="mt-3 line-clamp-2 text-xs text-muted-foreground">{p.notes}</p>}
+
+              <div className="mt-auto flex items-center justify-between pt-4">
+                <span className="text-xs text-muted-foreground">
+                  {rate !== null ? <><span className="text-foreground">{rate}%</span> callback rate</> : p.first_explored ? `since ${fmt(p.first_explored)}` : "Not explored yet"}
+                  {p.offers ? <span className="ml-2 text-emerald-400">{p.offers} offer{p.offers > 1 ? "s" : ""}</span> : null}
+                </span>
+                {p.url && (
+                  <Button size="sm" variant="outline" onClick={() => open(p)}>
+                    Open <ExternalLink />
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {!list.length && <p className="py-12 text-center text-sm text-muted-foreground">No portals match.</p>}
+
+      <PortalDialog portal={editing} onClose={() => setEditing(null)} today={today} />
+    </div>
+  );
+}
+
+function PortalDialog({ portal, onClose }: { portal: Portal | null | "new"; onClose: () => void; today: string }) {
+  const [pending, start] = useTransition();
+  const [errors, setErrors] = useState<Record<string, string[]>>({});
+  const p = portal === "new" ? null : portal;
+  return (
+    <Dialog open={portal !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md" key={p?.id ?? "new"}>
+        <DialogHeader>
+          <DialogTitle>{p ? `Edit ${p.name}` : "Add a portal"}</DialogTitle>
+          <DialogDescription>Track any job board or company career page.</DialogDescription>
+        </DialogHeader>
+        <form
+          action={(fd) =>
+            start(async () => {
+              const res = await savePortal(p?.id ?? null, fd);
+              if (res.ok) { toast.success(p ? "Portal updated" : "Portal added"); onClose(); }
+              else { setErrors(res.fieldErrors ?? {}); toast.error(res.error); }
+            })
+          }
+          className="space-y-3"
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="pname" className="text-xs text-muted-foreground">Name</Label>
+            <Input id="pname" name="name" defaultValue={p?.name} placeholder="e.g. Razorpay Careers" required autoFocus />
+            {errors.name && <p className="text-xs text-destructive">{errors.name[0]}</p>}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="purl" className="text-xs text-muted-foreground">Website</Label>
+            <Input id="purl" name="url" type="url" defaultValue={p?.url ?? ""} placeholder="https://" />
+            {errors.url && <p className="text-xs text-destructive">{errors.url[0]}</p>}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pcat" className="text-xs text-muted-foreground">Category</Label>
+            <NativeSelect id="pcat" name="category" defaultValue={p?.category ?? "Company Careers"}>
+              {PORTAL_CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+            </NativeSelect>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pnotes" className="text-xs text-muted-foreground">Notes</Label>
+            <Textarea id="pnotes" name="notes" rows={3} defaultValue={p?.notes ?? ""} placeholder="Good for backend roles; set alerts for SDE 2" />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={pending}>{p ? "Save" : "Add portal"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

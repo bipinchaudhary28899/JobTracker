@@ -1,0 +1,378 @@
+"use client";
+
+import { createContext, useContext, useState, useTransition } from "react";
+import { ChevronDown, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { logActivity, saveApplication } from "@/lib/actions";
+import {
+  ACTIVITY_TYPES, EMPLOYMENT_TYPES, JOB_LEVELS, ROLE_CATEGORIES, STATUSES, TECH_SUGGESTIONS, WORK_MODES,
+} from "@/lib/constants";
+import { cn } from "@/lib/utils";
+import type { Application } from "@/db/schema";
+
+type Options = { portals: { id: string; name: string }[]; resumes: { id: string; name: string }[] };
+type Ctx = {
+  openApplication: (app?: Application) => void;
+  openActivity: (preset?: { type?: string; portalId?: string; day?: string }) => void;
+  options: Options;
+  today: string;
+};
+
+const QuickActionsContext = createContext<Ctx | null>(null);
+export const useQuickActions = () => {
+  const ctx = useContext(QuickActionsContext);
+  if (!ctx) throw new Error("useQuickActions outside provider");
+  return ctx;
+};
+
+export function QuickActionsProvider({ options, today, children }: { options: Options; today: string; children: React.ReactNode }) {
+  const [app, setApp] = useState<{ open: boolean; data?: Application; key: number }>({ open: false, key: 0 });
+  const [act, setAct] = useState<{ open: boolean; preset?: { type?: string; portalId?: string; day?: string }; key: number }>({ open: false, key: 0 });
+  return (
+    <QuickActionsContext.Provider
+      value={{
+        options,
+        today,
+        openApplication: (data) => setApp((s) => ({ open: true, data, key: s.key + 1 })),
+        openActivity: (preset) => setAct((s) => ({ open: true, preset, key: s.key + 1 })),
+      }}
+    >
+      {children}
+      <ApplicationDialog
+        key={`a${app.key}`}
+        open={app.open}
+        onOpenChange={(open) => setApp((s) => ({ ...s, open }))}
+        initial={app.data}
+        options={options}
+        today={today}
+      />
+      <ActivityDialog
+        key={`b${act.key}`}
+        open={act.open}
+        onOpenChange={(open) => setAct((s) => ({ ...s, open }))}
+        preset={act.preset}
+        options={options}
+        today={today}
+      />
+    </QuickActionsContext.Provider>
+  );
+}
+
+function Field({ label, name, error, className, children }: {
+  label: string; name: string; error?: string[]; className?: string; children: React.ReactNode;
+}) {
+  return (
+    <div className={cn("space-y-1.5", className)}>
+      <Label htmlFor={name} className="text-xs text-muted-foreground">{label}</Label>
+      {children}
+      {error?.[0] && <p className="text-xs text-destructive">{error[0]}</p>}
+    </div>
+  );
+}
+
+function ApplicationDialog({ open, onOpenChange, initial, options, today }: {
+  open: boolean; onOpenChange: (o: boolean) => void; initial?: Application; options: Options; today: string;
+}) {
+  const [pending, start] = useTransition();
+  const [errors, setErrors] = useState<Record<string, string[]>>({});
+  const [more, setMore] = useState(Boolean(initial));
+  const [tech, setTech] = useState<string[]>(initial?.techStack ?? []);
+  const [techDraft, setTechDraft] = useState("");
+  const v = (k: keyof Application) => (initial?.[k] ?? "") as string;
+
+  function submit(fd: FormData) {
+    fd.set("techStack", tech.join(","));
+    start(async () => {
+      const res = await saveApplication(initial?.id ?? null, fd);
+      if (res.ok) {
+        toast.success(initial ? "Application updated" : "Application added", {
+          description: initial ? undefined : "Your heatmap and stats are updated.",
+        });
+        onOpenChange(false);
+      } else {
+        setErrors(res.fieldErrors ?? {});
+        if (res.fieldErrors && Object.keys(res.fieldErrors).some((k) => !["company", "title", "status", "dateApplied"].includes(k))) setMore(true);
+        toast.error(res.error);
+      }
+    });
+  }
+
+  const addTech = (t: string) => {
+    const x = t.trim().replace(/,$/, "");
+    if (x && !tech.includes(x)) setTech([...tech, x]);
+    setTechDraft("");
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{initial ? "Edit application" : "Add application"}</DialogTitle>
+          <DialogDescription>
+            {initial ? `${initial.company} · ${initial.title}` : "Company and title are all you need. Everything else is optional."}
+          </DialogDescription>
+        </DialogHeader>
+        <form action={submit} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Company *" name="company" error={errors.company}>
+              <Input id="company" name="company" defaultValue={v("company")} placeholder="e.g. Razorpay" autoFocus required />
+            </Field>
+            <Field label="Job title *" name="title" error={errors.title}>
+              <Input id="title" name="title" defaultValue={v("title")} placeholder="e.g. SDE 2 — Backend" list="role-titles" required />
+              <datalist id="role-titles">{ROLE_CATEGORIES.map((r) => <option key={r} value={r} />)}</datalist>
+            </Field>
+            <Field label="Status" name="status">
+              <NativeSelect id="status" name="status" defaultValue={v("status") || "applied"}>
+                {STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+              </NativeSelect>
+            </Field>
+            <Field label="Date applied" name="dateApplied" error={errors.dateApplied}>
+              <Input id="dateApplied" name="dateApplied" type="date" max={today} defaultValue={v("dateApplied") || today} />
+            </Field>
+            <Field label="Source / platform" name="portalId">
+              <NativeSelect id="portalId" name="portalId" defaultValue={v("portalId")}>
+                <option value="">—</option>
+                {options.portals.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </NativeSelect>
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Location" name="location">
+                <Input id="location" name="location" defaultValue={v("location")} placeholder="Bengaluru" />
+              </Field>
+              <Field label="Work mode" name="workMode">
+                <NativeSelect id="workMode" name="workMode" defaultValue={v("workMode")}>
+                  <option value="">—</option>
+                  {WORK_MODES.map((m) => <option key={m}>{m}</option>)}
+                </NativeSelect>
+              </Field>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMore(!more)}
+            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ChevronDown className={cn("size-4 transition-transform", more && "rotate-180")} />
+            {more ? "Hide details" : "More details (role, salary, stack, recruiter, follow-up)"}
+          </button>
+
+          <div className={cn("grid gap-3 sm:grid-cols-2", !more && "hidden")}>
+            <Field label="Role category" name="roleCategory">
+              <NativeSelect id="roleCategory" name="roleCategory" defaultValue={v("roleCategory")}>
+                <option value="">—</option>
+                {ROLE_CATEGORIES.map((r) => <option key={r}>{r}</option>)}
+              </NativeSelect>
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Level" name="jobLevel">
+                <NativeSelect id="jobLevel" name="jobLevel" defaultValue={v("jobLevel")}>
+                  <option value="">—</option>
+                  {JOB_LEVELS.map((l) => <option key={l}>{l}</option>)}
+                </NativeSelect>
+              </Field>
+              <Field label="Type" name="employmentType">
+                <NativeSelect id="employmentType" name="employmentType" defaultValue={v("employmentType") || "Full-time"}>
+                  {EMPLOYMENT_TYPES.map((l) => <option key={l}>{l}</option>)}
+                </NativeSelect>
+              </Field>
+            </div>
+            <Field label="Job URL" name="jobUrl" error={errors.jobUrl}>
+              <Input id="jobUrl" name="jobUrl" type="url" defaultValue={v("jobUrl")} placeholder="https://" />
+            </Field>
+            <Field label="Company website" name="companyWebsite" error={errors.companyWebsite}>
+              <Input id="companyWebsite" name="companyWebsite" type="url" defaultValue={v("companyWebsite")} placeholder="https://" />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Salary min (LPA)" name="salaryMinLpa" error={errors.salaryMinLpa}>
+                <Input id="salaryMinLpa" name="salaryMinLpa" type="number" step="0.5" min="0" defaultValue={v("salaryMinLpa")} />
+              </Field>
+              <Field label="Salary max (LPA)" name="salaryMaxLpa" error={errors.salaryMaxLpa}>
+                <Input id="salaryMaxLpa" name="salaryMaxLpa" type="number" step="0.5" min="0" defaultValue={v("salaryMaxLpa")} />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Experience min (yrs)" name="experienceMin">
+                <Input id="experienceMin" name="experienceMin" type="number" step="0.5" min="0" defaultValue={v("experienceMin")} />
+              </Field>
+              <Field label="Experience max (yrs)" name="experienceMax">
+                <Input id="experienceMax" name="experienceMax" type="number" step="0.5" min="0" defaultValue={v("experienceMax")} />
+              </Field>
+            </div>
+            <Field label="Tech stack" name="techDraft" className="sm:col-span-2">
+              <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-input bg-transparent px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring/50">
+                {tech.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTech(tech.filter((x) => x !== t))}
+                    className="rounded bg-secondary px-1.5 py-0.5 text-xs hover:bg-destructive/20"
+                    title="Remove"
+                  >
+                    {t} ×
+                  </button>
+                ))}
+                <input
+                  id="techDraft"
+                  value={techDraft}
+                  list="tech-suggestions"
+                  onChange={(e) => (e.target.value.endsWith(",") ? addTech(e.target.value) : setTechDraft(e.target.value))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") { e.preventDefault(); addTech(techDraft); }
+                    if (e.key === "Backspace" && !techDraft) setTech(tech.slice(0, -1));
+                  }}
+                  onBlur={() => techDraft && addTech(techDraft)}
+                  placeholder={tech.length ? "" : "Node.js, React, PostgreSQL…"}
+                  className="min-w-28 flex-1 bg-transparent text-sm outline-none"
+                />
+                <datalist id="tech-suggestions">{TECH_SUGGESTIONS.map((t) => <option key={t} value={t} />)}</datalist>
+              </div>
+            </Field>
+            <Field label="Resume version" name="resumeVersionId">
+              <NativeSelect id="resumeVersionId" name="resumeVersionId" defaultValue={v("resumeVersionId")}>
+                <option value="">—</option>
+                {options.resumes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </NativeSelect>
+            </Field>
+            <Field label="Next follow-up" name="nextFollowUp">
+              <Input id="nextFollowUp" name="nextFollowUp" type="date" defaultValue={v("nextFollowUp")} />
+            </Field>
+            <Field label="Recruiter name" name="recruiterName">
+              <Input id="recruiterName" name="recruiterName" defaultValue={v("recruiterName")} />
+            </Field>
+            <Field label="Recruiter email" name="recruiterEmail" error={errors.recruiterEmail}>
+              <Input id="recruiterEmail" name="recruiterEmail" type="email" defaultValue={v("recruiterEmail")} />
+            </Field>
+            <Field label="Recruiter LinkedIn" name="recruiterLinkedin" error={errors.recruiterLinkedin} className="sm:col-span-2">
+              <Input id="recruiterLinkedin" name="recruiterLinkedin" type="url" defaultValue={v("recruiterLinkedin")} placeholder="https://www.linkedin.com/in/…" />
+            </Field>
+            <Field label="Notes" name="notes" className="sm:col-span-2">
+              <Textarea id="notes" name="notes" rows={2} defaultValue={v("notes")} />
+            </Field>
+            <Field label="Job description" name="description" className="sm:col-span-2">
+              <Textarea id="description" name="description" rows={3} defaultValue={v("description")} placeholder="Paste the key requirements" />
+            </Field>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" disabled={pending}>
+              {pending && <Loader2 className="animate-spin" />}
+              {initial ? "Save changes" : "Add application"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const QTY_TYPES = new Set(["applied", "saved_job", "searched_jobs"]);
+const PORTAL_TYPES = new Set(["explored_portal", "searched_jobs", "applied", "saved_job"]);
+const PLACEHOLDERS: Record<string, string> = {
+  explored_portal: "Explored LinkedIn for new backend roles",
+  searched_jobs: "Found relevant SDE 2 openings on Naukri",
+  saved_job: "Saved openings to apply this weekend",
+  applied: "Applied to companies via referrals",
+  followed_up: "Followed up with the Razorpay recruiter",
+  recruiter_outreach: "Messaged 3 engineers for referrals",
+  assessment: "Completed the HackerRank OA for Uber",
+  interview: "System design round with Atlassian",
+  interview_prep: "Solved 4 graph problems on LeetCode",
+  resume_update: "Tailored resume for backend roles",
+};
+
+function ActivityDialog({ open, onOpenChange, preset, options, today }: {
+  open: boolean; onOpenChange: (o: boolean) => void; preset?: { type?: string; portalId?: string; day?: string };
+  options: Options; today: string;
+}) {
+  const [pending, start] = useTransition();
+  const [type, setType] = useState(preset?.type ?? "explored_portal");
+  const [error, setError] = useState<string | null>(null);
+
+  function submit(fd: FormData) {
+    fd.set("type", type);
+    start(async () => {
+      const res = await logActivity(fd);
+      if (res.ok) {
+        toast.success("Activity logged", { description: "Counted toward today's square." });
+        onOpenChange(false);
+      } else {
+        setError(res.fieldErrors?.title?.[0] ?? res.error);
+      }
+    });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Log activity</DialogTitle>
+          <DialogDescription>Meaningful job-search work counts toward your streak.</DialogDescription>
+        </DialogHeader>
+        <form action={submit} className="space-y-4">
+          <div className="flex flex-wrap gap-1.5">
+            {ACTIVITY_TYPES.map((a) => (
+              <button
+                key={a.key}
+                type="button"
+                onClick={() => setType(a.key)}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                  type === a.key ? "border-transparent bg-foreground text-background" : "border-border text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span className="size-1.5 rounded-full" style={{ background: a.color }} />
+                {a.short}
+              </button>
+            ))}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="title" className="text-xs text-muted-foreground">What did you do?</Label>
+            <Input id="title" name="title" placeholder={PLACEHOLDERS[type]} required autoFocus />
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="day" className="text-xs text-muted-foreground">Date</Label>
+              <Input id="day" name="day" type="date" max={today} defaultValue={preset?.day ?? today} />
+            </div>
+            {QTY_TYPES.has(type) && (
+              <div className="space-y-1.5">
+                <Label htmlFor="quantity" className="text-xs text-muted-foreground">
+                  {type === "searched_jobs" ? "Jobs found" : "How many"}
+                </Label>
+                <Input id="quantity" name="quantity" type="number" min={1} max={500} defaultValue={1} />
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <Label htmlFor="durationMinutes" className="text-xs text-muted-foreground">Minutes</Label>
+              <Input id="durationMinutes" name="durationMinutes" type="number" min={1} max={1440} placeholder="30" />
+            </div>
+          </div>
+          {PORTAL_TYPES.has(type) && (
+            <div className="space-y-1.5">
+              <Label htmlFor="portalId" className="text-xs text-muted-foreground">Portal (optional)</Label>
+              <NativeSelect id="portalId" name="portalId" defaultValue={preset?.portalId ?? ""}>
+                <option value="">—</option>
+                {options.portals.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </NativeSelect>
+            </div>
+          )}
+          {error && <p className="text-sm text-destructive">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" disabled={pending}>{pending && <Loader2 className="animate-spin" />}Log activity</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
