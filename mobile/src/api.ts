@@ -1,0 +1,201 @@
+import Constants from "expo-constants";
+import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
+
+// ---- Server address
+// Build-time default: EXPO_PUBLIC_API_URL, then app.json extra.apiUrl, then the Android
+// emulator's alias for the host Mac. Users can change it on the sign-in screen
+// (stored on the device), so one APK works against any JobTracker server.
+const asUrl = (v: unknown) => (typeof v === "string" && /^https?:\/\//i.test(v.trim()) ? v.trim() : undefined);
+const fromConfig = asUrl((Constants.expoConfig?.extra as { apiUrl?: unknown } | undefined)?.apiUrl);
+const fromEnv = asUrl(process.env.EXPO_PUBLIC_API_URL);
+const fallback = Platform.OS === "android" ? "http://10.0.2.2:3100" : "http://localhost:3100";
+
+function clean(url: string) {
+  return url.trim().replace(/\/+$/, "").replace(/\/api\/v1$/i, "");
+}
+
+export const DEFAULT_API_URL = clean(fromEnv ?? fromConfig ?? fallback);
+
+const TOKEN_KEY = "cq_token";
+const SERVER_KEY = "jt_server";
+let baseUrl = DEFAULT_API_URL;
+let memoryToken: string | null = null;
+let onUnauthorized: (() => void) | null = null;
+
+const store = {
+  get: async (k: string) => (Platform.OS === "web" ? globalThis.localStorage?.getItem(k) ?? null : SecureStore.getItemAsync(k)),
+  set: async (k: string, v: string) => (Platform.OS === "web" ? globalThis.localStorage?.setItem(k, v) : SecureStore.setItemAsync(k, v)),
+  del: async (k: string) => (Platform.OS === "web" ? globalThis.localStorage?.removeItem(k) : SecureStore.deleteItemAsync(k)),
+};
+
+export const getServerUrl = () => baseUrl;
+
+export async function loadServerUrl() {
+  const saved = asUrl(await store.get(SERVER_KEY).catch(() => null));
+  baseUrl = saved ? clean(saved) : DEFAULT_API_URL;
+  return baseUrl;
+}
+
+/** Saves a server address after checking it answers as a JobTracker server. */
+export async function setServerUrl(input: string) {
+  let url = input.trim();
+  if (!/^https?:\/\//i.test(url)) url = `http://${url}`;
+  url = clean(url);
+  await checkServer(url);
+  baseUrl = url;
+  if (url === DEFAULT_API_URL) await store.del(SERVER_KEY);
+  else await store.set(SERVER_KEY, url);
+  return url;
+}
+
+export async function checkServer(url: string) {
+  let res: Response;
+  try {
+    res = await withTimeout(fetch(`${clean(url)}/api/v1/health`), 8000);
+  } catch {
+    throw new ApiError(`Couldn't reach ${clean(url)}. Check the address and that you're on the same network.`, 0);
+  }
+  const data = (await res.json().catch(() => ({}))) as { app?: string };
+  if (!res.ok || data.app !== "jobtracker") throw new ApiError("That address isn't a JobTracker server.", res.status);
+}
+
+// ---- Session token
+export async function loadToken() {
+  memoryToken = await store.get(TOKEN_KEY);
+  return memoryToken;
+}
+export async function saveToken(t: string) {
+  memoryToken = t;
+  await store.set(TOKEN_KEY, t);
+}
+export async function clearToken() {
+  memoryToken = null;
+  await store.del(TOKEN_KEY);
+}
+export const getToken = () => memoryToken;
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn;
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public fieldErrors?: Record<string, string[]>) {
+    super(message);
+  }
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("timeout")), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
+
+export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await withTimeout(
+      fetch(`${baseUrl}/api/v1${path}`, {
+        method: init.method ?? "GET",
+        headers: {
+          Accept: "application/json",
+          ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(memoryToken ? { Authorization: `Bearer ${memoryToken}` } : {}),
+        },
+        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      }),
+      20000,
+    );
+  } catch (e) {
+    throw new ApiError(
+      e instanceof Error && e.message === "timeout"
+        ? "The server took too long to answer. Try again."
+        : "Can't reach JobTracker. Check your connection and try again.",
+      0,
+    );
+  }
+  const data = (await res.json().catch(() => ({}))) as { error?: string; fieldErrors?: Record<string, string[]> };
+  if (res.status === 401 && memoryToken && !path.startsWith("/auth/")) {
+    await clearToken();
+    onUnauthorized?.();
+    throw new ApiError("Your session ended. Sign in again.", 401);
+  }
+  if (!res.ok) {
+    const msg = res.status >= 500 ? "Something went wrong on the server. Try again in a moment." : data.error ?? `Request failed (${res.status})`;
+    throw new ApiError(msg, res.status, data.fieldErrors);
+  }
+  return data as T;
+}
+
+/** Message for any error thrown by `api` (or anything else). */
+export const errorMessage = (e: unknown, fallbackMsg = "Something went wrong.") => (e instanceof ApiError ? e.message : fallbackMsg);
+
+/** Absolute URL for an API path (used for authenticated downloads). */
+export const apiUrl = (path: string) => `${baseUrl}/api/v1${path}`;
+
+// ---- API types (subset of what the server returns)
+export type Me = {
+  user: { id: string; name: string; email: string; timezone: string; track: string; today: string };
+  track: { key: string; label: string; roles: string[]; skills: string[]; skillLabel: string; rounds: string[] };
+  options: { portals: { id: string; name: string }[]; resumes: { id: string; name: string }[] };
+};
+
+export type DayStat = { date: string; count: number; byType: Record<string, number> };
+export type Activity = {
+  id: string; type: string; title: string; quantity: number; duration_minutes?: number | null;
+  occurred_at: string; is_auto: boolean; day?: string; portal_name?: string | null; company?: string | null;
+};
+
+export type Dashboard = {
+  today: string; year: number; years: number[]; heatmap: DayStat[];
+  streaks: { current: number; longest: number; activeToday: boolean; totalActiveDays: number };
+  metrics: Record<string, number>;
+  week: { contributions: number; applications: number; start: string };
+  month: { contributions: number };
+  weekly: { start: string; current: Record<string, number>; previous: Record<string, number> };
+  recent: Activity[];
+  followUps: { id: string; company: string; title: string; status: string; nextFollowUp: string | null }[];
+  pipeline: { status: string; n: number }[];
+  goals: Record<string, number>;
+  user: { name: string; track: string };
+};
+
+export type Application = {
+  id: string; company: string; title: string; status: string; location: string | null; workMode: string | null;
+  dateApplied: string | null; nextFollowUp: string | null; portalId: string | null; portalName: string | null;
+  salaryMinLpa: number | null; salaryMaxLpa: number | null; techStack: string[]; roleCategory: string | null;
+  jobUrl: string | null; notes: string | null; recruiterName: string | null; recruiterEmail: string | null;
+};
+
+export type Round = {
+  id: string; round_type: string; title: string | null; scheduled_at: string | null; outcome: string;
+  difficulty: number | null; topics: string[]; questions: string | null; performance_notes: string | null;
+  feedback: string | null; next_steps: string | null;
+};
+
+export type Portal = {
+  id: string; name: string; url: string | null; category: string; last_visited: string | null; visits: number;
+  jobs_discovered: number; is_favorite: boolean; applications: number; callbacks: number; interviews: number;
+  offers: number; login_email: string | null; login_username: string | null; sign_in_method: string | null;
+};
+
+// ---- Phase 3
+export type NotificationItem = {
+  key: string;
+  kind: "follow_up" | "interview" | "assessment" | "no_response" | "daily_goal";
+  title: string; body: string; dueAt: string | null;
+  group: "overdue" | "today" | "upcoming";
+  applicationId: string | null; read: boolean;
+};
+export type Notifications = { unread: number; items: NotificationItem[] };
+
+export type CalendarEvent = {
+  id: string; kind: "interview" | "assessment" | "follow_up" | "applied";
+  date: string; at: string | null; title: string; subtitle: string | null;
+  applicationId: string | null; status: string | null;
+};
+
+export type ReminderSettings = {
+  followUps: boolean; interviews: boolean; assessments: boolean; noResponse: boolean; noResponseDays: number;
+  dailyGoal: boolean; dailyGoalCount: number; dailyReminderTime: string; defaultFollowUpDays: number;
+};

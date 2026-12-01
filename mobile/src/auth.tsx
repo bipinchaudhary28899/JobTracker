@@ -1,0 +1,99 @@
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { api, ApiError, clearToken, loadServerUrl, loadToken, saveToken, setUnauthorizedHandler, type Me } from "./api";
+import { cancelAllReminders } from "./reminders";
+
+type SignUpBody = { name: string; email: string; password: string; confirmPassword: string; track: string };
+
+type AuthCtx = {
+  ready: boolean;
+  me: Me | null;
+  /** Shown on the sign-in screen after an expired session or account deletion. */
+  notice: string | null;
+  /** Signed in on this device, but the server can't be reached right now. */
+  offline: boolean;
+  retry: () => Promise<void>;
+  signIn: (email: string, password: string) => Promise<void>;
+  signUp: (body: SignUpBody) => Promise<void>;
+  signOut: () => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
+  refreshMe: () => Promise<void>;
+};
+
+const Ctx = createContext<AuthCtx | null>(null);
+export const useAuth = () => {
+  const c = useContext(Ctx);
+  if (!c) throw new Error("useAuth outside provider");
+  return c;
+};
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [me, setMe] = useState<Me | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
+
+  const refreshMe = useCallback(async () => {
+    setMe(await api<Me>("/me"));
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setMe(null);
+      setNotice("Your session ended. Sign in again.");
+      cancelAllReminders();
+    });
+    (async () => {
+      try {
+        await loadServerUrl();
+        if (await loadToken()) await refreshMe();
+      } catch (e) {
+        // A rejected token is cleared by `api` itself; anything else means we couldn't connect.
+        if (!(e instanceof ApiError && e.status === 401)) setOffline(true);
+      } finally {
+        setReady(true);
+      }
+    })();
+  }, [refreshMe]);
+
+  const retry = async () => {
+    try {
+      await refreshMe();
+      setOffline(false);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) setOffline(false);
+      else throw e;
+    }
+  };
+
+  const signIn = async (email: string, password: string) => {
+    const r = await api<{ token: string }>("/auth/login", { method: "POST", body: { email, password } });
+    await saveToken(r.token);
+    await refreshMe();
+    setNotice(null);
+  };
+  const signUp = async (body: SignUpBody) => {
+    const r = await api<{ token: string }>("/auth/signup", { method: "POST", body });
+    await saveToken(r.token);
+    await refreshMe();
+    setNotice(null);
+  };
+  const signOut = async () => {
+    await cancelAllReminders();
+    await clearToken();
+    setMe(null);
+    setOffline(false);
+  };
+  const deleteAccount = async (password: string) => {
+    await api("/me", { method: "DELETE", body: { password } });
+    await cancelAllReminders();
+    await clearToken();
+    setMe(null);
+    setNotice("Your account and all of its data were deleted.");
+  };
+
+  return (
+    <Ctx.Provider value={{ ready, me, notice, offline, retry, signIn, signUp, signOut, deleteAccount, refreshMe }}>
+      {children}
+    </Ctx.Provider>
+  );
+}
