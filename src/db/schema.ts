@@ -19,10 +19,25 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   avatarUrl: text("avatar_url"),
   timezone: text("timezone").notNull(),
+  track: text("track").notNull(),
   weeklyActivityGoal: integer("weekly_activity_goal").notNull(),
   monthlyActivityGoal: integer("monthly_activity_goal").notNull(),
   weeklyApplicationGoal: integer("weekly_application_goal").notNull(),
+  weeklyPortalGoal: integer("weekly_portal_goal").notNull(),
+  weeklyRecruiterGoal: integer("weekly_recruiter_goal").notNull(),
+  weeklyAssessmentGoal: integer("weekly_assessment_goal").notNull(),
+  weeklyPrepGoal: integer("weekly_prep_goal").notNull(),
   countedActivityTypes: text("counted_activity_types").array().notNull(),
+  // Reminders (migration 007)
+  remindFollowUps: boolean("remind_follow_ups").notNull(),
+  remindInterviews: boolean("remind_interviews").notNull(),
+  remindAssessments: boolean("remind_assessments").notNull(),
+  remindNoResponse: boolean("remind_no_response").notNull(),
+  noResponseDays: integer("no_response_days").notNull(),
+  remindDailyGoal: boolean("remind_daily_goal").notNull(),
+  dailyGoal: integer("daily_goal").notNull(),
+  dailyReminderTime: text("daily_reminder_time").notNull(),
+  defaultFollowUpDays: integer("default_follow_up_days").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
 });
 
@@ -39,6 +54,11 @@ export const portals = pgTable("portals", {
   isFavorite: boolean("is_favorite").notNull().default(false),
   isPreset: boolean("is_preset").notNull().default(false),
   notes: text("notes"),
+  // Saved login details (migration 005). The encrypted password column is
+  // deliberately left out of this schema so it is never selected by accident.
+  loginEmail: text("login_email"),
+  loginUsername: text("login_username"),
+  signInMethod: text("sign_in_method"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -93,6 +113,7 @@ export const activities = pgTable("activities", {
   applicationId: uuid("application_id"),
   portalId: uuid("portal_id"),
   isAuto: boolean("is_auto").notNull().default(false),
+  interviewRoundId: uuid("interview_round_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -105,6 +126,34 @@ export const statusEvents = pgTable("status_events", {
   changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const interviewRounds = pgTable("interview_rounds", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().default(sql`app_user_id()`),
+  applicationId: uuid("application_id").notNull(),
+  roundType: text("round_type").notNull(),
+  title: text("title"),
+  scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
+  outcome: text("outcome").notNull().default("scheduled"),
+  difficulty: integer("difficulty"),
+  topics: text("topics").array().notNull().default([]),
+  questions: text("questions"),
+  performanceNotes: text("performance_notes"),
+  feedback: text("feedback"),
+  nextSteps: text("next_steps"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const notificationStates = pgTable("notification_states", {
+  userId: uuid("user_id").notNull().default(sql`app_user_id()`),
+  key: text("key").notNull(),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
+  snoozedUntil: timestamp("snoozed_until", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type InterviewRound = typeof interviewRounds.$inferSelect;
 export type Application = typeof applications.$inferSelect;
 export type Portal = typeof portals.$inferSelect;
 export type Activity = typeof activities.$inferSelect;

@@ -7,15 +7,20 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { addResumeVersion, deleteResumeVersion, saveSettings } from "@/lib/actions";
+import { NativeSelect } from "@/components/native-select";
+import { addResumeVersion, addTrackPortals, deleteResumeVersion, saveSettings } from "@/lib/actions";
+import { TRACKS } from "@/lib/tracks";
 import { ACTIVITY_TYPES } from "@/lib/constants";
 
 type Profile = {
   name: string; email: string; timezone: string; weeklyActivityGoal: number; monthlyActivityGoal: number;
-  weeklyApplicationGoal: number; counted: string[];
+  weeklyApplicationGoal: number; weeklyPortalGoal: number; weeklyRecruiterGoal: number;
+  weeklyAssessmentGoal: number; weeklyPrepGoal: number; counted: string[]; track: string;
 };
 
-export function SettingsForm({ profile, resumes }: { profile: Profile; resumes: { id: string; name: string; focus: string | null }[] }) {
+export function SettingsForm({ profile, resumes, children }: {
+  profile: Profile; resumes: { id: string; name: string; focus: string | null }[]; children?: React.ReactNode;
+}) {
   const [pending, start] = useTransition();
   const [counted, setCounted] = useState(new Set(profile.counted));
   const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [profile.timezone];
@@ -24,7 +29,7 @@ export function SettingsForm({ profile, resumes }: { profile: Profile; resumes: 
     <div className="mx-auto max-w-3xl space-y-8">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="text-sm text-muted-foreground">Goals, streak rules and resume versions. Only you can see these.</p>
+        <p className="text-sm text-muted-foreground">Goals, streak rules, reminders, resume versions and your data. Only you can see these.</p>
       </div>
 
       <form
@@ -42,6 +47,22 @@ export function SettingsForm({ profile, resumes }: { profile: Profile; resumes: 
           <div className="grid gap-4 sm:grid-cols-2">
             <Row label="Name"><Input name="name" defaultValue={profile.name} required /></Row>
             <Row label="Email"><Input value={profile.email} disabled /></Row>
+            <Row label="Career track" hint="Drives suggested roles, skills, interview rounds and portals.">
+              <NativeSelect name="track" defaultValue={profile.track}>
+                {TRACKS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+              </NativeSelect>
+              <button
+                type="button"
+                className="text-xs text-primary hover:underline"
+                onClick={() => start(async () => {
+                  const r = await addTrackPortals();
+                  if (r.ok) toast.success("Suggested portals added", { description: "Save first if you just changed your track." });
+                  else toast.error(r.error);
+                })}
+              >
+                Add suggested portals for my track
+              </button>
+            </Row>
             <Row label="Time zone" hint="Decides which day an activity counts toward.">
               <Input name="timezone" defaultValue={profile.timezone} list="tz-list" required />
               <datalist id="tz-list">{zones.map((z) => <option key={z} value={z} />)}</datalist>
@@ -59,6 +80,18 @@ export function SettingsForm({ profile, resumes }: { profile: Profile; resumes: 
             </Row>
             <Row label="Weekly applications" hint="Quality applications per week">
               <Input name="weeklyApplicationGoal" type="number" min={1} max={500} defaultValue={profile.weeklyApplicationGoal} />
+            </Row>
+            <Row label="Portals to explore" hint="Recruitment platforms per week">
+              <Input name="weeklyPortalGoal" type="number" min={1} max={100} defaultValue={profile.weeklyPortalGoal} />
+            </Row>
+            <Row label="Recruiter interactions" hint="Outreach + follow-ups per week">
+              <Input name="weeklyRecruiterGoal" type="number" min={1} max={200} defaultValue={profile.weeklyRecruiterGoal} />
+            </Row>
+            <Row label="Assessments" hint="Tests / assignments completed per week">
+              <Input name="weeklyAssessmentGoal" type="number" min={1} max={50} defaultValue={profile.weeklyAssessmentGoal} />
+            </Row>
+            <Row label="Interview prep" hint="Prep sessions (DSA, LLD, system design)">
+              <Input name="weeklyPrepGoal" type="number" min={1} max={100} defaultValue={profile.weeklyPrepGoal} />
             </Row>
           </div>
         </Section>
@@ -119,13 +152,14 @@ export function SettingsForm({ profile, resumes }: { profile: Profile; resumes: 
           <Button type="submit" variant="outline"><Plus /> Add</Button>
         </form>
       </Section>
+      {children}
     </div>
   );
 }
 
-function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+export function Section({ id, title, description, children }: { id?: string; title: string; description?: string; children: React.ReactNode }) {
   return (
-    <section className="surface rounded-xl border border-border p-5">
+    <section id={id} className="surface scroll-mt-20 rounded-xl border border-border p-5">
       <h2 className="font-semibold">{title}</h2>
       {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
       <div className="mt-4">{children}</div>
@@ -133,7 +167,7 @@ function Section({ title, description, children }: { title: string; description?
   );
 }
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+export function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
       <Label className="text-xs text-muted-foreground">{label}</Label>

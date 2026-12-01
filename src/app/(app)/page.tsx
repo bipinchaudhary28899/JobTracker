@@ -1,10 +1,9 @@
 import Link from "next/link";
-import {
-  ArrowDownRight, ArrowUpRight, Briefcase, CalendarClock, CalendarDays, Flame, Inbox, MessageSquareReply,
-  PhoneCall, Target, Trophy, XCircle,
-} from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Trophy } from "lucide-react";
+import { BrandIcon, type BrandIconName } from "@/components/brand-icons";
 import { Heatmap } from "@/components/heatmap";
 import { StatusBadge } from "@/components/status-badge";
+import { WeeklyReport } from "@/components/weekly-report";
 import { Progress } from "@/components/ui/progress";
 import { requireUser } from "@/lib/auth/session";
 import { MOTIVATION, STATUSES, activityMeta } from "@/lib/constants";
@@ -29,14 +28,14 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   const rateLast = pct(m.responded_last_month, m.base_last_month);
 
   const cards = [
-    { label: "Total applications", value: m.total, icon: Briefcase, delta: m.this_month, deltaLabel: "this month", plain: true },
-    { label: "Applied this month", value: m.this_month, icon: CalendarDays, cur: m.this_month, prev: m.last_month },
-    { label: "Interviews", value: m.interviews, icon: MessageSquareReply, cur: m.interviews_this_month, prev: m.interviews_last_month, hint: "reached an interview" },
-    { label: "Recruiter callbacks", value: m.callbacks, icon: PhoneCall, cur: m.callbacks_this_month, prev: m.callbacks_last_month },
-    { label: "Rejections", value: m.rejections, icon: XCircle, cur: m.rejections_this_month, prev: m.rejections_last_month, invert: true },
-    { label: "Active applications", value: m.active, icon: Inbox, hint: "awaiting an outcome" },
-    { label: "Response rate", value: `${responseRate}%`, icon: Target, cur: rateThis, prev: rateLast, unit: "pts", hint: "of submitted, excl. withdrawn" },
-    { label: "Current streak", value: `${d.streaks.current} days`, icon: Flame, hint: `best ${d.streaks.longest} days`, accent: true },
+    { label: "Total applications", value: m.total, icon: "applied" as BrandIconName, delta: m.this_month, deltaLabel: "this month", plain: true },
+    { label: "Applied this month", value: m.this_month, icon: "calendar" as BrandIconName, cur: m.this_month, prev: m.last_month },
+    { label: "Interviews", value: m.interviews, icon: "interview" as BrandIconName, cur: m.interviews_this_month, prev: m.interviews_last_month, hint: "reached an interview" },
+    { label: "Recruiter callbacks", value: m.callbacks, icon: "reminder" as BrandIconName, cur: m.callbacks_this_month, prev: m.callbacks_last_month },
+    { label: "Rejections", value: m.rejections, icon: "rejected" as BrandIconName, cur: m.rejections_this_month, prev: m.rejections_last_month, invert: true },
+    { label: "Active applications", value: m.active, icon: "inbox" as BrandIconName, hint: "awaiting an outcome" },
+    { label: "Response rate", value: `${responseRate}%`, icon: "target" as BrandIconName, cur: rateThis, prev: rateLast, unit: "pts", hint: "of submitted, excl. withdrawn" },
+    { label: "Current streak", value: `${d.streaks.current} days`, icon: "streak" as BrandIconName, hint: `best ${d.streaks.longest} days`, accent: true },
   ];
 
   const s = d.streaks;
@@ -53,7 +52,6 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   const quote = MOTIVATION[new Date(d.today + "T00:00:00Z").getUTCDate() % MOTIVATION.length];
 
   const weekPct = Math.min(100, Math.round((d.week.contributions / d.profile.weeklyActivityGoal) * 100));
-  const appPct = Math.min(100, Math.round((d.week.applications / d.profile.weeklyApplicationGoal) * 100));
   const monthPct = Math.min(100, Math.round((d.month.contributions / d.profile.monthlyActivityGoal) * 100));
 
   const pipelineTotal = d.pipeline.reduce((a, p) => a + p.n, 0);
@@ -70,16 +68,15 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
         </div>
       </div>
 
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 md:grid-cols-4 [&>*]:min-w-0">
         {cards.map((c) => {
-          const Icon = c.icon;
           const diff = c.cur !== undefined && c.prev !== undefined ? Math.round((c.cur - c.prev) * 10) / 10 : null;
           const good = diff === null ? null : c.invert ? diff <= 0 : diff >= 0;
           return (
             <div key={c.label} className="surface group rounded-xl border border-border p-4 transition-colors hover:border-foreground/15">
               <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-xs font-medium">{c.label}</span>
-                <Icon className={cn("size-4", c.accent && "text-orange-400")} />
+                <BrandIcon name={c.icon} className={cn("size-[18px]", c.accent && "text-[#FFB020]")} dot={false} />
               </div>
               <p className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">{c.value}</p>
               <div className="mt-1 h-4 text-xs text-muted-foreground">
@@ -106,11 +103,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
 
       <Heatmap days={d.heatmap} year={d.year} years={d.years} today={d.today} streaks={s} />
 
-      <section className="grid gap-4 lg:grid-cols-3">
+      <section className="grid gap-4 lg:grid-cols-3 [&>*]:min-w-0">
         <div className="surface rounded-xl border border-border p-5">
           <div className="flex items-center gap-3">
-            <div className="grid size-11 place-items-center rounded-lg bg-orange-500/10 text-orange-400 ring-1 ring-orange-500/20">
-              <Flame className="size-5" />
+            <div className="grid size-11 place-items-center rounded-lg bg-[#FFB020]/10 text-[#FFB020] ring-1 ring-[#FFB020]/25">
+              <BrandIcon name="streak" className="size-6" dot={false} />
             </div>
             <div>
               <p className="font-semibold">{headline}</p>
@@ -125,14 +122,19 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
         </div>
 
         <div className="surface rounded-xl border border-border p-5">
-          <h3 className="font-semibold">Goals</h3>
-          <p className="text-sm text-muted-foreground">Week of {new Date(d.week.start + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}</p>
-          <div className="mt-4 space-y-4">
+          <WeeklyReport
+            compact
+            week={d.weekly}
+            goals={{
+              applications: d.profile.weeklyApplicationGoal, portals: d.profile.weeklyPortalGoal,
+              recruiter: d.profile.weeklyRecruiterGoal, assessments: d.profile.weeklyAssessmentGoal, prep: d.profile.weeklyPrepGoal,
+            }}
+          />
+          <div className="mt-4 border-t border-border pt-3">
             <Goal label="Weekly activity" value={d.week.contributions} goal={d.profile.weeklyActivityGoal} pct={weekPct} />
-            <Goal label="Applications this week" value={d.week.applications} goal={d.profile.weeklyApplicationGoal} pct={appPct} />
-            <Goal label="Monthly activity" value={d.month.contributions} goal={d.profile.monthlyActivityGoal} pct={monthPct} />
+            <div className="mt-3"><Goal label="Monthly activity" value={d.month.contributions} goal={d.profile.monthlyActivityGoal} pct={monthPct} /></div>
           </div>
-          <Link href="/settings" className="mt-4 inline-block text-xs text-muted-foreground hover:text-foreground">Adjust goals →</Link>
+          <Link href="/settings" className="mt-3 inline-block text-xs text-muted-foreground hover:text-foreground">Adjust goals →</Link>
         </div>
 
         <div className="surface rounded-xl border border-border p-5">
@@ -167,10 +169,10 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
         </div>
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-2">
+      <section className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <div className="surface rounded-xl border border-border p-5">
           <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-2 font-semibold"><CalendarClock className="size-4 text-muted-foreground" /> Follow-ups</h3>
+            <h3 className="flex items-center gap-2 font-semibold"><BrandIcon name="reminder" className="text-muted-foreground" /> Follow-ups</h3>
             <Link href="/applications?sort=followup" className="text-xs text-muted-foreground hover:text-foreground">All →</Link>
           </div>
           {d.followUps.length === 0 ? (

@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import {
-  Activity, BarChart3, Briefcase, CalendarDays, Globe, LayoutDashboard, LogOut, Menu, Plus, Settings,
-} from "lucide-react";
+import { LogOut, Menu, Plus, Settings } from "lucide-react";
+import { BrandIcon, type BrandIconName } from "@/components/brand-icons";
 import { Logo } from "@/components/logo";
+import { NotificationBell, type InboxData } from "@/components/notifications";
 import { useQuickActions } from "@/components/quick-actions";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -17,15 +17,15 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/s
 import { logout } from "@/lib/auth/actions";
 import { cn } from "@/lib/utils";
 
-const NAV = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/applications", label: "Applications", icon: Briefcase },
-  { href: "/portals", label: "Career Portals", icon: Globe },
-  { href: "/activity", label: "Activity Log", icon: Activity },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
-  { href: null, label: "Calendar", icon: CalendarDays, soon: true },
-  { href: "/settings", label: "Settings", icon: Settings },
-] as const;
+const NAV: { href: string | null; label: string; icon: BrandIconName; soon?: boolean }[] = [
+  { href: "/", label: "Dashboard", icon: "dashboard" },
+  { href: "/applications", label: "Applications", icon: "applied" },
+  { href: "/portals", label: "Career Portals", icon: "company" },
+  { href: "/activity", label: "Activity Log", icon: "activity" },
+  { href: "/analytics", label: "Analytics", icon: "stats" },
+  { href: "/calendar", label: "Calendar", icon: "calendar" },
+  { href: "/settings", label: "Settings", icon: "settings" },
+];
 
 type User = { name: string; email: string; avatarUrl: string | null };
 
@@ -34,7 +34,6 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav className="flex flex-col gap-0.5">
       {NAV.map((item) => {
-        const Icon = item.icon;
         const active = item.href && (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href));
         const cls = cn(
           "group flex items-center gap-3 rounded-md px-2.5 py-2 text-sm transition-colors",
@@ -43,9 +42,9 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
         );
         const inner = (
           <>
-            <Icon className={cn("size-4", active && "text-primary")} />
+            <BrandIcon name={item.icon} className={cn("size-[18px]", active ? "text-foreground" : "")} dot={active ? "var(--signal)" : false} />
             <span className="flex-1">{item.label}</span>
-            {"soon" in item && item.soon && (
+            {item.soon && (
               <span className="rounded border border-border px-1.5 text-[10px] uppercase tracking-wide">Soon</span>
             )}
           </>
@@ -96,18 +95,21 @@ function QuickButtons({ compact = false }: { compact?: boolean }) {
         <Plus /> {compact ? "Add" : "Add application"}
       </Button>
       <Button size={compact ? "sm" : "default"} variant="outline" onClick={() => openActivity()} className="justify-start">
-        <Activity /> {compact ? "Log" : "Log activity"}
+        <BrandIcon name="activity" dot={false} /> {compact ? "Log" : "Log activity"}
       </Button>
     </div>
   );
 }
 
-export function AppShell({ user, children }: { user: User; children: React.ReactNode }) {
+export function AppShell({ user, inbox, children }: { user: User; inbox: InboxData; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex min-h-dvh">
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-4 lg:flex">
-        <div className="px-1.5 pb-5"><Logo /></div>
+        <div className="flex items-center justify-between gap-2 pb-5 pl-1.5">
+          <Logo />
+          <NotificationBell inbox={inbox} side="right" align="start" className="size-8" />
+        </div>
         <QuickButtons />
         <div className="mt-5 flex-1"><NavLinks /></div>
         <UserMenu user={user} />
@@ -127,7 +129,10 @@ export function AppShell({ user, children }: { user: User; children: React.React
             </SheetContent>
           </Sheet>
           <Logo />
-          <div className="ml-auto"><QuickButtons compact /></div>
+          <div className="ml-auto flex items-center gap-1.5">
+            <NotificationBell inbox={inbox} />
+            <QuickButtons compact />
+          </div>
         </header>
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
       </div>

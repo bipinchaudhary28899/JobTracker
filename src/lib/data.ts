@@ -3,6 +3,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { withUser, type Tx } from "@/db";
 import { applications, portals, resumeVersions, users } from "@/db/schema";
 import { ACTIVE, INTERVIEWED, RESPONDED, SUBMITTED } from "@/lib/constants";
+import { CORE_ROUNDS } from "@/lib/tracks";
 
 // Data access layer. Every function takes the signed-in user id and runs
 // inside withUser(), so Postgres row-level security scopes all reads.
@@ -191,6 +192,7 @@ export async function getDashboard(userId: string, year: number) {
       recent: recent.rows,
       followUps,
       pipeline,
+      weekly: await weeklyReport(tx, today),
     };
   });
 }
@@ -244,7 +246,8 @@ export async function listPortals(userId: string) {
       id: string; name: string; url: string | null; category: string; first_explored: string | null;
       last_visited: string | null; visits: number; jobs_discovered: number; is_favorite: boolean;
       is_preset: boolean; notes: string | null; applications: number; callbacks: number;
-      interviews: number; offers: number;
+      interviews: number; offers: number; login_email: string | null; login_username: string | null;
+      sign_in_method: string | null; has_password: boolean;
     }>(sql`
       with ever as (
         select application_id,
@@ -256,6 +259,7 @@ export async function listPortals(userId: string) {
              to_char(p.first_explored, 'YYYY-MM-DD') as first_explored,
              to_char(p.last_visited, 'YYYY-MM-DD') as last_visited,
              p.visits, p.jobs_discovered, p.is_favorite, p.is_preset, p.notes,
+             p.login_email, p.login_username, p.sign_in_method, (p.password_ciphertext is not null) as has_password,
              count(a.id) filter (where a.status in (${inList(SUBMITTED)}))::int as applications,
              count(a.id) filter (where e.callback)::int as callbacks,
              count(a.id) filter (where e.interviewed)::int as interviews,
@@ -288,74 +292,174 @@ export async function listActivities(userId: string, limit = 200) {
   });
 }
 
-export async function getAnalytics(userId: string, weeks = 26) {
+export type Range = "30d" | "90d" | "6m" | "1y" | "all";
+export type Granularity = "day" | "week" | "month";
+
+const EVER_CTE = sql`
+  ever as (
+    select application_id,
+      bool_or(to_status in ('saved','interested')) as saved,
+      bool_or(to_status in (${inList(SUBMITTED)})) as applied,
+      bool_or(to_status in ('recruiter_contacted','online_assessment','interview_scheduled','interview_completed','offer')) as callback,
+      bool_or(to_status in (${inList(RESPONDED)})) as responded,
+      bool_or(to_status = 'online_assessment') as oa_status,
+      bool_or(to_status in (${inList(INTERVIEWED)})) as interviewed,
+      bool_or(to_status = 'offer') as offered
+    from status_events group by application_id
+  ), rounds as (
+    select application_id,
+      bool_or(round_type in ('online_assessment','take_home')) as had_oa,
+      bool_or(round_type in (${inList(CORE_ROUNDS)})) as had_tech
+    from interview_rounds where outcome <> 'cancelled' group by application_id
+  )`;
+
+async function weeklyReport(tx: Tx, today: string) {
+  const dow = (new Date(today + "T00:00:00Z").getUTCDay() + 6) % 7;
+  const start = addDays(today, -dow);
+  const prevStart = addDays(start, -7);
+  const q = async (from: string, to: string) =>
+    (
+      await tx.execute<Record<string, number>>(sql`
+        with u as (select timezone tz from users where id = app_user_id()),
+        a as (select act.*, (act.occurred_at at time zone u.tz)::date as d from activities act, u)
+        select
+          (select count(*) from applications where date_applied between ${from}::date and ${to}::date and status in (${inList(SUBMITTED)}))::int as applications,
+          coalesce(sum(quantity) filter (where type = 'searched_jobs' and d between ${from}::date and ${to}::date), 0)::int as jobs_found,
+          count(distinct portal_id) filter (where type = 'explored_portal' and d between ${from}::date and ${to}::date)::int as portals,
+          count(*) filter (where type in ('followed_up','recruiter_outreach') and d between ${from}::date and ${to}::date)::int as recruiter,
+          count(*) filter (where type = 'assessment' and d between ${from}::date and ${to}::date)::int as assessments,
+          count(*) filter (where type = 'interview' and d between ${from}::date and ${to}::date)::int as interviews,
+          count(*) filter (where type = 'interview_prep' and d between ${from}::date and ${to}::date)::int as prep,
+          count(*) filter (where type in ('resume_update','profile_update') and d between ${from}::date and ${to}::date)::int as profile
+        from a`)
+    ).rows[0];
+  return { start, current: await q(start, today), previous: await q(prevStart, addDays(start, -1)) };
+}
+
+export async function getWeeklyReport(userId: string) {
+  return withUser(userId, async (tx) => {
+    const p = await profile(tx, userId);
+    return { ...(await weeklyReport(tx, p.today)), goals: {
+      applications: p.weeklyApplicationGoal, portals: p.weeklyPortalGoal, recruiter: p.weeklyRecruiterGoal,
+      assessments: p.weeklyAssessmentGoal, prep: p.weeklyPrepGoal, activity: p.weeklyActivityGoal,
+    } };
+  });
+}
+
+export async function getAnalytics(userId: string, range: Range = "6m", by: Granularity = "week") {
   return withUser(userId, async (tx) => {
     const p = await profile(tx, userId);
     const submitted = inList(SUBMITTED);
+    const days = { "30d": 30, "90d": 90, "6m": 182, "1y": 365, all: 0 }[range];
+    const firstDay = (
+      await tx.execute<{ d: string }>(sql`select to_char(coalesce(min(date_applied), ${p.today}::date), 'YYYY-MM-DD') d from applications`)
+    ).rows[0].d;
+    const from = days ? addDays(p.today, -(days - 1)) : firstDay;
+    const step = sql.raw(`'1 ${by}'`);
+    const unit = sql.raw(`'${by}'`);
+
     const trend = (
-      await tx.execute<{ week: string; applications: number; responses: number }>(sql`
-        with w as (
-          select generate_series(date_trunc('week', ${p.today}::date) - make_interval(weeks => ${weeks - 1}),
-                                 date_trunc('week', ${p.today}::date), interval '1 week')::date as week)
-        select to_char(w.week, 'YYYY-MM-DD') as week,
+      await tx.execute<{ bucket: string; applications: number; responses: number; interviews: number }>(sql`
+        with ${EVER_CTE},
+        b as (
+          select generate_series(date_trunc(${unit}, ${from}::date), date_trunc(${unit}, ${p.today}::date), interval ${step})::date as bucket)
+        select to_char(b.bucket, 'YYYY-MM-DD') as bucket,
                count(a.id) filter (where a.status in (${submitted}))::int as applications,
-               count(a.id) filter (where a.status in (${inList(RESPONDED)}))::int as responses
-        from w left join applications a on date_trunc('week', a.date_applied)::date = w.week
-        group by w.week order by w.week`)
+               count(a.id) filter (where e.responded)::int as responses,
+               count(a.id) filter (where e.interviewed)::int as interviews
+        from b left join applications a
+          on date_trunc(${unit}, a.date_applied)::date = b.bucket and a.date_applied >= ${from}::date
+        left join ever e on e.application_id = a.id
+        group by b.bucket order by b.bucket`)
     ).rows;
+
+    // All remaining metrics use applications submitted inside the range.
+    const inRange = sql`a.status in (${submitted}) and a.date_applied >= ${from}::date`;
 
     const funnel = (
       await tx.execute<Record<string, number>>(sql`
-        with ever as (
-          select application_id,
-            bool_or(to_status in ('saved','interested')) as saved,
-            bool_or(to_status in (${submitted})) as applied,
-            bool_or(to_status in ('recruiter_contacted','online_assessment','interview_scheduled','interview_completed','offer')) as contacted,
-            bool_or(to_status = 'online_assessment') as assessment,
-            bool_or(to_status in (${inList(INTERVIEWED)})) as interview,
-            bool_or(to_status = 'offer') as offer,
-            bool_or(to_status in (${inList(RESPONDED)})) as responded
-          from status_events group by application_id)
-        select count(*) filter (where saved or applied)::int as tracked,
-               count(*) filter (where applied and responded and a.status <> 'withdrawn')::int as responded,
-               count(*) filter (where applied and a.status <> 'withdrawn')::int as response_base,
-               count(*) filter (where applied)::int as applied,
-               count(*) filter (where contacted)::int as contacted,
-               count(*) filter (where assessment)::int as assessment,
-               count(*) filter (where interview)::int as interview,
-               count(*) filter (where offer)::int as offer
-        from ever join applications a on a.id = ever.application_id`)
+        with ${EVER_CTE}
+        select count(*) filter (where (e.saved or e.applied) and (a.date_applied is null or a.date_applied >= ${from}::date))::int as tracked,
+               count(*) filter (where ${inRange})::int as applied,
+               count(*) filter (where ${inRange} and e.callback)::int as contacted,
+               count(*) filter (where ${inRange} and (e.oa_status or coalesce(r.had_oa, false)))::int as assessment,
+               count(*) filter (where ${inRange} and e.interviewed)::int as interview,
+               count(*) filter (where ${inRange} and (coalesce(r.had_tech, false) or e.interviewed))::int as technical,
+               count(*) filter (where ${inRange} and e.offered)::int as offer,
+               count(*) filter (where ${inRange} and e.responded and a.status <> 'withdrawn')::int as responded,
+               count(*) filter (where ${inRange} and a.status <> 'withdrawn')::int as response_base
+        from applications a left join ever e on e.application_id = a.id left join rounds r on r.application_id = a.id`)
     ).rows[0];
 
     const statuses = (
-      await tx.execute<{ status: string; n: number }>(sql`select status, count(*)::int n from applications group by status`)
+      await tx.execute<{ status: string; n: number }>(sql`
+        select status, count(*)::int n from applications a
+        where a.date_applied is null or a.date_applied >= ${from}::date group by status`)
     ).rows;
 
-    const roles = (
-      await tx.execute<{ role: string; applications: number; callbacks: number; interviews: number }>(sql`
-        with ever as (
-          select application_id,
-            bool_or(to_status in ('recruiter_contacted','online_assessment','interview_scheduled','interview_completed','offer')) as callback,
-            bool_or(to_status in (${inList(INTERVIEWED)})) as interviewed
-          from status_events group by application_id)
-        select coalesce(a.role_category, 'Uncategorised') as role, count(*)::int applications,
-               count(*) filter (where e.callback)::int callbacks, count(*) filter (where e.interviewed)::int interviews
-        from applications a left join ever e on e.application_id = a.id
-        where a.status in (${submitted}) group by 1 having count(*) >= 1 order by applications desc`)
+    // Per-application rows for role-family, salary-band and stack breakdowns.
+    const apps = (
+      await tx.execute<{
+        company: string; title: string; role_category: string | null; salary_max_lpa: number | null;
+        salary_min_lpa: number | null; tech_stack: string[]; callback: boolean; interviewed: boolean;
+        responded: boolean; offered: boolean; portal: string | null;
+      }>(sql`
+        with ${EVER_CTE}
+        select a.company, a.title, a.role_category, a.salary_max_lpa::float, a.salary_min_lpa::float, a.tech_stack,
+               coalesce(e.callback,false) callback, coalesce(e.interviewed,false) interviewed,
+               coalesce(e.responded,false) responded, coalesce(e.offered,false) offered, p.name as portal
+        from applications a left join ever e on e.application_id = a.id left join portals p on p.id = a.portal_id
+        where ${inRange}`)
     ).rows;
 
-    const stacks = (
-      await tx.execute<{ tech: string; applications: number; callbacks: number }>(sql`
-        with ever as (
-          select application_id,
-            bool_or(to_status in ('recruiter_contacted','online_assessment','interview_scheduled','interview_completed','offer')) as callback
-          from status_events group by application_id)
-        select t.tech, count(*)::int applications, count(*) filter (where e.callback)::int callbacks
-        from applications a cross join lateral unnest(a.tech_stack) as t(tech)
-        left join ever e on e.application_id = a.id
-        where a.status in (${submitted}) group by t.tech order by applications desc limit 12`)
+    const roundStats = (
+      await tx.execute<{ round_type: string; total: number; passed: number; failed: number; pending: number; avg_difficulty: number | null }>(sql`
+        select r.round_type, count(*)::int total,
+               count(*) filter (where r.outcome = 'passed')::int passed,
+               count(*) filter (where r.outcome = 'failed')::int failed,
+               count(*) filter (where r.outcome in ('scheduled','completed'))::int pending,
+               round(avg(r.difficulty)::numeric, 1)::float avg_difficulty
+        from interview_rounds r join applications a on a.id = r.application_id
+        where r.outcome <> 'cancelled' and (a.date_applied is null or a.date_applied >= ${from}::date)
+        group by r.round_type`)
     ).rows;
 
-    return { trend, funnel, statuses, roles, stacks };
+    const topics = (
+      await tx.execute<{ topic: string; n: number }>(sql`
+        select t.topic, count(*)::int n from interview_rounds r cross join lateral unnest(r.topics) t(topic)
+        join applications a on a.id = r.application_id
+        where a.date_applied is null or a.date_applied >= ${from}::date
+        group by t.topic order by n desc limit 12`)
+    ).rows;
+
+    return { range, by, from, today: p.today, track: p.track, trend, funnel, statuses, apps, roundStats, topics, week: await weeklyReport(tx, p.today) };
+  });
+}
+
+export async function getApplicationDetail(userId: string, applicationId: string) {
+  return withUser(userId, async (tx) => {
+    const p = await profile(tx, userId);
+    const rounds = (
+      await tx.execute<{
+        id: string; round_type: string; title: string | null; scheduled_at: string | null; outcome: string;
+        difficulty: number | null; topics: string[]; questions: string | null; performance_notes: string | null;
+        feedback: string | null; next_steps: string | null;
+      }>(sql`
+        select id, round_type, title, scheduled_at, outcome, difficulty, topics, questions,
+               performance_notes, feedback, next_steps
+        from interview_rounds where application_id = ${applicationId}
+        order by coalesce(scheduled_at, created_at)`)
+    ).rows;
+    const events = (
+      await tx.execute<{ from_status: string | null; to_status: string; changed_at: string }>(sql`
+        select from_status, to_status, changed_at from status_events
+        where application_id = ${applicationId} order by changed_at`)
+    ).rows;
+    const acts = (
+      await tx.execute<{ id: string; type: string; title: string; occurred_at: string }>(sql`
+        select id, type, title, occurred_at from activities
+        where application_id = ${applicationId} order by occurred_at`)
+    ).rows;
+    return { rounds, events, activities: acts, timezone: p.timezone, today: p.today };
   });
 }

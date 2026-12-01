@@ -1,8 +1,10 @@
 import "server-only";
 import { jwtVerify, SignJWT } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { sql } from "drizzle-orm";
+import { withUser } from "@/db";
 
 const COOKIE = "cq_session";
 const MAX_AGE_DAYS = 14;
@@ -54,9 +56,27 @@ export const SESSION_COOKIE = COOKIE;
 
 /** Data-access gate: returns the signed-in student or redirects to /login. */
 export const requireUser = cache(async (): Promise<SessionPayload> => {
-  const session = await decrypt((await cookies()).get(COOKIE)?.value);
+  // Web uses the session cookie; the mobile app sends the same token as a Bearer header.
+  const bearer = (await headers()).get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  const session = await decrypt(bearer ?? (await cookies()).get(COOKIE)?.value);
   if (!session) redirect("/login");
+  // A valid token for a deleted account: clear the cookie via the logout route.
+  const exists = await withUser(session.userId, (tx) =>
+    tx.execute(sql`select 1 from users where id = app_user_id()`),
+  );
+  if (!exists.rows.length) redirect("/api/auth/logout");
   return session;
 });
 
 export const getSession = cache(async () => decrypt((await cookies()).get(COOKIE)?.value));
+
+/** Token for API clients (mobile). Same signing and lifetime as the web session. */
+export async function issueToken(userId: string, name: string) {
+  return encrypt({ userId, name });
+}
+
+/** Verifies a Bearer header without redirecting (for API route handlers). */
+export async function bearerUser(req: Request) {
+  const token = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  return decrypt(token);
+}

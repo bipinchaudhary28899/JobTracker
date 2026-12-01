@@ -1,10 +1,24 @@
-# CareerQuest
+# JobTracker
+
+**Manifest Your Next Job.**
 
 A personal, multi-student job-search tracker with a LeetCode-style contribution heatmap.
 Each student signs up, tracks applications, career portals and daily job-search activity,
-and keeps a daily streak going. Built with Next.js 16 (App Router), Node.js and PostgreSQL.
+and keeps a daily streak going. It works for any kind of job: every student picks a
+**career track** (Software Engineering, Data & Analytics, Design, Product, Marketing,
+Sales, Finance, Operations/HR, or General). The track drives:
+- suggested roles and skills;
+- interview round types;
+- the preset job portals.
 
-## What works (Phase 1, plus a first Analytics page)
+Built with Next.js 16 (App Router), Node.js and PostgreSQL. Two companions talk to the same backend:
+- an **Android app** in React Native/Expo (`mobile/`, see [mobile/README.md](mobile/README.md));
+- an optional **Chrome extension** (`extension/`, see [extension/README.md](extension/README.md)).
+
+Signed-in students can download both from **Settings**: `/downloads/jobtracker.apk` and
+`/downloads/jobtracker-extension.zip`.
+
+## What works (Phases 1 to 4)
 
 - **Accounts:** email/password sign-up and sign-in, and Google sign-in once OAuth keys are set.
   Sessions are signed, httpOnly cookies. Every page and server action re-checks the session.
@@ -39,13 +53,83 @@ and keeps a daily streak going. Built with Next.js 16 (App Router), Node.js and 
     prep and resume updates.
   - Adding an application or completing an interview logs an activity automatically.
   - Everything feeds the heatmap.
+- **Interview pipeline:**
+  - Click any application to open its detail panel, with Overview, Interviews and Timeline tabs.
+  - Log any number of rounds per application: recruiter screen, OA, DSA, machine coding, LLD,
+    HLD / system design, technical, hiring manager, HR.
+  - Each round records date and time, outcome, difficulty, topics, questions asked,
+    performance notes, feedback and next steps.
+  - Rounds move the application forward in the pipeline, never backward.
+  - Completing a round logs an interview / assessment activity on the heatmap.
 - **Analytics:**
-  - Weekly applications vs. responses.
-  - Funnel with stage conversion.
-  - Status donut.
-  - Platform performance.
-  - Callback rate by role and by tech stack.
-- **Settings:** goals, time zone, which activity types count toward the streak, resume versions.
+  - Date range (30 days to all time) and day / week / month trend.
+  - Funnel: tracked, applied, recruiter contact, OA, technical round, offer.
+  - KPIs: response rate, OA rate, technical-interview rate, interview → offer, offers.
+  - "Your questions, answered":
+    - best platform for interview calls
+    - backend vs full stack
+    - share of applications reaching an OA
+  - Breakdowns:
+    - platform performance
+    - role family
+    - salary band vs interviews
+    - most responsive companies
+    - tech stack demand
+    - round pass rates and topics tested
+  - Weekly activity report vs last week.
+- **Engineering goals:** weekly targets for applications, portals explored, recruiter interactions,
+  coding assessments and interview prep, shown on the dashboard and in analytics.
+- **Settings:** career track (with "add suggested portals"), goals, time zone, which activity types
+  count toward the streak, resume versions, reminders, data (export, backup, restore) and a note on
+  the optional browser extension.
+- **Smart reminders and inbox:**
+  - A bell in the sidebar and the mobile header shows the unread count and opens a list grouped into
+    Overdue / Today / Upcoming. Each item can be marked read, snoozed for a day or dismissed, and
+    "Mark all read" clears the count. Clicking an item opens that application's detail panel
+    (`/applications?open=<id>`).
+  - `/notifications` is the full inbox, with an All / Unread filter.
+  - Reminder kinds: follow-up due, upcoming interview, pending assessment, no response after N days,
+    and the daily goal. Each can be turned off in Settings → Reminders (see
+    [How reminders are computed](#how-reminders-are-computed)).
+  - Default follow-up: when an application becomes Applied without a follow-up date, the follow-up is
+    set to the date applied + N days (7 by default, 0 turns it off).
+- **Calendar (`/calendar`):**
+  - Month grid (Monday first) with interviews and other rounds (timed), assessments, follow-ups and the
+    number of applications sent each day. Kinds can be toggled from the legend.
+  - Agenda for the selected day or its week. Clicking an event opens the application.
+  - **Download .ics** exports upcoming interviews / assessments (1-hour events with a 30-minute alarm)
+    and follow-ups (all-day) for the next year, for import into Google or Apple Calendar.
+- **CSV export and import:**
+  - Applications page → Export: the current view (same search, filters and sort as the screen) or all
+    applications, plus a blank import template. Settings → Data also exports the activity log and
+    career portals. Portal passwords and their ciphertext are never exported.
+  - Analytics → Export CSV: KPIs, funnel, trend and platform performance for the selected range, one
+    file per section or everything in one file.
+  - Applications → Import: upload a CSV, check the automatically detected column mapping (each field
+    can be changed), preview the first rows and see per-row errors and notes. Rows that match an
+    existing application (same company, title, date applied and job URL) are skipped. Imported rows get
+    status history and an "applied" activity on their real dates. Up to 2,000 rows / 1 MB per file.
+  - A CSV exported from JobTracker imports back cleanly (all columns map automatically).
+- **Backup and restore (Settings → Data):**
+  - Download backup: one JSON file (`app`, `version`, `exportedAt`, settings including reminder
+    preferences, portals with login email / username / sign-in method, resume versions, applications,
+    interview rounds, status events, activities and reminder state). No passwords or ciphertext.
+  - Restore: the file is validated (Zod) in the browser and again on the server, a summary is shown,
+    and after confirmation it **replaces** the student's data in one transaction: their rows are
+    deleted and the backup is inserted with new ids, with every reference (and reminder key)
+    remapped. If anything fails nothing changes. Saved portal passwords can't be restored.
+- **Saved portal logins:**
+  - Each portal can store a login email or username, a sign-in method and a password.
+  - Passwords are encrypted in the app with AES-256-GCM, using `CREDENTIALS_KEY`, before they are stored.
+  - Each ciphertext is bound to its student and portal row.
+  - Passwords are only decrypted when the owner clicks reveal or copy, and are never sent to the mobile app.
+  - Losing `CREDENTIALS_KEY` makes stored passwords unreadable.
+- **Mobile API (`/api/v1`):**
+  - Bearer-token REST endpoints: auth, me (including account deletion), dashboard, applications
+    (CRUD + status), interview rounds, activities, day detail, portals and portal visits, and since
+    Phase 3 notifications, calendar, reminder settings and CSV export (see
+    [Mobile API: Phase 3 endpoints](#mobile-api-phase-3-endpoints)).
+  - They reuse the same validated server logic and row-level security as the web app.
 
 ### Metric definitions
 
@@ -57,6 +141,67 @@ and keeps a daily streak going. Built with Next.js 16 (App Router), Node.js and 
 | Callbacks | Ever reached Recruiter Contacted or later (rejections excluded) |
 | Heatmap contribution | 1 per logged activity; applications and saved jobs count per job |
 | Heatmap levels | 0 = none, 1 = 1, 2 = 2–3, 3 = 4–6, 4 = 7+ |
+| OA rate | Submitted applications that reached Online Assessment or have an OA round ÷ submitted |
+| Technical interviews | Submitted applications with a DSA / machine coding / LLD / HLD / technical round, or that reached an interview ÷ submitted |
+| Round pass rate | Passed ÷ (passed + not cleared); scheduled and awaiting-result rounds are excluded |
+
+### How reminders are computed
+
+Nothing is scheduled and nothing is emailed. Every time the bell, the inbox or
+`GET /api/v1/notifications` is loaded, `src/lib/reminders.ts` works out the current reminders from the
+student's data, in their time zone:
+
+| Kind | Shows when | Group | Key |
+|---|---|---|---|
+| `follow_up` | `next_follow_up` is on or before tomorrow and the application isn't Rejected / Withdrawn / No Response | overdue / today / upcoming (tomorrow) | `follow_up:<application id>:<date>` |
+| `interview` | a non-assessment round with outcome `scheduled` in the next 48 hours, or in the last 2 days with no outcome recorded | by the round's local date | `interview:<round id>:<UTC time>` |
+| `assessment` | an assessment round (online assessment, take-home) still `scheduled`, due within 7 days or without a date; or an application in Online Assessment for up to 30 days with no pending assessment round | by the due date (today when undated) | `assessment:round:<round id>:<time>` / `assessment:app:<application id>:<date>` |
+| `no_response` | status Applied or Resume Viewed with no status change for N days (default 14), shown for 30 days after crossing N; skipped when a follow-up reminder already covers the application | overdue / today | `no_response:<application id>:<last status change date>` |
+| `daily_goal` | today's counted contributions are below the daily goal (default 3) | today | `daily_goal:<date>` |
+
+- Date-only reminders are due (`dueAt`) at the student's reminder time (default 19:00) on that day;
+  interviews and dated assessments are due at their scheduled time.
+- What the student did with a reminder is stored in `notification_states (user_id, key, read_at,
+  dismissed_at, snoozed_until)`. Because keys contain the date or time, a new follow-up date or a
+  rescheduled round produces a new, unread reminder. Dismissed items stay hidden; snoozed items come
+  back unread after a day.
+- Settings (columns on `users`): `remind_follow_ups`, `remind_interviews`, `remind_assessments`,
+  `remind_no_response`, `no_response_days`, `remind_daily_goal`, `daily_goal`, `daily_reminder_time`,
+  `default_follow_up_days`. The monthly activity goal already existed (`monthly_activity_goal`) and is
+  shown on the dashboard next to the weekly goal.
+
+### Mobile API: Phase 3 endpoints
+
+All take `Authorization: Bearer <token>` from `POST /api/v1/auth/login`.
+
+| Method and path | Request | Response |
+|---|---|---|
+| `GET /api/v1/notifications` | | `{ unread, items: [{ key, kind, title, body, dueAt, group, applicationId, read }] }` (dismissed and snoozed items left out) |
+| `POST /api/v1/notifications` | `{ action: "read" \| "dismiss" \| "snooze", keys: string[] }` or `{ action: "read_all" }` | `{ ok: true }` |
+| `GET /api/v1/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` | defaults to the current month; at most 400 days | `{ events: [{ id, kind: "interview" \| "assessment" \| "follow_up" \| "applied", date, at, title, subtitle, applicationId, status }] }` |
+| `GET /api/v1/settings` | | `{ reminders: { followUps, interviews, assessments, noResponse, noResponseDays, dailyGoal, dailyGoalCount, dailyReminderTime, defaultFollowUpDays } }` |
+| `PATCH /api/v1/settings` | `{ reminders: { ...any subset } }` | same as GET (422 with `fieldErrors` when invalid) |
+| `GET /api/v1/export/applications` | | `text/csv` attachment, same columns as the web export |
+| `PATCH /api/v1/applications/:id` | any subset of application fields; `null` clears one (e.g. `{ "nextFollowUp": null }`); `{ status }` alone is the quick status change | `{ ok: true, id }` |
+| `DELETE /api/v1/applications/:id` | | `{ ok: true }` |
+
+Calendar notes: `date` is the student's local day; `at` is set for timed rounds; `applied` events are
+one per day (`id` `applied:<date>`, title "Applied to N jobs", `applicationId` set only when N is 1);
+`status` is the round outcome for interviews / assessments and the application status for follow-ups.
+
+Web-only download routes (session cookie): `/api/export/applications?scope=all` (or the applications
+page filters `q, status, portal, mode, level, from, to, sort`), `/api/export/activities`,
+`/api/export/portals`, `/api/export/template`, `/api/export/calendar` (.ics) and `/api/backup`
+(`GET` downloads, `POST` restores; same-origin JSON only).
+
+## Brand
+
+Brand assets live in `public/brand/` (logo lockups, mark, avatar), with favicons and the
+share image in `src/app/` (`favicon.ico`, `icon.svg`, `apple-icon.png`, `opengraph-image.png`).
+- Colours: Ink `#0A0A0A`, Graphite `#1C1C1E`, Signal `#2BFF88`, Mist `#EEEEEE`.
+- Stage colours: saved `#A0A0A5`, applied `#5AA9FF`, interview `#FFB020`, offer `#2BFF88`, rejected `#FF5A5F`.
+- Type: Inter Tight.
+- Product icons: `src/components/brand-icons.tsx`.
 
 ## Run it locally
 
@@ -71,6 +216,40 @@ npm run db:migrate
 npm run db:seed              # optional demo data
 npm run dev -- --port 3100
 ```
+
+### Migrations
+
+`npm run db:migrate` applies `db/migrations/*.sql` in order, once each (tracked in `_migrations`),
+with the owner connection. New tables enable and force row-level security with a `tenant_isolation`
+policy on `user_id = app_user_id()` and grant access to `careerquest_app`.
+
+| File | What it adds |
+|---|---|
+| `001_init.sql` | users, portals, resume versions, applications, activities, RLS, auth functions |
+| `002_status_events.sql` | status history and its trigger |
+| `003_fix_same_tenant_trigger.sql` | cross-tenant reference checks |
+| `004_interview_rounds_goals.sql` | interview rounds, weekly engineering goals |
+| `005_tracks_and_credentials.sql` | career tracks, track presets, encrypted portal logins |
+| `006_delete_account.sql` | self-service account deletion |
+| `007_reminders_notifications.sql` | reminder settings on `users`, `notification_states` |
+
+### Import an existing spreadsheet tracker
+
+Export the Numbers/Excel tracker to CSV (one file per table), create the student's account,
+then:
+
+```bash
+npm run import:tracker -- --email you@example.com --dir "/path/to/csv/folder"
+```
+
+It reads `Applications-Applications.csv` (date, platform, company, title, CTC, experience,
+location, status, notes, link) and `Logins-Logins.csv`. Platforms become portals, statuses are
+mapped onto the pipeline, and each application lights up its real day on the heatmap. Logins
+are stored encrypted. Re-running is safe: rows already imported are skipped.
+
+The CSV parser and the status / platform mapping are shared with the web importer
+(`src/lib/csv.ts`, `src/lib/import-map.ts`), so both apply the same duplicate rule. For other
+spreadsheets, use Applications → Import in the app, which lets you map columns.
 
 ### Demo students (local only, created by `npm run db:seed`)
 
@@ -97,14 +276,49 @@ src/db/                Drizzle schema + withUser() tenant-scoped transactions
 src/lib/auth/          sessions, sign-up / sign-in actions
 src/lib/data.ts        read-side data access layer (all queries scoped by RLS)
 src/lib/actions.ts     server actions (validated with Zod)
+src/lib/reminders.ts   reminders computed on the fly + read / dismiss / snooze state
+src/lib/calendar.ts    calendar events and the .ics export
+src/lib/csv.ts, import-map.ts, importer.ts, exports.ts   CSV parsing, column mapping, import, exports
+src/lib/backup.ts, backup-schema.ts                     JSON backup and transactional restore
+src/lib/inbox-actions.ts                               server actions for reminders, settings, import
 src/app/(auth)/        login, signup
-src/app/(app)/         dashboard, applications, portals, activity, analytics, settings
-src/components/        heatmap, applications table/board, portals, dialogs, charts
+src/app/(app)/         dashboard, applications, portals, activity, analytics, calendar, inbox, settings
+src/app/api/v1/        mobile API (Bearer token)
+src/app/api/export/, api/backup/   web downloads and restore (session cookie)
+src/components/        heatmap, applications table/board, portals, dialogs, charts, bell, calendar
 ```
 
-## Next phases
+## Phase 4: Chrome extension
 
-- **Phase 2:** interview rounds per application (DSA, LLD, HLD, HM, HR) with questions, difficulty and
-  feedback; richer engineering analytics (OA rate, salary bands vs. interviews).
-- **Phase 3:** reminders and notification centre, calendar, CSV import/export, backup/restore.
-- **Phase 4:** an optional, opt-in browser extension for logging portal visits.
+`extension/` is a Manifest V3 extension with no build step:
+- **Track this job:** reads the current tab only when you click it (`activeTab`), using schema.org
+  `JobPosting` data, site-specific readers for LinkedIn, Naukri, Instahyre, Indeed, Wellfound,
+  Greenhouse, Lever, Ashby, Workday and SmartRecruiters, and a generic fallback. You get a prefilled
+  form, a duplicate-link warning, and a save to `POST /api/v1/applications`.
+- **Log a visit:** when the tab is one of your portals.
+- **Opt-in auto-detect:** off by default. It needs the optional `tabs` permission, compares hostnames
+  locally, and logs at most one visit per portal per day only if you turn that on too.
+
+Tests: `cd extension && npm install && npm test` (jsdom fixtures). Build the download zip with `npm run package`.
+It has its own toolchain and is excluded from the app's lint and type checks.
+
+## Android app
+
+`mobile/` is an Expo SDK 58 app with:
+- a floating tab bar;
+- Home (streak, stats, heatmap, goals, up next);
+- Applications, with search, sort, long-press status changes, detail, rounds and follow-ups;
+- Activity, Portals, Inbox, Calendar;
+- Reminders, with opt-in local phone notifications;
+- Profile, with CSV export and account deletion.
+
+Release builds are signed with an upload key kept outside the repo and minified with R8. See
+[mobile/README.md](mobile/README.md) for building, signing and installing on a phone. Copy a fresh build to
+`public/downloads/jobtracker.apk` (gitignored) to serve it from Settings.
+
+## Not done yet
+
+- **Hosting:** the app runs on this Mac. Deploying it (any Node host plus managed Postgres), with HTTPS, is what
+  makes the APK and extension work away from home Wi-Fi.
+- **Google sign-in:** it's built, but needs OAuth keys in `.env.local`.
+- **Store listings:** Play Store and Chrome Web Store (privacy policy, screenshots, review).

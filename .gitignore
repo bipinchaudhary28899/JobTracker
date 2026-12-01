@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Built Android APK served from Settings (too large for git; rebuild with mobile/README.md)
+/public/downloads/*.apk

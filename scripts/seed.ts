@@ -6,6 +6,7 @@
 import bcrypt from "bcryptjs";
 import { config } from "dotenv";
 import { Client } from "pg";
+import { roundMeta } from "../src/lib/tracks";
 
 config({ path: ".env.local" });
 
@@ -72,6 +73,48 @@ const PATHS: Record<string, string[]> = {
   interested: ["interested"],
 };
 
+
+const TOPICS = ["Arrays", "Graphs", "Dynamic programming", "Trees", "Sliding window", "Binary search", "Heaps",
+  "OOP", "Design patterns", "REST API design", "Databases", "Caching", "Rate limiter", "URL shortener",
+  "Message queues", "Node.js internals", "React", "SQL", "Concurrency", "Behavioural"];
+const QUESTIONS: Record<string, string[]> = {
+  online_assessment: ["2 DSA problems on HackerRank (sliding window, DP) in 90 min", "3 questions on CodeSignal: arrays, graphs, SQL"],
+  dsa: ["Number of islands; LRU cache", "Merge k sorted lists; longest substring without repeats", "Course schedule (topological sort)"],
+  machine_coding: ["Build a parking lot system in 90 min", "Implement a rate-limited job queue"],
+  lld: ["Design BookMyShow seat booking", "Design a splitwise-style expense sharer"],
+  hld: ["Design a URL shortener at 10k RPS", "Design a notification service", "Design WhatsApp group messaging"],
+  technical: ["Deep dive on my Samagam microservices project", "Node.js event loop, Postgres indexing, caching strategy"],
+  hiring_manager: ["Ownership stories, conflict with a teammate, why this team"],
+  hr: ["Notice period, expected CTC, relocation"],
+  recruiter_screen: ["Current CTC, notice period, tech stack fit"],
+};
+
+type Rnd = { type: string; outcome: string };
+/** Interview rounds implied by an application's status path. */
+function roundsFor(path: string[], level: string, r: () => number): Rnd[] {
+  const out: Rnd[] = [];
+  const last = path[path.length - 1];
+  const rejected = last === "rejected";
+  if (path.includes("recruiter_contacted")) out.push({ type: "recruiter_screen", outcome: "passed" });
+  if (path.includes("online_assessment")) {
+    const after = path.indexOf("online_assessment") < path.length - 1;
+    out.push({ type: "online_assessment", outcome: !after ? (r() < 0.5 ? "scheduled" : "completed") : path[path.indexOf("online_assessment") + 1] === "rejected" ? "failed" : "passed" });
+  }
+  if (path.includes("interview_scheduled")) {
+    const tech = level === "Junior" ? ["dsa", "technical"] : r() < 0.5 ? ["dsa", "lld", "hld"] : ["dsa", "machine_coding", "hld"];
+    const completed = path.includes("interview_completed");
+    tech.forEach((t, i) => {
+      let outcome = "passed";
+      if (!completed) outcome = i === 0 ? "scheduled" : "";
+      else if (rejected && i === tech.length - 1) outcome = "failed";
+      else if (!rejected && last === "interview_completed" && i === tech.length - 1) outcome = "completed";
+      if (outcome) out.push({ type: t, outcome });
+    });
+    if (last === "offer") out.push({ type: "hiring_manager", outcome: "passed" }, { type: "hr", outcome: "passed" });
+  }
+  return out;
+}
+
 type Profile = {
   email: string; name: string; seed: number; days: number; apps: number;
   weights: Record<string, number>; portalWeights: [string, number][];
@@ -111,7 +154,6 @@ const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
 
 async function seedProfile(c: Client, p: Profile, hash: string) {
   const r = rng(p.seed);
-  await c.query("delete from users where email = $1", [p.email]);
   const { rows } = await c.query<{ id: string }>("select auth_create_user($1,$2,$3) as id", [p.email, p.name, hash]);
   const uid = rows[0].id;
   await c.query("update users set timezone = $2 where id = $1", [uid, TZ]);
@@ -191,17 +233,32 @@ async function seedProfile(c: Client, p: Profile, hash: string) {
         "insert into status_events (user_id, application_id, from_status, to_status, changed_at) values ($1,$2,$3,$4,$5)",
         [uid, app.id, s === 0 ? null : path[s - 1], path[s], t],
       );
-      if (path[s] === "interview_completed")
-        await c.query(
-          "insert into activities (user_id, type, title, occurred_at, application_id, is_auto) values ($1,'interview',$2,$3,$4,true)",
-          [uid, `Interview completed at ${company}`, t, app.id],
-        );
-      if (path[s] === "online_assessment")
-        await c.query(
-          "insert into activities (user_id, type, title, occurred_at, application_id) values ($1,'assessment',$2,$3,$4)",
-          [uid, `Completed ${company} online assessment`, addDays(t, 1) > now ? t : addDays(t, 1), app.id],
-        );
     }
+    // Interview rounds, spaced out after applying; future ones stay "scheduled".
+    let rt = addDays(at(day, 15), 3);
+    for (const rd of roundsFor(path, level, r)) {
+      rt = addDays(rt, 2 + Math.floor(r() * 5));
+      const future = rd.outcome === "scheduled" ? addDays(now, 1 + Math.floor(r() * 6)) : rt > now ? new Date(now.getTime() - 3_600_000) : rt;
+      const qs = QUESTIONS[rd.type];
+      const picks = [...TOPICS].sort(() => r() - 0.5).slice(0, 2 + Math.floor(r() * 2));
+      const { rows: [round] } = await c.query<{ id: string }>(
+        `insert into interview_rounds (user_id, application_id, round_type, scheduled_at, outcome, difficulty, topics,
+           questions, performance_notes, feedback)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+        [uid, app.id, rd.type, future, rd.outcome, rd.type === "recruiter_screen" ? 1 : 2 + Math.floor(r() * 4),
+          rd.type === "recruiter_screen" || rd.type === "hr" ? [] : picks, qs[Math.floor(r() * qs.length)],
+          rd.outcome === "failed" ? "Got stuck on the follow-up optimisation; ran short on time." : rd.outcome === "passed" ? "Explained trade-offs clearly; finished with time to spare." : null,
+          rd.outcome === "passed" && r() < 0.5 ? "Positive: strong fundamentals." : rd.outcome === "failed" ? "Needs deeper system design depth." : null],
+      );
+      if (["completed", "passed", "failed"].includes(rd.outcome)) {
+        const isOa = rd.type === "online_assessment";
+        await c.query(
+          "insert into activities (user_id, type, title, occurred_at, application_id, interview_round_id, is_auto) values ($1,$2,$3,$4,$5,$6,true)",
+          [uid, isOa ? "assessment" : "interview", `${isOa ? "Completed" : "Attended"} ${roundMeta(rd.type).label} at ${company}`, future, app.id, round.id],
+        );
+      }
+    }
+
     await c.query(
       "insert into activities (user_id, type, title, quantity, occurred_at, application_id, portal_id, is_auto) values ($1,$2,$3,1,$4,$5,$6,true)",
       [uid, submitted ? "applied" : status === "saved" ? "saved_job" : "saved_job",
@@ -224,7 +281,8 @@ async function seedProfile(c: Client, p: Profile, hash: string) {
       else if (roll < 0.66) { type = "followed_up"; title = "Followed up with a recruiter on LinkedIn"; }
       else if (roll < 0.74) { type = "recruiter_outreach"; title = "Sent a referral request to an engineer"; }
       else if (roll < 0.9) { type = "interview_prep"; mins = 30 + Math.floor(r() * 90); title = ["Solved 3 LeetCode mediums (graphs)", "Revised system design: rate limiter", "Practised LLD: parking lot", "Mock DSA round with a friend", "Read about Kafka internals"][Math.floor(r() * 5)]; }
-      else { type = "resume_update"; title = ["Tailored resume for backend roles", "Updated GitHub README for side project", "Added metrics to portfolio projects"][Math.floor(r() * 3)]; }
+      else if (roll < 0.95) { type = "resume_update"; title = ["Tailored resume for backend roles", "Added metrics to resume bullet points"][Math.floor(r() * 2)]; }
+      else { type = "profile_update"; title = ["Updated GitHub README for side project", "Added a new project to portfolio", "Refreshed LinkedIn headline and skills"][Math.floor(r() * 3)]; }
       const ts = at(day, 9 + r() * 12);
       if (ts > now) continue;
       await c.query(
@@ -255,6 +313,9 @@ async function main() {
   await c.connect();
   const hash = await bcrypt.hash(PASSWORD, 12);
   await c.query("begin");
+  // Remove old demo students first, while foreign keys still cascade (replica mode
+  // below disables the FK triggers, which would leave their rows orphaned).
+  await c.query("delete from users where email = any($1::text[])", [PROFILES.map((p) => p.email)]);
   // Seed runs as the owner and writes history directly, so skip the
   // status-log trigger (it would stamp every event with now()).
   await c.query("set local session_replication_role = replica");

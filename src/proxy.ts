@@ -3,10 +3,23 @@ import { jwtVerify } from "jose";
 
 // Optimistic redirect only; every page and action re-checks the session
 // (requireUser) and Postgres row-level security enforces tenant isolation.
-const PUBLIC = ["/login", "/signup", "/api/auth"];
+const PUBLIC = ["/login", "/signup", "/api/auth", "/api/v1", "/downloads"];
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+};
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  // Mobile API: token auth (no cookies), so CORS can be open for the Expo web preview.
+  if (pathname.startsWith("/api/v1")) {
+    if (req.method === "OPTIONS") return new NextResponse(null, { status: 204, headers: CORS });
+    const res = NextResponse.next();
+    for (const [k, v] of Object.entries(CORS)) res.headers.set(k, v);
+    return res;
+  }
   const isPublic = PUBLIC.some((p) => pathname === p || pathname.startsWith(p + "/"));
   const token = req.cookies.get("cq_session")?.value;
   let signedIn = false;

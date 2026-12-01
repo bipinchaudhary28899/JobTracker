@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:seed": "tsx scripts/seed.ts"
+    "db:seed": "tsx scripts/seed.ts",
+    "import:tracker": "tsx scripts/import-tracker.ts",
+    "sync:numbers": "zsh scripts/sync-numbers.sh"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

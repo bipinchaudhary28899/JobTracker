@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { Loader2 } from "lucide-react";
+import { PasswordInput } from "@/components/password-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/native-select";
 import { login, signup, type AuthState } from "@/lib/auth/actions";
+import { TRACKS } from "@/lib/tracks";
 
 const GOOGLE_ERRORS: Record<string, string> = {
   google_not_configured: "Google sign-in is not set up on this server yet. Use email and password.",
@@ -46,21 +49,27 @@ export function AuthForm({ mode, error: urlError }: { mode: "login" | "signup"; 
       <form action={action} className="space-y-4">
         {mode === "signup" && (
           <Field id="name" label="Full name" error={fe.name}>
-            <Input id="name" name="name" autoComplete="name" placeholder="Aarav Sharma" required />
+            <Input id="name" name="name" autoComplete="name" placeholder="Your name" required />
           </Field>
         )}
         <Field id="email" label="Email" error={fe.email}>
           <Input id="email" name="email" type="email" autoComplete="email" placeholder="you@college.edu" required />
         </Field>
+        {mode === "signup" && (
+          <Field id="track" label="What kind of jobs are you looking for?" error={fe.track}>
+            <NativeSelect id="track" name="track" defaultValue="software">
+              {TRACKS.map((t) => <option key={t.key} value={t.key}>{t.label} — {t.blurb}</option>)}
+            </NativeSelect>
+          </Field>
+        )}
         <Field id="password" label="Password" error={fe.password}>
-          <Input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            required
-          />
+          <PasswordInput id="password" name="password" autoComplete={mode === "login" ? "current-password" : "new-password"} />
         </Field>
+        {mode === "signup" && (
+          <Field id="confirmPassword" label="Re-enter password" error={fe.confirmPassword}>
+            <PasswordInput id="confirmPassword" name="confirmPassword" autoComplete="new-password" />
+          </Field>
+        )}
         {err && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p>}
         <Button type="submit" className="w-full" disabled={pending}>
           {pending && <Loader2 className="animate-spin" />}
@@ -89,3 +98,4 @@ function Field({ id, label, error, children }: { id: string; label: string; erro
     </div>
   );
 }
+

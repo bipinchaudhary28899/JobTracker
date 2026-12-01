@@ -17,12 +17,13 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
       </div>
       <div className="relative hidden overflow-hidden border-l border-border bg-sidebar lg:flex lg:flex-col lg:justify-center lg:px-14">
         <div className="pointer-events-none absolute -top-40 right-0 size-[520px] rounded-full bg-primary/10 blur-3xl" />
-        <p className="text-sm font-medium text-primary">Job search, gamified</p>
-        <h2 className="mt-3 max-w-md text-3xl font-semibold tracking-tight text-balance">
-          Show up every day. Watch the squares turn green.
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/jobtracker-logo-tagline-on-dark.svg" alt="JobTracker — Manifest Your Next Job." className="-ml-6 w-80 max-w-full" />
+        <h2 className="mt-8 max-w-md text-3xl font-bold tracking-tight text-balance">
+          Every application, interview and offer in one place.
         </h2>
         <p className="mt-3 max-w-md text-muted-foreground">
-          Log applications, portals and interview prep in seconds. CareerQuest turns it into a streak, a pipeline and insights on what is working.
+          Log applications, portals and interview prep in seconds. Show up every day and watch the squares turn green.
         </p>
         <div className="mt-10 grid w-fit grid-flow-col grid-rows-7 gap-[3px]">
           {cells.map((l, i) => (

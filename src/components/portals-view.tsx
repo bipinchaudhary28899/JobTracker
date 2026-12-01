@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { ExternalLink, Info, MoreHorizontal, Pencil, Plus, Search, Star, Trash2 } from "lucide-react";
+import { Copy, Eye, EyeOff, ExternalLink, Info, KeyRound, MoreHorizontal, Pencil, Plus, Search, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { NativeSelect } from "@/components/native-select";
+import { PasswordInput } from "@/components/password-input";
 import { useQuickActions } from "@/components/quick-actions";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +16,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { deletePortal, recordPortalVisit, savePortal, togglePortalFavorite } from "@/lib/actions";
+import {
+  deletePortal, recordPortalVisit, revealPortalPassword, savePortal, savePortalCredentials, togglePortalFavorite,
+} from "@/lib/actions";
 import { PORTAL_CATEGORIES } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +26,7 @@ type Portal = {
   id: string; name: string; url: string | null; category: string; first_explored: string | null;
   last_visited: string | null; visits: number; jobs_discovered: number; is_favorite: boolean; is_preset: boolean;
   notes: string | null; applications: number; callbacks: number; interviews: number; offers: number;
+  login_email: string | null; login_username: string | null; sign_in_method: string | null; has_password: boolean;
 };
 
 const fmt = (d: string | null) =>
@@ -41,6 +45,7 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [editing, setEditing] = useState<Portal | null | "new">(null);
+  const [creds, setCreds] = useState<Portal | null>(null);
   const [, start] = useTransition();
 
   const list = useMemo(
@@ -78,7 +83,7 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
       <div className="flex items-start gap-2.5 rounded-lg border border-border bg-secondary/40 px-3.5 py-2.5 text-sm text-muted-foreground">
         <Info className="mt-0.5 size-4 shrink-0" />
         <p>
-          CareerQuest does not track your browsing. Visits are recorded only when you open a portal with <span className="text-foreground">Open</span> here or log an activity.
+          JobTracker does not track your browsing. Visits are recorded only when you open a portal with <span className="text-foreground">Open</span> here or log an activity.
           Applications, callbacks and interviews come from the applications you link to each portal.
         </p>
       </div>
@@ -141,6 +146,7 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
                       <Search /> Log jobs found
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setEditing(p)}><Pencil /> Edit</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setCreds(p)}><KeyRound /> Saved login</DropdownMenuItem>
                     {!p.is_preset && (
                       <>
                         <DropdownMenuSeparator />
@@ -172,6 +178,7 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
                 ))}
               </div>
 
+              {(p.login_email || p.login_username || p.has_password || p.sign_in_method) && <LoginRow portal={p} onEdit={() => setCreds(p)} />}
               {p.notes && <p className="mt-3 line-clamp-2 text-xs text-muted-foreground">{p.notes}</p>}
 
               <div className="mt-auto flex items-center justify-between pt-4">
@@ -192,6 +199,7 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
       {!list.length && <p className="py-12 text-center text-sm text-muted-foreground">No portals match.</p>}
 
       <PortalDialog portal={editing} onClose={() => setEditing(null)} today={today} />
+      {creds && <CredentialsDialog portal={creds} onClose={() => setCreds(null)} />}
     </div>
   );
 }
@@ -240,6 +248,102 @@ function PortalDialog({ portal, onClose }: { portal: Portal | null | "new"; onCl
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={pending}>{p ? "Save" : "Add portal"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function LoginRow({ portal, onEdit }: { portal: Portal; onEdit: () => void }) {
+  const [shown, setShown] = useState<string | null>(null);
+  const [, start] = useTransition();
+  const reveal = (then?: (pw: string) => void) =>
+    start(async () => {
+      const r = await revealPortalPassword(portal.id);
+      if (!r.ok) return void toast.error(r.error);
+      if (then) then(r.password);
+      else setShown(r.password);
+    });
+  return (
+    <div className="mt-3 flex items-center gap-2 rounded-md border border-border bg-secondary/30 px-2.5 py-1.5 text-xs">
+      <KeyRound className="size-3.5 shrink-0 text-muted-foreground" />
+      <button onClick={onEdit} className="min-w-0 flex-1 truncate text-left" title="Edit saved login">
+        {portal.login_email || portal.login_username || portal.sign_in_method || "Saved login"}
+        {portal.sign_in_method && (portal.login_email || portal.login_username) ? <span className="text-muted-foreground"> · {portal.sign_in_method}</span> : null}
+      </button>
+      {portal.has_password && (
+        <>
+          <span className="font-mono tabular-nums">{shown ?? "••••••••"}</span>
+          <button
+            aria-label={shown ? "Hide password" : "Show password"}
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => (shown ? setShown(null) : reveal())}
+          >
+            {shown ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+          </button>
+          <button
+            aria-label="Copy password"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => reveal((pw) => navigator.clipboard.writeText(pw).then(() => toast.success("Password copied")))}
+          >
+            <Copy className="size-3.5" />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function CredentialsDialog({ portal, onClose }: { portal: Portal; onClose: () => void }) {
+  const [pending, start] = useTransition();
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Saved login · {portal.name}</DialogTitle>
+          <DialogDescription>
+            Passwords are encrypted before they are stored and only shown to you. A password manager is still the safest place for them.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          action={(fd) => start(async () => {
+            const r = await savePortalCredentials(portal.id, fd);
+            if (r.ok) { toast.success("Login saved"); onClose(); } else toast.error(r.error);
+          })}
+          className="space-y-3"
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="loginEmail" className="text-xs text-muted-foreground">Login email</Label>
+            <Input id="loginEmail" name="loginEmail" type="text" autoComplete="off" defaultValue={portal.login_email ?? ""} placeholder="you@example.com" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="loginUsername" className="text-xs text-muted-foreground">Username (optional)</Label>
+              <Input id="loginUsername" name="loginUsername" autoComplete="off" defaultValue={portal.login_username ?? ""} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="signInMethod" className="text-xs text-muted-foreground">Sign-in method</Label>
+              <Input id="signInMethod" name="signInMethod" list="signin-methods" defaultValue={portal.sign_in_method ?? ""} placeholder="Email + password" />
+              <datalist id="signin-methods">
+                {["Email + password", "Google", "LinkedIn", "OTP", "No account (form only)"].map((m) => <option key={m} value={m} />)}
+              </datalist>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="cpw" className="text-xs text-muted-foreground">
+              Password {portal.has_password ? "(leave blank to keep the saved one)" : ""}
+            </Label>
+            <PasswordInput id="cpw" name="password" autoComplete="new-password" required={false} />
+          </div>
+          {portal.has_password && (
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <input type="checkbox" name="clearPassword" /> Remove the saved password
+            </label>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={pending}>Save login</Button>
           </DialogFooter>
         </form>
       </DialogContent>

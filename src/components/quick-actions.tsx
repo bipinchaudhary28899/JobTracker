@@ -13,8 +13,9 @@ import { NativeSelect } from "@/components/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { logActivity, saveApplication } from "@/lib/actions";
 import {
-  ACTIVITY_TYPES, EMPLOYMENT_TYPES, JOB_LEVELS, ROLE_CATEGORIES, STATUSES, TECH_SUGGESTIONS, WORK_MODES,
+  ACTIVITY_TYPES, EMPLOYMENT_TYPES, JOB_LEVELS, STATUSES, WORK_MODES,
 } from "@/lib/constants";
+import { getTrack } from "@/lib/tracks";
 import { cn } from "@/lib/utils";
 import type { Application } from "@/db/schema";
 
@@ -24,6 +25,7 @@ type Ctx = {
   openActivity: (preset?: { type?: string; portalId?: string; day?: string }) => void;
   options: Options;
   today: string;
+  track: ReturnType<typeof getTrack>;
 };
 
 const QuickActionsContext = createContext<Ctx | null>(null);
@@ -33,7 +35,10 @@ export const useQuickActions = () => {
   return ctx;
 };
 
-export function QuickActionsProvider({ options, today, children }: { options: Options; today: string; children: React.ReactNode }) {
+export function QuickActionsProvider({ options, today, track: trackKey, children }: {
+  options: Options; today: string; track: string; children: React.ReactNode;
+}) {
+  const track = getTrack(trackKey);
   const [app, setApp] = useState<{ open: boolean; data?: Application; key: number }>({ open: false, key: 0 });
   const [act, setAct] = useState<{ open: boolean; preset?: { type?: string; portalId?: string; day?: string }; key: number }>({ open: false, key: 0 });
   return (
@@ -41,6 +46,7 @@ export function QuickActionsProvider({ options, today, children }: { options: Op
       value={{
         options,
         today,
+        track,
         openApplication: (data) => setApp((s) => ({ open: true, data, key: s.key + 1 })),
         openActivity: (preset) => setAct((s) => ({ open: true, preset, key: s.key + 1 })),
       }}
@@ -53,6 +59,7 @@ export function QuickActionsProvider({ options, today, children }: { options: Op
         initial={app.data}
         options={options}
         today={today}
+        track={track}
       />
       <ActivityDialog
         key={`b${act.key}`}
@@ -61,6 +68,7 @@ export function QuickActionsProvider({ options, today, children }: { options: Op
         preset={act.preset}
         options={options}
         today={today}
+        track={track}
       />
     </QuickActionsContext.Provider>
   );
@@ -78,8 +86,9 @@ function Field({ label, name, error, className, children }: {
   );
 }
 
-function ApplicationDialog({ open, onOpenChange, initial, options, today }: {
+function ApplicationDialog({ open, onOpenChange, initial, options, today, track }: {
   open: boolean; onOpenChange: (o: boolean) => void; initial?: Application; options: Options; today: string;
+  track: ReturnType<typeof getTrack>;
 }) {
   const [pending, start] = useTransition();
   const [errors, setErrors] = useState<Record<string, string[]>>({});
@@ -123,11 +132,11 @@ function ApplicationDialog({ open, onOpenChange, initial, options, today }: {
         <form action={submit} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Company *" name="company" error={errors.company}>
-              <Input id="company" name="company" defaultValue={v("company")} placeholder="e.g. Razorpay" autoFocus required />
+              <Input id="company" name="company" defaultValue={v("company")} placeholder="e.g. Acme Corp" autoFocus required />
             </Field>
             <Field label="Job title *" name="title" error={errors.title}>
-              <Input id="title" name="title" defaultValue={v("title")} placeholder="e.g. SDE 2 — Backend" list="role-titles" required />
-              <datalist id="role-titles">{ROLE_CATEGORIES.map((r) => <option key={r} value={r} />)}</datalist>
+              <Input id="title" name="title" defaultValue={v("title")} placeholder={`e.g. ${track.roles[1] ?? track.roles[0]}`} list="role-titles" required />
+              <datalist id="role-titles">{track.roles.map((r) => <option key={r} value={r} />)}</datalist>
             </Field>
             <Field label="Status" name="status">
               <NativeSelect id="status" name="status" defaultValue={v("status") || "applied"}>
@@ -162,14 +171,14 @@ function ApplicationDialog({ open, onOpenChange, initial, options, today }: {
             className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
           >
             <ChevronDown className={cn("size-4 transition-transform", more && "rotate-180")} />
-            {more ? "Hide details" : "More details (role, salary, stack, recruiter, follow-up)"}
+            {more ? "Hide details" : "More details (role, salary, skills, recruiter, follow-up)"}
           </button>
 
           <div className={cn("grid gap-3 sm:grid-cols-2", !more && "hidden")}>
             <Field label="Role category" name="roleCategory">
               <NativeSelect id="roleCategory" name="roleCategory" defaultValue={v("roleCategory")}>
                 <option value="">—</option>
-                {ROLE_CATEGORIES.map((r) => <option key={r}>{r}</option>)}
+                {[...track.roles, ...(v("roleCategory") && !track.roles.includes(v("roleCategory")) ? [v("roleCategory")] : [])].map((r) => <option key={r}>{r}</option>)}
               </NativeSelect>
             </Field>
             <div className="grid grid-cols-2 gap-3">
@@ -207,7 +216,7 @@ function ApplicationDialog({ open, onOpenChange, initial, options, today }: {
                 <Input id="experienceMax" name="experienceMax" type="number" step="0.5" min="0" defaultValue={v("experienceMax")} />
               </Field>
             </div>
-            <Field label="Tech stack" name="techDraft" className="sm:col-span-2">
+            <Field label={track.skillLabel} name="techDraft" className="sm:col-span-2">
               <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-input bg-transparent px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring/50">
                 {tech.map((t) => (
                   <button
@@ -230,10 +239,10 @@ function ApplicationDialog({ open, onOpenChange, initial, options, today }: {
                     if (e.key === "Backspace" && !techDraft) setTech(tech.slice(0, -1));
                   }}
                   onBlur={() => techDraft && addTech(techDraft)}
-                  placeholder={tech.length ? "" : "Node.js, React, PostgreSQL…"}
+                  placeholder={tech.length ? "" : `${track.skills.slice(0, 3).join(", ")}…`}
                   className="min-w-28 flex-1 bg-transparent text-sm outline-none"
                 />
-                <datalist id="tech-suggestions">{TECH_SUGGESTIONS.map((t) => <option key={t} value={t} />)}</datalist>
+                <datalist id="tech-suggestions">{track.skills.map((t) => <option key={t} value={t} />)}</datalist>
               </div>
             </Field>
             <Field label="Resume version" name="resumeVersionId">
@@ -278,21 +287,22 @@ function ApplicationDialog({ open, onOpenChange, initial, options, today }: {
 const QTY_TYPES = new Set(["applied", "saved_job", "searched_jobs"]);
 const PORTAL_TYPES = new Set(["explored_portal", "searched_jobs", "applied", "saved_job"]);
 const PLACEHOLDERS: Record<string, string> = {
-  explored_portal: "Explored LinkedIn for new backend roles",
-  searched_jobs: "Found relevant SDE 2 openings on Naukri",
+  explored_portal: "Explored LinkedIn for new openings",
+  searched_jobs: "Found relevant openings on Naukri",
   saved_job: "Saved openings to apply this weekend",
   applied: "Applied to companies via referrals",
-  followed_up: "Followed up with the Razorpay recruiter",
-  recruiter_outreach: "Messaged 3 engineers for referrals",
-  assessment: "Completed the HackerRank OA for Uber",
-  interview: "System design round with Atlassian",
-  interview_prep: "Solved 4 graph problems on LeetCode",
-  resume_update: "Tailored resume for backend roles",
+  followed_up: "Followed up with the recruiter",
+  recruiter_outreach: "Messaged 3 people for referrals",
+  assessment: "Completed the online assessment",
+  interview: "Second-round interview",
+  interview_prep: "Practised for interviews",
+  resume_update: "Tailored my resume for this role",
+  profile_update: "Refreshed LinkedIn headline and skills",
 };
 
-function ActivityDialog({ open, onOpenChange, preset, options, today }: {
+function ActivityDialog({ open, onOpenChange, preset, options, today, track }: {
   open: boolean; onOpenChange: (o: boolean) => void; preset?: { type?: string; portalId?: string; day?: string };
-  options: Options; today: string;
+  options: Options; today: string; track: ReturnType<typeof getTrack>;
 }) {
   const [pending, start] = useTransition();
   const [type, setType] = useState(preset?.type ?? "explored_portal");
@@ -337,7 +347,7 @@ function ActivityDialog({ open, onOpenChange, preset, options, today }: {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="title" className="text-xs text-muted-foreground">What did you do?</Label>
-            <Input id="title" name="title" placeholder={PLACEHOLDERS[type]} required autoFocus />
+            <Input id="title" name="title" placeholder={type === "interview_prep" ? track.prepPlaceholder : PLACEHOLDERS[type]} required autoFocus />
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="space-y-1.5">

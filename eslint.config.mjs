@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The React Native app and the browser extension have their own toolchains.
+    "mobile/**",
+    "extension/**",
   ]),
 ]);
 

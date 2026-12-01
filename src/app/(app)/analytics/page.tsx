@@ -1,20 +1,29 @@
 import { AnalyticsCharts } from "@/components/analytics-charts";
 import { requireUser } from "@/lib/auth/session";
-import { getAnalytics, listPortals } from "@/lib/data";
+import { getAnalytics, getProfile, listPortals, type Granularity, type Range } from "@/lib/data";
 
 // Per-student data: render on request.
 export const instant = false;
 
-export default async function AnalyticsPage() {
+const RANGES: Range[] = ["30d", "90d", "6m", "1y", "all"];
+const BYS: Granularity[] = ["day", "week", "month"];
+
+export default async function AnalyticsPage({ searchParams }: PageProps<"/analytics">) {
   const { userId } = await requireUser();
-  const [a, portals] = await Promise.all([getAnalytics(userId), listPortals(userId)]);
-  const platforms = portals
-    .filter((p) => p.applications > 0 || p.jobs_discovered > 0)
-    .map((p) => ({
-      name: p.name, discovered: p.jobs_discovered, applications: p.applications, callbacks: p.callbacks,
-      interviews: p.interviews, offers: p.offers,
-      rate: p.applications ? Math.round((p.callbacks / p.applications) * 1000) / 10 : 0,
-    }))
-    .sort((x, y) => y.applications - x.applications);
-  return <AnalyticsCharts {...a} platforms={platforms} />;
+  const sp = await searchParams;
+  const range = RANGES.includes(sp.range as Range) ? (sp.range as Range) : "6m";
+  const defaultBy: Granularity = range === "30d" ? "day" : range === "1y" || range === "all" ? "month" : "week";
+  const by = BYS.includes(sp.by as Granularity) ? (sp.by as Granularity) : defaultBy;
+  const [a, portals, profile] = await Promise.all([getAnalytics(userId, range, by), listPortals(userId), getProfile(userId)]);
+  const goals = {
+    applications: profile.weeklyApplicationGoal, portals: profile.weeklyPortalGoal, recruiter: profile.weeklyRecruiterGoal,
+    assessments: profile.weeklyAssessmentGoal, prep: profile.weeklyPrepGoal,
+  };
+  return (
+    <AnalyticsCharts
+      {...a}
+      goals={goals}
+      discovered={Object.fromEntries(portals.map((p) => [p.name, p.jobs_discovered]))}
+    />
+  );
 }

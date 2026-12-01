@@ -7,7 +7,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-inter-tight);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -49,6 +49,7 @@
 }
 
 :root {
+  --signal: #00b85c;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -89,42 +90,44 @@
 }
 
 .dark {
-  --background: oklch(0.145 0.004 270);
-  --foreground: oklch(0.96 0.003 270);
-  --card: oklch(0.178 0.005 270);
-  --card-foreground: oklch(0.96 0.003 270);
-  --popover: oklch(0.19 0.005 270);
-  --popover-foreground: oklch(0.96 0.003 270);
-  --primary: oklch(0.76 0.17 152);
-  --primary-foreground: oklch(0.18 0.03 152);
-  --secondary: oklch(0.23 0.005 270);
-  --secondary-foreground: oklch(0.96 0.003 270);
-  --muted: oklch(0.215 0.005 270);
-  --muted-foreground: oklch(0.66 0.01 270);
-  --accent: oklch(0.235 0.006 270);
-  --accent-foreground: oklch(0.97 0.003 270);
-  --destructive: oklch(0.66 0.2 22);
+  /* JobTracker brand: Ink #0A0A0A, Graphite #1C1C1E, Signal #2BFF88, Mist #EEEEEE */
+  --signal: #2bff88;
+  --background: #0a0a0a;
+  --foreground: #eeeeee;
+  --card: #121214;
+  --card-foreground: #eeeeee;
+  --popover: #161618;
+  --popover-foreground: #eeeeee;
+  --primary: #2bff88;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1c1c1e;
+  --secondary-foreground: #eeeeee;
+  --muted: #1c1c1e;
+  --muted-foreground: #9a9aa0;
+  --accent: #1f1f22;
+  --accent-foreground: #ffffff;
+  --destructive: #ff5a5f;
   --border: oklch(1 0 0 / 8%);
-  --input: oklch(1 0 0 / 11%);
-  --ring: oklch(0.76 0.17 152 / 60%);
-  --chart-1: oklch(0.76 0.17 152);
-  --chart-2: oklch(0.7 0.14 240);
-  --chart-3: oklch(0.78 0.15 75);
-  --chart-4: oklch(0.7 0.18 300);
-  --chart-5: oklch(0.68 0.2 20);
-  --sidebar: oklch(0.155 0.004 270);
-  --sidebar-foreground: oklch(0.9 0.004 270);
-  --sidebar-primary: oklch(0.76 0.17 152);
-  --sidebar-primary-foreground: oklch(0.18 0.03 152);
-  --sidebar-accent: oklch(0.215 0.005 270);
-  --sidebar-accent-foreground: oklch(0.97 0.003 270);
+  --input: oklch(1 0 0 / 12%);
+  --ring: rgb(43 255 136 / 55%);
+  --chart-1: #2bff88;
+  --chart-2: #5aa9ff;
+  --chart-3: #ffb020;
+  --chart-4: #c084fc;
+  --chart-5: #ff5a5f;
+  --sidebar: #0e0e10;
+  --sidebar-foreground: #e4e4e7;
+  --sidebar-primary: #2bff88;
+  --sidebar-primary-foreground: #0a0a0a;
+  --sidebar-accent: #1c1c1e;
+  --sidebar-accent-foreground: #ffffff;
   --sidebar-border: oklch(1 0 0 / 7%);
-  --sidebar-ring: oklch(0.76 0.17 152 / 60%);
-  --heat-0: oklch(0.24 0.004 270);
-  --heat-1: oklch(0.38 0.08 152);
-  --heat-2: oklch(0.5 0.12 152);
-  --heat-3: oklch(0.64 0.16 152);
-  --heat-4: oklch(0.8 0.2 150);
+  --sidebar-ring: rgb(43 255 136 / 55%);
+  --heat-0: #1c1c1e;
+  --heat-1: #123f25;
+  --heat-2: #187440;
+  --heat-3: #22b262;
+  --heat-4: #2bff88;
 }
 
 @layer base {
@@ -137,6 +140,10 @@
   html {
     @apply font-sans;
   }
+  /* Brand headlines: Inter Tight Bold with tight tracking. */
+  h1, h2, h3 {
+    letter-spacing: -0.02em;
+  }
 }
 @layer utilities {
   .heat-0 { background-color: var(--heat-0); }
@@ -144,6 +151,6 @@
   .heat-2 { background-color: var(--heat-2); }
   .heat-3 { background-color: var(--heat-3); }
   .heat-4 { background-color: var(--heat-4); }
-  .surface { background: linear-gradient(180deg, oklch(1 0 0 / 2.5%), transparent 60%), var(--card); }
+  .surface { min-width: 0; background: linear-gradient(180deg, oklch(1 0 0 / 2.5%), transparent 60%), var(--card); }
   .scrollbar-thin { scrollbar-width: thin; }
 }

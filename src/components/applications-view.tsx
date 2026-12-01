@@ -1,10 +1,14 @@
 "use client";
 
+import { usePathname, useSearchParams } from "next/navigation";
 import { useMemo, useOptimistic, useState, useTransition } from "react";
 import {
   ArrowUpDown, Columns3, ExternalLink, MoreHorizontal, Pencil, Plus, Search, Table2, Trash2, X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ApplicationDetail } from "@/components/application-detail";
+import { BrandIcon } from "@/components/brand-icons";
+import { ImportDialog } from "@/components/import-dialog";
 import { NativeSelect } from "@/components/native-select";
 import { useQuickActions } from "@/components/quick-actions";
 import { StatusBadge } from "@/components/status-badge";
@@ -20,19 +24,12 @@ import {
 import { Input } from "@/components/ui/input";
 import type { Application } from "@/db/schema";
 import { deleteApplication, updateApplicationStatus } from "@/lib/actions";
+import { filterApps, filtersToParams, SORTS, type AppSort } from "@/lib/app-filters";
 import { JOB_LEVELS, STATUSES, WORK_MODES, statusMeta } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 type App = Application & { portalName: string | null; resumeName: string | null };
-type Sort = "applied_desc" | "applied_asc" | "company" | "followup" | "updated";
-
-const SORTS: { key: Sort; label: string }[] = [
-  { key: "applied_desc", label: "Newest applied" },
-  { key: "applied_asc", label: "Oldest applied" },
-  { key: "company", label: "Company A–Z" },
-  { key: "followup", label: "Next follow-up" },
-  { key: "updated", label: "Recently updated" },
-];
+type Sort = AppSort;
 
 const fmtDate = (d: string | null) =>
   d ? new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit", timeZone: "UTC" }) : "—";
@@ -61,6 +58,26 @@ export function ApplicationsView({
   const [to, setTo] = useState("");
   const [sort, setSort] = useState<Sort>(initial.sort === "followup" ? "followup" : "applied_desc");
   const [confirm, setConfirm] = useState<App | null>(null);
+  const [importing, setImporting] = useState(false);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // `?open=<id>` (from notifications and the calendar) opens that application's detail panel.
+  const urlOpen = searchParams.get("open");
+  const [detailId, setDetailId] = useState<string | null>(urlOpen);
+  const [seenOpen, setSeenOpen] = useState(urlOpen);
+  if (urlOpen !== seenOpen) {
+    setSeenOpen(urlOpen);
+    if (urlOpen) setDetailId(urlOpen);
+  }
+  const openDetail = (a: App) => setDetailId(a.id);
+  const closeDetail = () => {
+    setDetailId(null);
+    if (urlOpen) {
+      const sp = new URLSearchParams(searchParams.toString());
+      sp.delete("open");
+      window.history.replaceState(null, "", sp.size ? `${pathname}?${sp}` : pathname);
+    }
+  };
   const [, start] = useTransition();
 
   const [optimistic, setOptimistic] = useOptimistic(
@@ -89,28 +106,11 @@ export function ApplicationsView({
       else toast.error(res.error);
     });
 
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const out = optimistic.filter(
-      (a) =>
-        (!needle || a.company.toLowerCase().includes(needle) || a.title.toLowerCase().includes(needle) ||
-          a.techStack.some((t) => t.toLowerCase().includes(needle))) &&
-        (!status || a.status === status) &&
-        (!portal || a.portalId === portal) &&
-        (!mode || a.workMode === mode) &&
-        (!level || a.jobLevel === level) &&
-        (!from || (a.dateApplied ?? "") >= from) &&
-        (!to || (a.dateApplied ?? "9999") <= to),
-    );
-    const cmp: Record<Sort, (x: App, y: App) => number> = {
-      applied_desc: (x, y) => (y.dateApplied ?? "").localeCompare(x.dateApplied ?? ""),
-      applied_asc: (x, y) => (x.dateApplied ?? "9999").localeCompare(y.dateApplied ?? "9999"),
-      company: (x, y) => x.company.localeCompare(y.company),
-      followup: (x, y) => (x.nextFollowUp ?? "9999").localeCompare(y.nextFollowUp ?? "9999"),
-      updated: (x, y) => new Date(y.updatedAt).getTime() - new Date(x.updatedAt).getTime(),
-    };
-    return [...out].sort(cmp[sort]);
-  }, [optimistic, q, status, portal, mode, level, from, to, sort]);
+  const filters = { q, status, portal, mode, level, from, to, sort };
+  const filtered = useMemo(
+    () => filterApps(optimistic, { q, status, portal, mode, level, from, to, sort }),
+    [optimistic, q, status, portal, mode, level, from, to, sort],
+  );
 
   const activeFilters = [status, portal, mode, level, from, to].filter(Boolean).length;
   const clear = () => { setStatus(""); setPortal(""); setMode(""); setLevel(""); setFrom(""); setTo(""); setQ(""); };
@@ -124,7 +124,7 @@ export function ApplicationsView({
             {filtered.length} of {optimistic.length} {activeFilters || q ? "match" : "tracked"}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-md border border-border p-0.5">
             {([["table", Table2, "Table"], ["board", Columns3, "Board"]] as const).map(([k, Icon, label]) => (
               <button
@@ -139,9 +139,31 @@ export function ApplicationsView({
               </button>
             ))}
           </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline"><BrandIcon name="download" dot={false} /> Export</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuLabel className="text-xs text-muted-foreground">Download CSV</DropdownMenuLabel>
+              <DropdownMenuItem asChild>
+                <a href={`/api/export/applications?${filtersToParams(filters)}`} download>
+                  Current view <span className="ml-auto text-xs tabular-nums text-muted-foreground">{filtered.length}</span>
+                </a>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <a href="/api/export/applications?scope=all" download>
+                  All applications <span className="ml-auto text-xs tabular-nums text-muted-foreground">{optimistic.length}</span>
+                </a>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild><a href="/api/export/template" download>Blank import template</a></DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button variant="outline" onClick={() => setImporting(true)}><BrandIcon name="upload" dot={false} /> Import</Button>
           <Button onClick={() => openApplication()}><Plus /> Add</Button>
         </div>
       </div>
+      <ImportDialog open={importing} onOpenChange={setImporting} />
 
       <div className="surface flex flex-wrap items-center gap-2 rounded-xl border border-border p-3">
         <div className="relative min-w-52 flex-1">
@@ -185,12 +207,19 @@ export function ApplicationsView({
       </div>
 
       {optimistic.length === 0 ? (
-        <Empty onAdd={() => openApplication()} />
+        <Empty onAdd={() => openApplication()} onImport={() => setImporting(true)} />
       ) : view === "table" ? (
-        <Table apps={filtered} today={today} onStatus={changeStatus} onEdit={openApplication} onDelete={setConfirm} />
+        <Table apps={filtered} today={today} onStatus={changeStatus} onOpen={openDetail} onEdit={openApplication} onDelete={setConfirm} />
       ) : (
-        <Board apps={filtered} today={today} onStatus={changeStatus} onEdit={openApplication} />
+        <Board apps={filtered} today={today} onStatus={changeStatus} onOpen={openDetail} onEdit={openApplication} />
       )}
+
+      <ApplicationDetail
+        key={detailId ?? "none"}
+        app={optimistic.find((a) => a.id === detailId) ?? null}
+        onClose={closeDetail}
+        onEdit={(a) => openApplication(a)}
+      />
 
       <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
         <AlertDialogContent>
@@ -203,7 +232,7 @@ export function ApplicationsView({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
+              variant="destructive"
               onClick={() => { if (confirm) remove(confirm); setConfirm(null); }}
             >
               Delete
@@ -242,8 +271,8 @@ function FollowUp({ date, today }: { date: string | null; today: string }) {
   );
 }
 
-function Table({ apps, today, onStatus, onEdit, onDelete }: {
-  apps: App[]; today: string; onStatus: (a: App, s: string) => void; onEdit: (a: App) => void; onDelete: (a: App) => void;
+function Table({ apps, today, onStatus, onOpen, onEdit, onDelete }: {
+  apps: App[]; today: string; onStatus: (a: App, s: string) => void; onOpen: (a: App) => void; onEdit: (a: App) => void; onDelete: (a: App) => void;
 }) {
   if (!apps.length) return <p className="py-16 text-center text-sm text-muted-foreground">No applications match these filters.</p>;
   return (
@@ -265,7 +294,7 @@ function Table({ apps, today, onStatus, onEdit, onDelete }: {
           {apps.map((a) => (
             <tr key={a.id} className="group border-b border-border/60 last:border-0 hover:bg-accent/40">
               <td className="max-w-80 px-4 py-2.5">
-                <button onClick={() => onEdit(a)} className="block max-w-full text-left">
+                <button onClick={() => onOpen(a)} className="block max-w-full text-left">
                   <p className="truncate font-medium group-hover:text-primary">{a.company}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {a.title}{a.techStack.length ? ` · ${a.techStack.slice(0, 3).join(", ")}` : ""}
@@ -326,8 +355,8 @@ const BOARD_COLUMNS = [
   { title: "Closed", statuses: ["rejected", "withdrawn", "no_response"] },
 ];
 
-function Board({ apps, today, onStatus, onEdit }: {
-  apps: App[]; today: string; onStatus: (a: App, s: string) => void; onEdit: (a: App) => void;
+function Board({ apps, today, onStatus, onOpen, onEdit }: {
+  apps: App[]; today: string; onStatus: (a: App, s: string) => void; onOpen: (a: App) => void; onEdit: (a: App) => void;
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -374,7 +403,7 @@ function Board({ apps, today, onStatus, onEdit }: {
                   )}
                 >
                   <div className="flex items-start gap-2">
-                    <button onClick={() => onEdit(a)} className="min-w-0 flex-1 text-left">
+                    <button onClick={() => onOpen(a)} className="min-w-0 flex-1 text-left">
                       <p className="truncate text-sm font-medium">{a.company}</p>
                       <p className="truncate text-xs text-muted-foreground">{a.title}</p>
                     </button>
@@ -397,12 +426,15 @@ function Board({ apps, today, onStatus, onEdit }: {
   );
 }
 
-function Empty({ onAdd }: { onAdd: () => void }) {
+function Empty({ onAdd, onImport }: { onAdd: () => void; onImport: () => void }) {
   return (
     <div className="surface flex flex-col items-center rounded-xl border border-dashed border-border py-20 text-center">
       <p className="font-medium">No applications yet</p>
       <p className="mt-1 max-w-sm text-sm text-muted-foreground">Add your first one. It takes a few seconds and lights up today&apos;s square.</p>
-      <Button className="mt-5" onClick={onAdd}><Plus /> Add application</Button>
+      <div className="mt-5 flex gap-2">
+        <Button onClick={onAdd}><Plus /> Add application</Button>
+        <Button variant="outline" onClick={onImport}><BrandIcon name="upload" dot={false} /> Import CSV</Button>
+      </div>
     </div>
   );
 }

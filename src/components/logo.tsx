@@ -1,15 +1,16 @@
 import Link from "next/link";
+import { JobTrackerMark } from "@/components/brand-icons";
 
-export function Logo({ collapsed = false }: { collapsed?: boolean }) {
+/** JobTracker horizontal lockup from the brand pack (mark + outlined wordmark). */
+export function Logo({ collapsed = false, href = "/" }: { collapsed?: boolean; href?: string }) {
   return (
-    <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
-      <span className="grid size-7 grid-cols-2 gap-[3px] rounded-md bg-primary/10 p-[5px] ring-1 ring-primary/30">
-        <span className="heat-4 rounded-[2px]" />
-        <span className="heat-2 rounded-[2px]" />
-        <span className="heat-1 rounded-[2px]" />
-        <span className="heat-3 rounded-[2px]" />
-      </span>
-      {!collapsed && <span>CareerQuest</span>}
+    <Link href={href} className="flex items-center" aria-label="JobTracker home">
+      {collapsed ? (
+        <JobTrackerMark className="h-6 w-auto" />
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src="/brand/jobtracker-logo-horizontal-tight.svg" alt="JobTracker" className="h-7 w-auto" />
+      )}
     </Link>
   );
 }
