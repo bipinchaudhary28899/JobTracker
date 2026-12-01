@@ -323,6 +323,9 @@ export function ExtensionCard() {
 
 // ---------------------------------------------------------------- android app
 
+/** The signed APK is published as a GitHub release asset named jobtracker.apk. */
+const ANDROID_APK_URL = "https://github.com/bipinchaudhary28899/JobTracker/releases/latest/download/jobtracker.apk";
+
 export function AndroidCard() {
   return (
     <Section id="android" title="Android app">
@@ -332,17 +335,19 @@ export function AndroidCard() {
           account.
         </p>
         <Button asChild variant="outline" size="sm">
-          <a href="/downloads/jobtracker.apk" download>
+          {/* Served from the GitHub release (the APK is too big for the site bundle); "latest" always gets the newest version. */}
+          <a href={ANDROID_APK_URL} target="_blank" rel="noopener noreferrer">
             <BrandIcon name="download" dot={false} /> Download APK
           </a>
         </Button>
         <ol className="list-decimal space-y-1 pl-5">
-          <li>Open the file on your phone and allow installing from this source when Android asks.</li>
+          <li>Open the downloaded file on your phone and allow installing from your browser when Android asks.</li>
+          <li>Sign in with this same account. The app connects to this site by default.</li>
           <li>
-            On the sign-in screen, tap <span className="text-foreground">Server settings</span> and enter this site&apos;s address as your
-            phone sees it (for a laptop server, its Wi-Fi address, e.g. <code className={code}>http://192.168.1.20:3100</code>).
+            Running your own server instead? On the sign-in screen, tap <span className="text-foreground">Server settings</span> and enter
+            its address as your phone sees it (for a laptop server, its Wi-Fi address, e.g. <code className={code}>http://192.168.1.20:3100</code>).
           </li>
-          <li>Sign in, then turn on phone notifications under Profile → Reminders if you want them.</li>
+          <li>Turn on phone notifications under Profile → Reminders if you want them.</li>
         </ol>
       </div>
     </Section>

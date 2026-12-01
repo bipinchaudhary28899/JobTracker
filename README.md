@@ -15,7 +15,8 @@ Built with Next.js 16 (App Router), Node.js and PostgreSQL. Two companions talk 
 - an **Android app** in React Native/Expo (`mobile/`, see [mobile/README.md](mobile/README.md));
 - an optional **Chrome extension** (`extension/`, see [extension/README.md](extension/README.md)).
 
-Signed-in students can download both from **Settings**: `/downloads/jobtracker.apk` and
+Signed-in students can download both from **Settings**. The APK is a GitHub release asset
+(`https://github.com/bipinchaudhary28899/JobTracker/releases/latest/download/jobtracker.apk`); the extension is
 `/downloads/jobtracker-extension.zip`.
 
 ## What works (Phases 1 to 4)
@@ -388,8 +389,9 @@ It has its own toolchain and is excluded from the app's lint and type checks.
 - Profile, with CSV export and account deletion.
 
 Release builds are signed with an upload key kept outside the repo and minified with R8. See
-[mobile/README.md](mobile/README.md) for building, signing and installing on a phone. Copy a fresh build to
-`public/downloads/jobtracker.apk` (gitignored) to serve it from Settings.
+[mobile/README.md](mobile/README.md) for building, signing and installing on a phone. To ship a new build, publish it
+as a GitHub release with the asset named `jobtracker.apk` (bump the version in `app.json` first), e.g.
+`gh release create v1.3.0 path/to/jobtracker.apk`. Settings always links to the latest release.
 
 ## Not done yet
 
