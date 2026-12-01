@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JobTracker settings</title>
+    <link rel="icon" href="icons/icon-32.png" />
+    <link rel="stylesheet" href="styles/base.css" />
+    <link rel="stylesheet" href="styles/options.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="page-head">
+        <img src="icons/logo.svg" alt="JobTracker" class="logo" width="150" height="28" />
+        <p class="tagline">Manifest Your Next Job.</p>
+      </header>
+
+      <!-- Account -->
+      <section class="panel" aria-labelledby="h-account">
+        <h2 id="h-account">Account</h2>
+        <div id="account-in" class="account" hidden>
+          <span class="avatar" id="acc-avatar" aria-hidden="true">J</span>
+          <div class="account-text">
+            <div class="strong" id="acc-name"></div>
+            <div class="muted small" id="acc-email"></div>
+          </div>
+          <button type="button" class="btn" id="acc-signout">Sign out</button>
+        </div>
+        <p id="account-out" class="muted" hidden>
+          Not signed in. Click the JobTracker icon in Chrome's toolbar to sign in.
+        </p>
+
+        <form id="server-form" class="server-form" novalidate>
+          <label class="field">
+            <span>JobTracker server</span>
+            <input type="text" id="server" inputmode="url" spellcheck="false" placeholder="http://localhost:3100" />
+          </label>
+          <button type="submit" class="btn" id="server-save">Save server</button>
+        </form>
+        <p class="small muted">
+          The default is <code>http://localhost:3100</code>. For another address, Chrome asks once for permission to
+          reach that one server. Changing the server signs you out.
+        </p>
+        <div id="server-status" class="notice" role="status" hidden></div>
+      </section>
+
+      <!-- Auto-detect -->
+      <section class="panel" aria-labelledby="h-auto">
+        <h2 id="h-auto">Career-portal detection <span class="pill">Off by default</span></h2>
+        <p class="muted">
+          JobTracker doesn't track your browsing. These options stay off unless you turn them on, and you can
+          turn them off at any time.
+        </p>
+
+        <div class="toggle-row">
+          <div class="toggle-text">
+            <label for="auto-detect" class="strong">Highlight career portals I visit</label>
+            <p class="small muted">
+              Puts a green dot on the JobTracker icon when the tab you're on is one of your own career portals.
+              To do this, Chrome asks you to allow the <b>tabs</b> permission, which it describes as “Read your
+              browsing history”: it lets the extension see the address of the tab you're on. JobTracker compares
+              that address with your portal list on this computer and then forgets it. Addresses are never saved
+              or sent anywhere.
+            </p>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="auto-detect" role="switch" />
+            <span class="track"></span>
+          </span>
+        </div>
+
+        <div class="toggle-row" id="auto-log-row">
+          <div class="toggle-text">
+            <label for="auto-log" class="strong">Also log one visit per portal per day automatically</label>
+            <p class="small muted">
+              The first time each day that you open one of your portals, JobTracker adds one “Explored portal”
+              activity to your heatmap. The only thing sent is which of your portals it was. Needs the option
+              above.
+            </p>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="auto-log" role="switch" />
+            <span class="track"></span>
+          </span>
+        </div>
+        <div id="auto-status" class="notice" role="status" hidden></div>
+
+        <div class="cache-row">
+          <span class="small muted" id="portal-cache">No portal list yet.</span>
+          <button type="button" class="btn ghost" id="portal-refresh">Refresh portal list</button>
+        </div>
+      </section>
+
+      <!-- Privacy -->
+      <section class="panel" aria-labelledby="h-privacy">
+        <h2 id="h-privacy">Privacy</h2>
+        <dl class="facts">
+          <dt>When you click the icon</dt>
+          <dd>
+            JobTracker reads the tab you're on, and only that tab, to fill in the job form. Nothing is sent until you
+            press <b>Save to JobTracker</b> or <b>Log a visit</b>.
+          </dd>
+          <dt>What is sent</dt>
+          <dd>
+            Only to your JobTracker server: your email and password when you sign in, the job you save (with its
+            link), and portal visits you log. Never your browsing history or the addresses of other pages.
+          </dd>
+          <dt>What is kept in this browser</dt>
+          <dd>
+            Your server address, a sign-in token (not your password), your name, email and time zone, your portal
+            list (names and addresses), these settings, and which portals were already logged today. Signing out
+            deletes everything except the server address and settings.
+          </dd>
+          <dt>What never happens</dt>
+          <dd>
+            No analytics, no third-party services, no remote code and no web fonts: everything the extension runs
+            ships inside it.
+          </dd>
+        </dl>
+      </section>
+
+      <!-- Permissions -->
+      <section class="panel" aria-labelledby="h-perms">
+        <h2 id="h-perms">Permissions</h2>
+        <table class="perms">
+          <tbody>
+            <tr><th scope="row"><code>storage</code></th><td>Keep your sign-in token, settings and portal list in this browser.</td><td class="state on">Always</td></tr>
+            <tr><th scope="row"><code>activeTab</code></th><td>Read the current tab, only after you click the icon.</td><td class="state on">Always</td></tr>
+            <tr><th scope="row"><code>scripting</code></th><td>Run the job reader in that tab, at that moment.</td><td class="state on">Always</td></tr>
+            <tr><th scope="row"><code>http://localhost:3100</code></th><td>Talk to a JobTracker server running on this computer.</td><td class="state on">Always</td></tr>
+            <tr><th scope="row"><code>tabs</code></th><td>See the current tab's address, for portal highlighting.</td><td class="state" id="perm-tabs">Not granted</td></tr>
+            <tr><th scope="row">Your server</th><td>Talk to a self-hosted JobTracker address you entered.</td><td class="state" id="perm-host">Not granted</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <footer class="page-foot small muted">
+        JobTracker extension <span id="version"></span>
+      </footer>
+    </main>
+
+    <script src="lib/common.js"></script>
+    <script src="lib/portals.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "jobtracker-extension",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Dev-only tooling for the JobTracker Chrome extension: unit tests and packaging. The extension itself has no build step and no runtime dependencies.",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "package": "sh scripts/package.sh"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  }
+}

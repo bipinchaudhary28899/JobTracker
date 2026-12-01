@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JobTracker</title>
+    <link rel="stylesheet" href="styles/base.css" />
+    <link rel="stylesheet" href="styles/popup.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <img src="icons/logo.svg" alt="JobTracker" class="logo" width="118" height="22" />
+        <nav class="top-actions" id="top-actions" hidden>
+          <button type="button" class="btn ghost icon-btn" id="open-app" title="Open JobTracker" aria-label="Open JobTracker">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+          </button>
+          <button type="button" class="btn ghost icon-btn" id="open-options" title="Settings and privacy" aria-label="Settings and privacy">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+          </button>
+          <button type="button" class="btn ghost icon-btn" id="sign-out" title="Sign out" aria-label="Sign out">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
+          </button>
+        </nav>
+      </header>
+
+      <!-- Loading -->
+      <section id="view-loading" class="view center" aria-live="polite">
+        <span class="spinner big" aria-hidden="true"></span>
+        <span class="sr-only">Loading</span>
+      </section>
+
+      <!-- Sign in -->
+      <section id="view-signin" class="view" hidden>
+        <div class="hero">
+          <h1>Manifest Your Next Job.</h1>
+          <p class="muted">Sign in to save the job you're looking at to JobTracker in one click.</p>
+        </div>
+        <div id="signin-flash" class="notice" hidden></div>
+        <form id="signin-form" class="stack" novalidate>
+          <label class="field">
+            <span>Email</span>
+            <input type="email" id="si-email" autocomplete="username" spellcheck="false" required />
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <input type="password" id="si-password" autocomplete="current-password" required />
+          </label>
+          <label class="field">
+            <span>JobTracker server</span>
+            <input type="text" id="si-server" inputmode="url" spellcheck="false" placeholder="http://localhost:3100" />
+          </label>
+          <div id="signin-error" class="notice error" role="alert" hidden></div>
+          <button class="btn primary block" type="submit" id="signin-submit">Sign in</button>
+        </form>
+        <p class="small muted center-text">
+          Your password goes only to your JobTracker server; the extension keeps a sign-in token, not the password.
+        </p>
+      </section>
+
+      <!-- Signed in -->
+      <section id="view-main" class="view" hidden>
+        <div class="who">
+          <span class="avatar" id="avatar" aria-hidden="true">J</span>
+          <div class="who-text">
+            <div class="who-name" id="who-name">Signed in</div>
+            <div class="small muted" id="who-email"></div>
+          </div>
+        </div>
+
+        <div id="main-flash" class="notice error" role="alert" hidden></div>
+
+        <div id="portal-card" class="card portal-card" hidden>
+          <div class="portal-text">
+            <div class="eyebrow">Career portal</div>
+            <div class="portal-name" id="portal-name"></div>
+            <div class="small muted" id="portal-status"></div>
+          </div>
+          <button type="button" class="btn" id="log-visit">Log a visit</button>
+        </div>
+
+        <form id="job-form" class="card stack" novalidate>
+          <div class="card-head">
+            <h2>Track this job</h2>
+            <span class="chip" id="source-chip" hidden></span>
+          </div>
+
+          <div id="read-note" class="notice" hidden></div>
+          <div id="dup-warning" class="notice warn" role="status" hidden></div>
+
+          <label class="field">
+            <span>Company <b class="req">*</b></span>
+            <input type="text" id="f-company" maxlength="200" autocomplete="off" required />
+            <small class="field-error" data-for="company" hidden></small>
+          </label>
+          <label class="field">
+            <span>Job title <b class="req">*</b></span>
+            <input type="text" id="f-title" maxlength="200" autocomplete="off" required />
+            <small class="field-error" data-for="title" hidden></small>
+          </label>
+
+          <fieldset class="field status-field">
+            <legend>Status</legend>
+            <div class="segmented" role="radiogroup" aria-label="Status">
+              <label><input type="radio" name="status" value="applied" checked /><span>Applied</span></label>
+              <label><input type="radio" name="status" value="saved" /><span>Saved</span></label>
+              <label><input type="radio" name="status" value="interested" /><span>Interested</span></label>
+            </div>
+          </fieldset>
+
+          <div class="row2">
+            <label class="field">
+              <span>Location</span>
+              <input type="text" id="f-location" maxlength="300" autocomplete="off" />
+              <small class="field-error" data-for="location" hidden></small>
+            </label>
+            <label class="field">
+              <span>Work mode</span>
+              <select id="f-workMode">
+                <option value="">Not specified</option>
+                <option>Remote</option>
+                <option>Hybrid</option>
+                <option>On-site</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="row2">
+            <label class="field">
+              <span>Employment type</span>
+              <select id="f-employmentType">
+                <option value="">Not specified</option>
+                <option>Full-time</option>
+                <option>Contract</option>
+                <option>Internship</option>
+                <option>Part-time</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Salary</span>
+              <input type="text" id="f-salary" maxlength="200" autocomplete="off" placeholder="e.g. 12–18 LPA" />
+              <small class="field-error" data-for="salaryMinLpa" hidden></small>
+              <small class="field-error" data-for="salaryMaxLpa" hidden></small>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Source portal</span>
+            <select id="f-portal">
+              <option value="">None</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Job link</span>
+            <input type="url" id="f-url" maxlength="2000" autocomplete="off" spellcheck="false" />
+            <small class="field-error" data-for="jobUrl" hidden></small>
+          </label>
+
+          <label class="field">
+            <span>Notes</span>
+            <textarea id="f-notes" rows="2" maxlength="4000" placeholder="Referral, recruiter, anything to remember"></textarea>
+            <small class="field-error" data-for="notes" hidden></small>
+          </label>
+
+          <div id="desc-row" class="desc-row" hidden>
+            <label class="check">
+              <input type="checkbox" id="f-include-desc" checked />
+              <span>Save the job description <span class="muted" id="desc-len"></span></span>
+            </label>
+            <details class="desc-preview">
+              <summary>Preview</summary>
+              <div id="desc-text" class="desc-text"></div>
+            </details>
+          </div>
+
+          <div id="save-error" class="notice error" role="alert" hidden></div>
+          <button class="btn primary block" type="submit" id="save-btn">Save to JobTracker</button>
+        </form>
+      </section>
+
+      <!-- Saved -->
+      <section id="view-saved" class="view saved" hidden>
+        <div class="saved-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+        </div>
+        <h2>Saved to JobTracker</h2>
+        <p class="saved-summary" id="saved-summary"></p>
+        <p class="small muted" id="saved-detail"></p>
+        <div class="stack">
+          <button type="button" class="btn primary block" id="saved-open">Open in JobTracker</button>
+          <button type="button" class="btn block" id="saved-done">Done</button>
+        </div>
+      </section>
+
+      <footer class="foot small muted">
+        Reads this tab only, and only when you open JobTracker.
+        <a href="#" id="foot-options">Privacy &amp; settings</a>
+      </footer>
+    </div>
+
+    <script src="lib/common.js"></script>
+    <script src="lib/extract.js"></script>
+    <script src="lib/portals.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
