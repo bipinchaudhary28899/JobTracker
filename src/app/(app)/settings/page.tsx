@@ -1,8 +1,11 @@
 import { asc } from "drizzle-orm";
+import { headers } from "next/headers";
+import { AiConnections } from "@/components/ai-connections";
 import { SettingsForm } from "@/components/settings-form";
 import { AndroidCard, DataSettingsCard, ExtensionCard, ReminderSettingsCard } from "@/components/settings-extras";
 import { withUser } from "@/db";
 import { resumeVersions } from "@/db/schema";
+import { agentConnectionsView } from "@/lib/agent-view";
 import { requireUser } from "@/lib/auth/session";
 import { getProfile } from "@/lib/data";
 import { reminderSettingsOf } from "@/lib/reminder-settings";
@@ -19,6 +22,9 @@ export default async function SettingsPage() {
         .from(resumeVersions).orderBy(asc(resumeVersions.name)),
     ),
   ]);
+  const h = await headers();
+  const site = (process.env.APP_URL || `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`).replace(/\/+$/, "");
+  const ai = await agentConnectionsView(userId, profile.timezone, site);
   return (
     <SettingsForm
       profile={{
@@ -38,6 +44,7 @@ export default async function SettingsPage() {
       resumes={resumes}
     >
       <ReminderSettingsCard settings={reminderSettingsOf(profile)} />
+      <AiConnections connectorUrl={ai.connectorUrl} keys={ai.keys} events={ai.events} />
       <DataSettingsCard />
       <AndroidCard />
       <ExtensionCard />

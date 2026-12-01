@@ -2,18 +2,21 @@ import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { apiUrl, errorMessage, getServerUrl, getToken } from "../api";
+import { api, apiUrl, errorMessage, getServerUrl, getToken, type ProfileAnswer, type ProfileOverview } from "../api";
 import { useAuth } from "../auth";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { useTabBarSpace } from "../components/TabBar";
 import { Text } from "../components/Typography";
-import { Button, ErrorBox, H1, Muted, PasswordField, Sheet, useToast } from "../components/ui";
+import { Button, Chip, ErrorBox, Field, H1, Muted, PasswordField, Sheet, useToast } from "../components/ui";
 import { useNav } from "../nav";
+import { COMMON_QUESTIONS, completeness, copyText, kitFacts, searchStatusMeta } from "../profile";
+import { useLoad } from "../useLoad";
 import { C, initials, trackLabel } from "../theme";
 
-function Row({ icon, label, value, onPress, danger }: { icon: IconName; label: string; value?: string; onPress?: () => void; danger?: boolean }) {
+// `chevron={false}` for rows that act in place (copy) rather than open something.
+function Row({ icon, label, value, onPress, danger, chevron = true }: { icon: IconName; label: string; value?: string; onPress?: () => void; danger?: boolean; chevron?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
@@ -24,7 +27,7 @@ function Row({ icon, label, value, onPress, danger }: { icon: IconName; label: s
       <View style={st.rowIcon}><BrandIcon name={icon} size={18} color={danger ? C.danger : C.text} dot="transparent" /></View>
       <Text style={{ color: danger ? C.danger : C.text, fontSize: 15, flex: 1 }}>{label}</Text>
       {value ? <Muted style={{ maxWidth: "50%", textAlign: "right" }} numberOfLines={1}>{value}</Muted> : null}
-      {onPress ? <BrandIcon name="chevron" size={16} color={C.faint} dot="transparent" /> : null}
+      {onPress && chevron ? <BrandIcon name="chevron" size={16} color={C.faint} dot="transparent" /> : null}
     </Pressable>
   );
 }
@@ -48,7 +51,38 @@ export function ProfileScreen() {
   const [password, setPassword] = useState("");
   const [deleteErr, setDeleteErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { data: o, setData, onRefresh, refreshing } = useLoad(() => api<ProfileOverview>("/profile"), "Couldn't load your profile.");
+  const [answerIdx, setAnswerIdx] = useState<number | "new" | null>(null);
+  const [draft, setDraft] = useState<ProfileAnswer>({ q: "", a: "" });
+  const [savingAnswer, setSavingAnswer] = useState(false);
   if (!me) return null;
+
+  const p = o?.profile;
+  const status = searchStatusMeta(p?.searchStatus ?? "active");
+  const headline = p ? p.headline || [p.currentTitle, p.currentCompany].filter(Boolean).join(" at ") : "";
+  const facts = p ? kitFacts(p) : [];
+  const done = p ? completeness(p) : null;
+  const answers = p?.answers ?? [];
+
+  const copy = async (value: string, label: string) => {
+    const ok = await copyText(value);
+    toast(ok ? `${label} copied` : "Couldn't copy. Try again.", ok ? "success" : "error");
+  };
+
+  const openAnswer = (i: number | "new", value: ProfileAnswer = { q: "", a: "" }) => { setDraft(value); setAnswerIdx(i); };
+
+  const saveAnswers = async (next: ProfileAnswer[], message: string) => {
+    setSavingAnswer(true);
+    try {
+      setData(await api<ProfileOverview>("/profile", { method: "PATCH", body: { profile: { answers: next } } }));
+      setAnswerIdx(null);
+      toast(message, "success");
+    } catch (e) {
+      toast(errorMessage(e, "Couldn't save that answer."), "error");
+    } finally {
+      setSavingAnswer(false);
+    }
+  };
 
   const version = `${Constants.expoConfig?.version ?? "1.0.0"} (${Constants.expoConfig?.android?.versionCode ?? 1})`;
 
@@ -92,21 +126,111 @@ export function ProfileScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={["top"]}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 20, paddingBottom: bottom }}>
+      <ScrollView
+        contentContainerStyle={{ padding: 16, gap: 20, paddingBottom: bottom }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.primary} colors={[C.primary]} />}
+      >
         <H1>Profile</H1>
-        <View style={st.hero}>
-          <View style={st.avatar}><Text style={{ color: C.primaryText, fontSize: 22, fontWeight: "700" }}>{initials(me.user.name)}</Text></View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={{ color: C.text, fontSize: 18, fontWeight: "700" }} numberOfLines={1}>{me.user.name}</Text>
-            <Muted numberOfLines={1}>{me.user.email}</Muted>
-            <View style={st.trackPill}><Text style={{ color: C.primary, fontSize: 11, fontWeight: "600" }}>{trackLabel(me.user.track)}</Text></View>
+        <View style={st.heroCard}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+            <View style={st.avatar}><Text style={{ color: C.primaryText, fontSize: 22, fontWeight: "700" }}>{initials(o?.user.name ?? me.user.name)}</Text></View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ color: C.text, fontSize: 18, fontWeight: "700" }} numberOfLines={1}>{o?.user.name ?? me.user.name}</Text>
+              <Muted numberOfLines={2}>{headline || me.user.email}</Muted>
+              <View style={{ flexDirection: "row", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
+                <View style={[st.pill, { backgroundColor: "rgba(238,238,238,0.06)" }]}>
+                  <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: status.color }} />
+                  <Text style={{ color: C.text, fontSize: 11, fontWeight: "600" }}>{status.label}</Text>
+                </View>
+                <View style={[st.pill, { backgroundColor: "rgba(43,255,136,0.1)" }]}>
+                  <Text style={{ color: C.primary, fontSize: 11, fontWeight: "600" }}>{trackLabel(me.user.track)}</Text>
+                </View>
+              </View>
+            </View>
           </View>
+          {done && done.percent < 100 ? (
+            <View style={{ gap: 6 }}>
+              <View style={st.track}><View style={[st.fill, { width: `${done.percent}%` }]} /></View>
+              <Muted style={{ fontSize: 12 }}>{done.percent}% complete{done.next ? ` · Next: ${done.next.toLowerCase()}` : ""}</Muted>
+            </View>
+          ) : null}
+          <Button
+            title="Edit job profile" icon="notes" variant="outline" small disabled={!o}
+            onPress={() => o && nav.navigate("EditProfile", { name: o.user.name, profile: o.profile })}
+          />
         </View>
+
+        {o ? (
+          <View style={st.tiles}>
+            {[
+              { label: "Applied", value: String(o.stats.applications) },
+              { label: "Response", value: `${o.stats.responseRate}%` },
+              { label: "Interviews", value: String(o.stats.interviews) },
+              { label: "Streak", value: `${o.stats.currentStreak}d`, accent: true },
+            ].map((t) => (
+              <View key={t.label} style={st.tile}>
+                <Text style={{ color: t.accent ? C.warn : C.text, fontSize: 20, fontWeight: "700" }}>{t.value}</Text>
+                <Muted style={{ fontSize: 11 }}>{t.label}</Muted>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {p ? (
+          <Group title="Application kit · tap to copy">
+            {facts.length ? (
+              <>
+                {facts.map((f) => <Row key={f.key} icon="copy" label={f.label} value={f.value} chevron={false} onPress={() => copy(f.value, f.label)} />)}
+                <Row icon="copy" label="Copy all" chevron={false} onPress={() => copy(facts.map((f) => `${f.label}: ${f.value}`).join("\n"), "Application kit")} />
+              </>
+            ) : (
+              <Row icon="notes" label="Add experience, CTC, notice and links" onPress={() => nav.navigate("EditProfile", { name: o!.user.name, profile: p })} />
+            )}
+          </Group>
+        ) : null}
+
+        {p && p.skills.length ? (
+          <View style={{ gap: 8 }}>
+            <Text style={st.groupTitle}>Skills</Text>
+            <Pressable onLongPress={() => copy(p.skills.join(", "), "Skills")} style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {p.skills.map((s) => <View key={s} style={st.skill}><Text style={{ color: C.text, fontSize: 12 }}>{s}</Text></View>)}
+            </Pressable>
+          </View>
+        ) : null}
+
+        {p ? (
+          <View style={{ gap: 8 }}>
+            <Text style={st.groupTitle}>Saved answers</Text>
+            <View style={st.group}>
+              {answers.map((a, i) => (
+                <Pressable
+                  key={i}
+                  onPress={() => (a.a ? copy(a.a, "Answer") : openAnswer(i, a))}
+                  onLongPress={() => openAnswer(i, a)}
+                  accessibilityRole="button"
+                  accessibilityHint="Tap to copy, long-press to edit"
+                  style={({ pressed }) => [st.answer, pressed && { backgroundColor: C.surface2 }]}
+                >
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={{ color: C.text, fontSize: 14, fontWeight: "600" }}>{a.q}</Text>
+                    <Muted numberOfLines={3}>{a.a || "No answer yet"}</Muted>
+                  </View>
+                  <Pressable hitSlop={8} onPress={() => openAnswer(i, a)} accessibilityLabel={`Edit ${a.q}`}>
+                    <BrandIcon name="notes" size={16} color={C.faint} dot="transparent" />
+                  </Pressable>
+                </Pressable>
+              ))}
+              {answers.length < 50 ? <Row icon="plus" label="Add an answer" onPress={() => openAnswer("new")} /> : null}
+            </View>
+            <Muted style={{ fontSize: 12 }}>Tap an answer to copy it. Long-press to edit.</Muted>
+          </View>
+        ) : null}
 
         <Group title="Plan">
           <Row icon="calendar" label="Calendar" onPress={() => nav.navigate("Calendar")} />
           <Row icon="inbox" label="Inbox" onPress={() => nav.navigate("Inbox")} />
           <Row icon="reminder" label="Reminders" onPress={() => nav.navigate("Reminders")} />
+          <Row icon="key" label="AI connections" onPress={() => nav.navigate("AIConnections")} />
         </Group>
 
         <Group title="Your data">
@@ -131,6 +255,33 @@ export function ProfileScreen() {
         </View>
       </ScrollView>
 
+      <Sheet visible={answerIdx !== null} onClose={() => !savingAnswer && setAnswerIdx(null)} title={answerIdx === "new" ? "New answer" : "Edit answer"}>
+        <View style={{ gap: 12 }}>
+          {answerIdx === "new" && !draft.q ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {COMMON_QUESTIONS.filter((q) => !answers.some((a) => a.q.toLowerCase() === q.toLowerCase())).slice(0, 5).map((q) => (
+                <Chip key={q} label={q} onPress={() => setDraft({ ...draft, q })} />
+              ))}
+            </View>
+          ) : null}
+          <Field label="Question" value={draft.q} onChangeText={(q) => setDraft({ ...draft, q })} maxLength={300} placeholder="e.g. Why are you looking for a change?" />
+          <Field label="Answer" value={draft.a} onChangeText={(a) => setDraft({ ...draft, a })} maxLength={2000} multiline style={{ minHeight: 110 }} />
+          <Button
+            title="Save answer" loading={savingAnswer} disabled={!draft.q.trim()}
+            onPress={() => {
+              const item = { q: draft.q.trim(), a: draft.a.trim() };
+              saveAnswers(answerIdx === "new" ? [...answers, item] : answers.map((x, i) => (i === answerIdx ? item : x)), "Answer saved");
+            }}
+          />
+          {typeof answerIdx === "number" ? (
+            <Button
+              title="Delete answer" variant="dangerOutline" disabled={savingAnswer}
+              onPress={() => saveAnswers(answers.filter((_, i) => i !== answerIdx), "Answer deleted")}
+            />
+          ) : null}
+        </View>
+      </Sheet>
+
       <Sheet visible={deleting} onClose={() => !busy && setDeleting(false)} title="Delete your account?">
         <View style={{ gap: 14 }}>
           <Muted style={{ lineHeight: 19 }}>
@@ -148,9 +299,15 @@ export function ProfileScreen() {
 }
 
 const st = StyleSheet.create({
-  hero: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: C.surface, borderRadius: 18, borderWidth: 1, borderColor: C.border, padding: 16 },
+  heroCard: { gap: 14, backgroundColor: C.surface, borderRadius: 18, borderWidth: 1, borderColor: C.border, padding: 16 },
+  pill: { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  track: { height: 5, borderRadius: 3, backgroundColor: C.surface2, overflow: "hidden" },
+  fill: { height: 5, borderRadius: 3, backgroundColor: C.primary },
+  tiles: { flexDirection: "row", gap: 8 },
+  tile: { flex: 1, backgroundColor: C.surface, borderRadius: 14, borderWidth: 1, borderColor: C.border, paddingVertical: 12, paddingHorizontal: 10, gap: 2 },
+  skill: { borderRadius: 8, borderWidth: 1, borderColor: C.border, backgroundColor: C.surface, paddingHorizontal: 9, paddingVertical: 5 },
+  answer: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border },
   avatar: { width: 60, height: 60, borderRadius: 30, backgroundColor: C.primary, alignItems: "center", justifyContent: "center" },
-  trackPill: { alignSelf: "flex-start", marginTop: 4, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: "rgba(43,255,136,0.1)" },
   groupTitle: { color: C.muted, fontSize: 12, fontWeight: "600", textTransform: "uppercase", letterSpacing: 0.6, marginLeft: 4 },
   group: { backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.border, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border },

@@ -199,3 +199,23 @@ export type ReminderSettings = {
   followUps: boolean; interviews: boolean; assessments: boolean; noResponse: boolean; noResponseDays: number;
   dailyGoal: boolean; dailyGoalCount: number; dailyReminderTime: string; defaultFollowUpDays: number;
 };
+
+export type ProfileAnswer = { q: string; a: string };
+export type SearchStatus = "active" | "open" | "not_looking";
+export type CandidateProfile = {
+  headline: string | null; currentTitle: string | null; currentCompany: string | null;
+  experienceYears: number | null; currentCtcLpa: number | null; expectedCtcLpa: number | null; noticeDays: number | null;
+  location: string | null; preferredLocations: string[]; workModes: string[]; searchStatus: SearchStatus;
+  skills: string[]; about: string | null; linkedinUrl: string | null; githubUrl: string | null;
+  portfolioUrl: string | null; resumeUrl: string | null; answers: ProfileAnswer[];
+};
+export type ProfileOverview = {
+  user: { name: string; email: string; avatarUrl: string | null; track: string; timezone: string; memberSince: string };
+  profile: CandidateProfile;
+  updatedAt: string | null;
+  stats: {
+    applications: number; companies: number; responded: number; responseRate: number; interviews: number; offers: number;
+    firstApplied: string | null; currentStreak: number; longestStreak: number; activeDays: number;
+  };
+  platforms: { name: string; n: number }[];
+};

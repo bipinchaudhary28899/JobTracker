@@ -73,7 +73,7 @@ export function ApplicationDetail({
           <div className="flex items-start gap-3 pr-6">
             <div className="min-w-0 flex-1">
               <SheetTitle className="truncate text-lg">{app.company}</SheetTitle>
-              <SheetDescription className="truncate">{app.title}</SheetDescription>
+              <SheetDescription className="truncate">{app.title}{app.createdVia ? <span className="ml-2 rounded border border-primary/30 bg-primary/10 px-1 text-[10px] text-primary">logged by {app.createdVia}</span> : null}</SheetDescription>
             </div>
             <Button size="sm" variant="outline" onClick={() => onEdit(app)}><Pencil /> Edit</Button>
           </div>

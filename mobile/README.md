@@ -48,7 +48,9 @@ export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home
 npx expo run:android          # debug build + Metro
 ```
 
-The emulator reaches your Mac at `10.0.2.2`, which is the default server (`http://10.0.2.2:3100`).
+The default server is the live site (`extra.apiUrl` in `app.json`). For a local server, start Metro with
+`EXPO_PUBLIC_API_URL=http://10.0.2.2:3100` (the emulator reaches your Mac at `10.0.2.2`), or change it
+under **Server settings** on the sign-in screen.
 
 ## Build the installable release APK
 
@@ -85,11 +87,17 @@ For a Play Store bundle (`.aab`), use `./gradlew bundleRelease`, or EAS in the c
 3. On the sign-in screen tap **Server settings** and enter your Mac's address, e.g.
    `http://192.168.1.20:3100`. Find it with `ipconfig getifaddr en0`. The app checks that it's a JobTracker server before saving.
 
-Once the web app is deployed with HTTPS, build with `EXPO_PUBLIC_API_URL=https://your-domain npx expo prebuild --clean -p android`
-so new installs default to it. With an `https://` address, `plugins/withCleartextTraffic.js` also turns plain-HTTP traffic off.
-Local builds allow plain HTTP, because your laptop server has no certificate.
+New installs default to the live site, https://jobtracker-kappa-rust.vercel.app (`extra.apiUrl` in `app.json`).
+Plain HTTP stays allowed so the app can still point at a laptop or LAN server. To lock a build to HTTPS only,
+build with `EXPO_PUBLIC_API_URL=https://your-domain npx expo prebuild --clean -p android`
+(`plugins/withCleartextTraffic.js` then turns plain-HTTP traffic off).
 
 ## Branding
+
+- **Launch animation** (`src/components/IntroAnimation.tsx`): on every cold start the J mark draws itself,
+  the Signal dot lands and pings, and a caret sweeps in the wordmark (~1.9s, tap to skip, a plain fade
+  with reduced motion). The native splash is deliberately blank (`assets/brand/splash-blank.png`) so the
+  logo doesn't flash before it draws.
 
 Brand files live in `assets/brand/`:
 - `app-icon.png` is the launcher icon.

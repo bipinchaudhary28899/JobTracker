@@ -1,174 +1,230 @@
 // Imports the "Job Applications Tracker" (Numbers export) into one student's account.
 //
-//   npm run import:tracker -- --email you@example.com --dir "/path/to/csv export folder"
+//   npm run import:tracker -- --email you@example.com --dir "/path/to/csv export folder" [--target local|live] [--dry-run]
 //
 // The folder is what Numbers writes for File > Export To > CSV: one CSV per table
 // ("Applications-Applications.csv", "Logins-Logins.csv"). The student must already
 // have an account. Re-running is safe: applications already imported are skipped.
-// Passwords from the Logins sheet are encrypted with CREDENTIALS_KEY and never printed.
+// Passwords from the Logins sheet are encrypted with the target's vault key and never printed.
 // CSV parsing and the status / platform mapping live in src/lib (shared with the web import).
-import { config } from "dotenv";
+//
+// Targets:
+//   local  DATABASE_URL + CREDENTIALS_KEY from .env.local (the default)
+//   live   LIVE_DATABASE_URL + LIVE_CREDENTIALS_KEY from ~/.jobtracker/live.env (private, never in the repo)
+//
+// --dry-run does everything in one transaction, reports, then rolls it back.
+//
+// Both connect as the restricted app role, so row-level security limits every statement
+// to this student's rows: no admin login is needed. Writes are batched, because the
+// live database is a long way off and row-by-row round trips are slow.
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Client } from "pg";
-import { encryptWith } from "../src/lib/crypto-core";
+import { decryptWith, encryptWith } from "../src/lib/crypto-core";
 import { parseCsv } from "../src/lib/csv";
 import {
   locationWithoutMode, loginPortalName, mapStatus, portalNameFor, range, roleCategory, urlHost, workModeFrom,
 } from "../src/lib/import-map";
+import { arg, openForStudent } from "./targets";
 
-config({ path: ".env.local" });
+type Row = unknown[];
 
-function arg(name: string) {
-  const i = process.argv.indexOf(`--${name}`);
-  return i > -1 ? process.argv[i + 1] : undefined;
+// One INSERT / UPDATE ... FROM (VALUES ...) per chunk, instead of a round trip per row.
+async function batch(c: Awaited<ReturnType<typeof openForStudent>>["c"], rows: Row[], sql: (values: string) => string, casts: string[]) {
+  const per = casts.length;
+  for (let i = 0; i < rows.length; i += 500) {
+    const chunk = rows.slice(i, i + 500);
+    const values = chunk
+      .map((_, r) => `(${casts.map((cast, k) => `$${r * per + k + 1}${cast}`).join(", ")})`)
+      .join(", ");
+    await c.query(sql(values), chunk.flat());
+  }
 }
 
 async function main() {
   const email = arg("email")?.toLowerCase();
   const dir = arg("dir");
-  if (!email || !dir) throw new Error("Usage: --email you@example.com --dir <csv export folder>");
+  const where = arg("target") ?? "local";
+  if (!email || !dir) throw new Error("Usage: --email you@example.com --dir <csv export folder> [--target local|live]");
   const appsFile = join(dir, "Applications-Applications.csv");
   const loginsFile = join(dir, "Logins-Logins.csv");
   if (!existsSync(appsFile)) throw new Error(`Not found: ${appsFile}`);
 
-  const c = new Client({ connectionString: process.env.DATABASE_ADMIN_URL });
-  await c.connect();
-  const user = (await c.query<{ id: string; timezone: string }>("select id, timezone from users where email = $1", [email])).rows[0];
-  if (!user) throw new Error(`No CareerQuest account for ${email}. Sign up first, then re-run.`);
-  const uid = user.id;
+  // Row-level security reads app.user_id: every statement below sees only this student's rows.
+  const { c, uid, key } = await openForStudent(where, email);
+  try {
+    const tz = (await c.query<{ timezone: string }>("select timezone from users where id = $1", [uid])).rows[0].timezone;
 
-  await c.query("begin");
-  // Write history with the real dates: skip the status-log trigger (it stamps now()).
-  await c.query("set local session_replication_role = replica");
-
-  const portalId = async (name: string, url: string | null) => {
-    const found = await c.query<{ id: string }>("select id from portals where user_id = $1 and name = $2", [uid, name]);
-    if (found.rows[0]) return found.rows[0].id;
-    const ins = await c.query<{ id: string }>(
-      "insert into portals (user_id, name, url, category) values ($1, $2, $3, 'Company Careers') returning id",
-      [uid, name, url],
+    const portals = new Map(
+      (await c.query<{ id: string; name: string }>("select id, name from portals")).rows.map((p) => [p.name, p.id]),
     );
-    return ins.rows[0].id;
-  };
+    const portalId = async (name: string, url: string | null) => {
+      const known = portals.get(name);
+      if (known) return known;
+      const ins = await c.query<{ id: string }>(
+        "insert into portals (user_id, name, url, category) values ($1, $2, $3, 'Company Careers') returning id",
+        [uid, name, url],
+      );
+      portals.set(name, ins.rows[0].id);
+      return ins.rows[0].id;
+    };
 
-  const apps = parseCsv(readFileSync(appsFile, "utf8"));
-  let imported = 0;
-  let skipped = 0;
-  let updated = 0;
-  for (const r of apps) {
-    const company = r["Company"];
-    const title = r["Job Title"];
-    if (!company || !title) continue;
-    const link = r["Job Link"] || null;
-    const date = r["Applied Date"] || null;
-    const dup = await c.query<{ id: string; status: string; changed: string }>(
-      `select id, status, to_char((status_updated_at at time zone $6)::date, 'YYYY-MM-DD') as changed
-         from applications where user_id = $1 and company = $3 and title = $4
-         and date_applied is not distinct from $5::date and job_url is not distinct from $2::text`,
-      [uid, link, company, title, date, user.timezone],
-    );
-    if (dup.rows.length) {
-      // Already imported: carry over a newer status from the sheet (e.g. Viewed → Shortlisted),
-      // unless the status was changed in JobTracker more recently than the sheet's Status Date.
-      const row = dup.rows[0];
-      const sheetStatus = mapStatus(r["Status"]);
-      const sheetDate = r["Status Date"] || date;
-      if (sheetStatus && sheetStatus !== row.status && (!row.changed || !sheetDate || sheetDate >= row.changed)) {
-        await c.query(
-          `update applications set status = $2, status_updated_at = (($3::date + time '18:00') at time zone $4) where id = $1`,
-          [row.id, sheetStatus, sheetDate, user.timezone],
-        );
-        await c.query(
-          `insert into status_events (user_id, application_id, from_status, to_status, changed_at)
-           values ($1, $2, $3, $4, (($5::date + time '18:00') at time zone $6))`,
-          [uid, row.id, row.status, sheetStatus, sheetDate, user.timezone],
-        );
-        updated++;
-      } else skipped++;
-      continue;
+    // Everything already imported, keyed the way a sheet row identifies an application.
+    const keyOf = (company: string, title: string, date: string | null, link: string | null) =>
+      JSON.stringify([company, title, date, link]);
+    const existing = new Map<string, { id: string; status: string; changed: string | null }>();
+    for (const a of (await c.query<{ id: string; company: string; title: string; date: string | null; job_url: string | null; status: string; changed: string | null }>(
+      `select id, company, title, to_char(date_applied, 'YYYY-MM-DD') as date, job_url, status,
+              to_char((status_updated_at at time zone $1)::date, 'YYYY-MM-DD') as changed
+         from applications`,
+      [tz],
+    )).rows) existing.set(keyOf(a.company, a.title, a.date, a.job_url), a);
+
+    const newApps: Row[] = [];
+    const events: Row[] = []; // application_id, from, to, date, time of day
+    const acts: Row[] = [];
+    const statusChanges: Row[] = []; // id, status, date
+    let skipped = 0;
+
+    for (const r of parseCsv(readFileSync(appsFile, "utf8"))) {
+      const company = r["Company"];
+      const title = r["Job Title"];
+      if (!company || !title) continue;
+      const link = r["Job Link"] || null;
+      const date = r["Applied Date"] || null;
+      const k = keyOf(company, title, date, link);
+      const row = existing.get(k);
+      if (row) {
+        // Already imported: carry over a newer status from the sheet (e.g. Viewed → Shortlisted),
+        // unless the status was changed in JobTracker more recently than the sheet's Status Date.
+        const sheetStatus = mapStatus(r["Status"]);
+        const sheetDate = r["Status Date"] || date;
+        if (sheetStatus && sheetStatus !== row.status && (!row.changed || !sheetDate || sheetDate >= row.changed)) {
+          statusChanges.push([row.id, sheetStatus, sheetDate]);
+          events.push([row.id, row.status, sheetStatus, sheetDate, "18:00"]);
+          row.status = sheetStatus;
+        } else skipped++;
+        continue;
+      }
+
+      const portalName = portalNameFor(r["Platform"]);
+      const pid = await portalId(portalName, link ? urlHost(link) : null);
+      const status = mapStatus(r["Status"]) ?? "applied";
+      const [smin, smax] = range(r["CTC Range"], /lpa/i);
+      const maxCol = Number(r["Max CTC (LPA)"]) || null;
+      const [emin, emax] = range(r["Experience"], /yrs?|years?/i);
+      const ctcNote = smin === null && r["CTC Range"] ? `CTC: ${r["CTC Range"]}` : null;
+      const notes = [r["Notes"], ctcNote, r["Applied By"] ? `Applied by: ${r["Applied By"]}` : null].filter(Boolean).join("\n") || null;
+      const statusAt = r["Status Date"] || date;
+      const id = randomUUID();
+
+      newApps.push([id, uid, pid, company, title, roleCategory(title), link, locationWithoutMode(r["Location"]) || null,
+        workModeFrom(r["Location"]), emin, emax, smin, smax ?? maxCol, date, status, statusAt, notes]);
+      events.push([id, null, "applied", date, "12:00"]);
+      if (status !== "applied") events.push([id, "applied", status, statusAt, "18:00"]);
+      acts.push([id, `Applied to ${company} — ${title}`, date, pid]);
+      existing.set(k, { id, status, changed: statusAt });
     }
 
-    const platform = r["Platform"];
-    const portalName = portalNameFor(platform);
-    const pid = await portalId(portalName, link ? urlHost(link) : null);
-    const status = mapStatus(r["Status"]) ?? "applied";
-    const [smin, smax] = range(r["CTC Range"], /lpa/i);
-    const maxCol = Number(r["Max CTC (LPA)"]) || null;
-    const [emin, emax] = range(r["Experience"], /yrs?|years?/i);
-    const mode = workModeFrom(r["Location"]);
-    const location = locationWithoutMode(r["Location"]) || null;
-    const ctcNote = smin === null && r["CTC Range"] ? `CTC: ${r["CTC Range"]}` : null;
-    const notes = [r["Notes"], ctcNote, r["Applied By"] ? `Applied by: ${r["Applied By"]}` : null].filter(Boolean).join("\n") || null;
-    const statusAt = r["Status Date"] || date;
+    // Real dates, in the student's time zone (today when the sheet has no date).
+    const zone = tz.replace(/'/g, "''");
+    const at = (day: string, time: string) => `((coalesce(${day}, current_date) + ${time}) at time zone '${zone}')`;
 
-    const ins = await c.query<{ id: string }>(
-      `insert into applications (user_id, portal_id, company, title, role_category, job_url, location, work_mode,
+    await batch(c, newApps, (values) =>
+      `insert into applications (id, user_id, portal_id, company, title, role_category, job_url, location, work_mode,
          employment_type, experience_min, experience_max, salary_min_lpa, salary_max_lpa, date_applied, status,
          status_updated_at, notes, created_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,'Full-time',$9,$10,$11,$12,$13,$14,
-               (($15::date + time '18:00') at time zone $16), $17, (($13::date + time '12:00') at time zone $16))
-       returning id`,
-      [uid, pid, company, title, roleCategory(title), link, location, mode, emin, emax, smin,
-        smax ?? maxCol, date, status, statusAt, user.timezone, notes],
-    );
-    const id = ins.rows[0].id;
-    await c.query(
+       select v.id, v.uid, v.pid, v.company, v.title, v.cat, v.url, v.loc, v.mode, 'Full-time', v.emin, v.emax,
+              v.smin, v.smax, v.d, v.status, ${at("v.s", "time '18:00'")}, v.notes, ${at("v.d", "time '12:00'")}
+         from (values ${values}) v(id, uid, pid, company, title, cat, url, loc, mode, emin, emax, smin, smax, d, status, s, notes)`,
+      ["::uuid", "::uuid", "::uuid", "", "", "", "", "", "", "::numeric", "::numeric", "::numeric", "::numeric", "::date", "", "::date", ""]);
+
+    // The status itself changes here; the time it changed is set below, because the
+    // update trigger stamps status_updated_at with now() whenever the status moves.
+    await batch(c, statusChanges, (values) =>
+      `update applications a set status = v.status from (values ${values}) v(id, status, d) where a.id = v.id`,
+      ["::uuid", "", "::date"]);
+    await batch(c, statusChanges, (values) =>
+      `update applications a set status_updated_at = ${at("v.d", "time '18:00'")} from (values ${values}) v(id, status, d) where a.id = v.id`,
+      ["::uuid", "", "::date"]);
+
+    // The status-log trigger stamped every insert and status change above with now();
+    // swap those for the history on its real dates.
+    await c.query("delete from status_events where changed_at = now()");
+    await batch(c, events, (values) =>
       `insert into status_events (user_id, application_id, from_status, to_status, changed_at)
-       values ($1, $2, null, 'applied', (($3::date + time '12:00') at time zone $4))`,
-      [uid, id, date, user.timezone],
-    );
-    if (status !== "applied")
-      await c.query(
-        `insert into status_events (user_id, application_id, from_status, to_status, changed_at)
-         values ($1, $2, 'applied', $3, (($4::date + time '18:00') at time zone $5))`,
-        [uid, id, status, statusAt, user.timezone],
-      );
-    await c.query(
+       select app_user_id(), v.id, v.f, v.t, ${at("v.d", "v.tm")}
+         from (values ${values}) v(id, f, t, d, tm)`,
+      ["::uuid", "", "", "::date", "::time"]);
+
+    await batch(c, acts, (values) =>
       `insert into activities (user_id, type, title, quantity, occurred_at, application_id, portal_id, is_auto)
-       values ($1, 'applied', $2, 1, (($3::date + time '12:00') at time zone $4), $5, $6, true)`,
-      [uid, `Applied to ${company} — ${title}`, date, user.timezone, id, pid],
+       select app_user_id(), 'applied', v.title, 1, ${at("v.d", "time '12:00'")}, v.id, v.pid, true
+         from (values ${values}) v(id, title, d, pid)`,
+      ["::uuid", "", "::date", "::uuid"]);
+
+    // Portal visits from what was applied.
+    await c.query(
+      `update portals p set first_explored = least(coalesce(p.first_explored, s.first), s.first),
+              last_visited = greatest(coalesce(p.last_visited, s.last), s.last)
+       from (select portal_id, min(date_applied) first, max(date_applied) last from applications
+             where portal_id is not null group by portal_id) s
+       where p.id = s.portal_id`,
     );
-    imported++;
-  }
 
-  // Portal visits from what was applied.
-  await c.query(
-    `update portals p set first_explored = least(coalesce(p.first_explored, s.first), s.first),
-            last_visited = greatest(coalesce(p.last_visited, s.last), s.last)
-     from (select portal_id, min(date_applied) first, max(date_applied) last from applications
-           where user_id = $1 and portal_id is not null group by portal_id) s
-     where p.id = s.portal_id`,
-    [uid],
-  );
-
-  let logins = 0;
-  if (existsSync(loginsFile)) {
-    for (const r of parseCsv(readFileSync(loginsFile, "utf8"))) {
-      const label = r["Portal"];
-      if (!label) continue;
-      const loginUrl = r["Login URL"] || null;
-      const pid = await portalId(loginPortalName(label), loginUrl ? urlHost(loginUrl) : null);
-      const pw = r["Password (you fill in)"];
-      const hasPw = pw && !/^(n\/?a|-)$/i.test(pw);
-      const ciphertext = hasPw ? encryptWith(process.env.CREDENTIALS_KEY, pw, `${uid}:${pid}`) : null;
-      await c.query(
-        `update portals set login_email = coalesce(nullif($2, ''), login_email),
-            sign_in_method = coalesce(nullif($3, ''), sign_in_method),
-            password_ciphertext = coalesce($4, password_ciphertext),
-            credentials_updated_at = now(),
-            notes = case when $5 = '' or position($5 in coalesce(notes, '')) > 0 then notes else trim(both E'\n' from coalesce(notes, '') || E'\n' || $5) end
-         where id = $1 and user_id = $6`,
-        [pid, r["Login email / username"] ?? "", r["Sign-in method"] ?? "", ciphertext,
-          [r["Notes"], loginUrl ? `Login: ${loginUrl}` : null].filter(Boolean).join(" · "), uid],
+    let logins = 0;
+    if (existsSync(loginsFile)) {
+      const saved = new Map(
+        (await c.query<{ id: string; login_email: string | null; sign_in_method: string | null; password_ciphertext: string | null; notes: string | null }>(
+          "select id, login_email, sign_in_method, password_ciphertext, notes from portals",
+        )).rows.map((p) => [p.id, p]),
       );
-      logins++;
-    }
-  }
+      for (const r of parseCsv(readFileSync(loginsFile, "utf8"))) {
+        const label = r["Portal"];
+        if (!label) continue;
+        const loginUrl = r["Login URL"] || null;
+        const pid = await portalId(loginPortalName(label), loginUrl ? urlHost(loginUrl) : null);
+        const pw = r["Password (you fill in)"];
+        const hasPw = pw && !/^(n\/?a|-)$/i.test(pw);
+        const loginEmail = r["Login email / username"] ?? "";
+        const method = r["Sign-in method"] ?? "";
+        const note = [r["Notes"], loginUrl ? `Login: ${loginUrl}` : null].filter(Boolean).join(" · ");
 
-  await c.query("commit");
-  await c.end();
-  console.log(`Imported ${imported} applications, updated ${updated} statuses (${skipped} unchanged) and ${logins} portal logins for ${email}.`);
+        // Leave a login alone when nothing in the sheet differs from what is saved.
+        const before = saved.get(pid);
+        const savedPw = (ct: string | null | undefined) => {
+          if (!ct) return null;
+          try { return decryptWith(key, ct, `${uid}:${pid}`); } catch { return null; }
+        };
+        const samePw = !hasPw || savedPw(before?.password_ciphertext) === pw;
+        if (before && samePw && (!loginEmail || loginEmail === before.login_email) && (!method || method === before.sign_in_method)
+          && (!note || (before.notes ?? "").includes(note))) continue;
+
+        const ciphertext = hasPw && !samePw ? encryptWith(key, pw, `${uid}:${pid}`) : null;
+        await c.query(
+          `update portals set login_email = coalesce(nullif($2, ''), login_email),
+              sign_in_method = coalesce(nullif($3, ''), sign_in_method),
+              password_ciphertext = coalesce($4, password_ciphertext),
+              credentials_updated_at = now(),
+              notes = case when $5 = '' or position($5 in coalesce(notes, '')) > 0 then notes else trim(both E'\n' from coalesce(notes, '') || E'\n' || $5) end
+           where id = $1`,
+          [pid, loginEmail, method, ciphertext, note],
+        );
+        logins++;
+      }
+    }
+
+    const total = (await c.query<{ n: number }>("select count(*)::int as n from applications")).rows[0].n;
+    const dry = process.argv.includes("--dry-run");
+    await c.query(dry ? "rollback" : "commit");
+    console.log(`[${where}]${dry ? " Dry run, nothing saved:" : ""} Imported ${newApps.length} applications, updated ${statusChanges.length} statuses ` +
+      `(${skipped} unchanged) and ${logins} portal logins for ${email}. ${total} applications in total.`);
+  } catch (e) {
+    await c.query("rollback").catch(() => {});
+    throw e;
+  } finally {
+    await c.end();
+  }
 }
 
 main().catch((e) => {

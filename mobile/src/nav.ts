@@ -17,6 +17,8 @@ export type RootStackParams = {
   Inbox: undefined;
   Calendar: undefined;
   Reminders: undefined;
+  EditProfile: { name: string; profile: import("./api").CandidateProfile };
+  AIConnections: undefined;
 };
 
 /** Typed navigation for any screen (tab screens can reach the root stack). */

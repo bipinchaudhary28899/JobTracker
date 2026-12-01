@@ -2,7 +2,7 @@
   "expo": {
     "name": "JobTracker",
     "slug": "jobtracker",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/brand/app-icon.png",
     "userInterfaceStyle": "dark",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.jobtracker.app",
-      "versionCode": 1,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#0A0A0A",
         "foregroundImage": "./assets/brand/adaptive-foreground.png",
@@ -49,7 +49,7 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/brand/mark.png",
+          "image": "./assets/brand/splash-blank.png",
           "imageWidth": 160,
           "resizeMode": "contain",
           "backgroundColor": "#0A0A0A"
@@ -59,7 +59,7 @@
       "./plugins/withCleartextTraffic.js"
     ],
     "extra": {
-      "apiUrl": null
+      "apiUrl": "https://jobtracker-kappa-rust.vercel.app"
     }
   }
 }

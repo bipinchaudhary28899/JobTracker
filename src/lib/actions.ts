@@ -7,119 +7,16 @@ import { withUser, type Tx } from "@/db";
 import { activities, applications, portals, resumeVersions, users } from "@/db/schema";
 import { requireUser } from "@/lib/auth/session";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import {
-  ACTIVITY_KEYS, EMPLOYMENT_TYPES, JOB_LEVELS, OUTCOME_KEYS, PORTAL_CATEGORIES, ROUND_KEYS, roundMeta,
-  STATUS_KEYS, SUBMITTED, WORK_MODES, type StatusKey,
-} from "@/lib/constants";
+import { ACTIVITY_KEYS, OUTCOME_KEYS, PORTAL_CATEGORIES, ROUND_KEYS, roundMeta, type StatusKey } from "@/lib/constants";
 import { getApplicationDetail, getDayActivities } from "@/lib/data";
+import { blank, logActivityFor, optText, optUrl, saveApplicationFor, setApplicationStatusFor, textArray, today } from "@/lib/mutations";
+import { ProfilePatchSchema } from "@/lib/candidate-profile";
+import { updateCandidateProfile } from "@/lib/profile";
 import { TRACK_KEYS } from "@/lib/tracks";
 
 export type ActionResult = { ok: true; id?: string } | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
 
 const refresh = () => revalidatePath("/", "layout");
-
-/** Postgres text[] literal (drizzle expands JS arrays into tuples otherwise). */
-const textArray = (items: string[]) =>
-  items.length ? sql`array[${sql.join(items.map((t) => sql`${t}`), sql`, `)}]::text[]` : sql`'{}'::text[]`;
-
-const blank = (v: unknown) => (v === "" || v === null || v === undefined ? undefined : v);
-const optText = z.preprocess(blank, z.string().trim().max(5000).optional());
-const optUrl = z.preprocess(blank, z.url("Enter a full URL (https://...)").max(2000).optional());
-const optDate = z.preprocess(blank, z.iso.date().optional());
-const optNum = (max: number) => z.preprocess(blank, z.coerce.number().min(0).max(max).optional());
-const optUuid = z.preprocess(blank, z.uuid().optional());
-
-const ApplicationSchema = z
-  .object({
-    company: z.string().trim().min(1, "Company is required.").max(200),
-    title: z.string().trim().min(1, "Job title is required.").max(200),
-    roleCategory: optText,
-    jobLevel: z.preprocess(blank, z.enum(JOB_LEVELS).optional()),
-    status: z.enum(STATUS_KEYS),
-    dateApplied: optDate,
-    portalId: optUuid,
-    resumeVersionId: optUuid,
-    location: optText,
-    workMode: z.preprocess(blank, z.enum(WORK_MODES).optional()),
-    employmentType: z.preprocess(blank, z.enum(EMPLOYMENT_TYPES).optional()),
-    jobUrl: optUrl,
-    companyWebsite: optUrl,
-    salaryMinLpa: optNum(1000),
-    salaryMaxLpa: optNum(1000),
-    experienceMin: optNum(50),
-    experienceMax: optNum(50),
-    techStack: z.preprocess(
-      (v) => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : v),
-      z.array(z.string().max(40)).max(30).default([]),
-    ),
-    recruiterName: optText,
-    recruiterEmail: z.preprocess(blank, z.email("Enter a valid email.").optional()),
-    recruiterLinkedin: optUrl,
-    nextFollowUp: optDate,
-    notes: optText,
-    description: optText,
-  })
-  .refine((v) => !(v.salaryMinLpa && v.salaryMaxLpa && v.salaryMaxLpa < v.salaryMinLpa), {
-    message: "Max salary must be at least the min.",
-    path: ["salaryMaxLpa"],
-  });
-
-type AppInput = z.infer<typeof ApplicationSchema>;
-
-function toRow(v: AppInput) {
-  return {
-    company: v.company,
-    title: v.title,
-    roleCategory: v.roleCategory ?? null,
-    jobLevel: v.jobLevel ?? null,
-    status: v.status,
-    dateApplied: v.dateApplied ?? (SUBMITTED.includes(v.status) ? undefined : null),
-    portalId: v.portalId ?? null,
-    resumeVersionId: v.resumeVersionId ?? null,
-    location: v.location ?? null,
-    workMode: v.workMode ?? null,
-    employmentType: v.employmentType ?? null,
-    jobUrl: v.jobUrl ?? null,
-    companyWebsite: v.companyWebsite ?? null,
-    salaryMinLpa: v.salaryMinLpa ?? null,
-    salaryMaxLpa: v.salaryMaxLpa ?? null,
-    experienceMin: v.experienceMin ?? null,
-    experienceMax: v.experienceMax ?? null,
-    techStack: v.techStack,
-    recruiterName: v.recruiterName ?? null,
-    recruiterEmail: v.recruiterEmail ?? null,
-    recruiterLinkedin: v.recruiterLinkedin ?? null,
-    nextFollowUp: v.nextFollowUp ?? null,
-    notes: v.notes ?? null,
-    description: v.description ?? null,
-  };
-}
-
-async function today(tx: Tx) {
-  const r = await tx.execute<{ d: string; tz: string }>(sql`
-    select to_char((now() at time zone u.timezone)::date, 'YYYY-MM-DD') as d, u.timezone as tz
-    from users u where u.id = app_user_id()`);
-  return r.rows[0];
-}
-
-/** Timestamp for an activity on `day` (now if it is today, else midday local). */
-async function stampFor(tx: Tx, day: string | null | undefined) {
-  const t = await today(tx);
-  if (!day || day >= t.d) return sql`now()`;
-  return sql`((${day}::date + time '12:00') at time zone ${t.tz})`;
-}
-
-async function autoActivity(
-  tx: Tx,
-  type: string,
-  title: string,
-  opts: { applicationId?: string; portalId?: string | null; day?: string | null } = {},
-) {
-  const at = await stampFor(tx, opts.day);
-  await tx.execute(sql`
-    insert into activities (type, title, quantity, occurred_at, application_id, portal_id, is_auto)
-    values (${type}, ${title}, 1, ${at}, ${opts.applicationId ?? null}, ${opts.portalId ?? null}, true)`);
-}
 
 function fail(err: unknown): ActionResult {
   if (err instanceof z.ZodError) {
@@ -134,34 +31,7 @@ function fail(err: unknown): ActionResult {
 export async function saveApplication(id: string | null, formData: FormData): Promise<ActionResult> {
   const { userId } = await requireUser();
   try {
-    const v = ApplicationSchema.parse(Object.fromEntries(formData));
-    const newId = await withUser(userId, async (tx) => {
-      const t = await today(tx);
-      const row = toRow(v);
-      if (SUBMITTED.includes(v.status) && !row.dateApplied) row.dateApplied = t.d;
-
-      if (!id) {
-        const [created] = await tx.insert(applications).values(row).returning({ id: applications.id });
-        if (SUBMITTED.includes(v.status)) {
-          await autoActivity(tx, "applied", `Applied to ${v.company} — ${v.title}`, {
-            applicationId: created.id, portalId: row.portalId, day: row.dateApplied,
-          });
-          await applyDefaultFollowUp(tx, created.id);
-        } else if (v.status === "saved") {
-          await autoActivity(tx, "saved_job", `Saved ${v.company} — ${v.title}`, {
-            applicationId: created.id, portalId: row.portalId,
-          });
-        }
-        return created.id;
-      }
-
-      const [before] = await tx.select({ status: applications.status }).from(applications).where(eq(applications.id, id));
-      if (!before) throw new Error("Not found");
-      await tx.update(applications).set(row).where(eq(applications.id, id));
-      await statusSideEffects(tx, id, before.status as StatusKey, v.status, v.company, v.title, row.portalId);
-      if (before.status !== "applied") await applyDefaultFollowUp(tx, id);
-      return id;
-    });
+    const newId = await saveApplicationFor(userId, id, Object.fromEntries(formData));
     refresh();
     return { ok: true, id: newId };
   } catch (err) {
@@ -169,49 +39,14 @@ export async function saveApplication(id: string | null, formData: FormData): Pr
   }
 }
 
-async function statusSideEffects(
-  tx: Tx, id: string, from: StatusKey, to: StatusKey, company: string, title: string, portalId: string | null,
-) {
-  if (from === to) return;
-  if (!SUBMITTED.includes(from) && SUBMITTED.includes(to)) {
-    const t = await today(tx);
-    await tx.update(applications).set({ dateApplied: sql`coalesce(${applications.dateApplied}, ${t.d}::date)` }).where(eq(applications.id, id));
-    await autoActivity(tx, "applied", `Applied to ${company} — ${title}`, { applicationId: id, portalId });
-  }
-  if (to === "interview_completed") {
-    await autoActivity(tx, "interview", `Interview completed at ${company}`, { applicationId: id, portalId });
-  }
-}
-
-/**
- * Reminder setting "default follow-up": when an application becomes Applied without a
- * follow-up date, follow up `default_follow_up_days` after the date applied (0 turns it off).
- */
-async function applyDefaultFollowUp(tx: Tx, id: string) {
-  await tx.execute(sql`
-    update applications a set next_follow_up = a.date_applied + u.default_follow_up_days
-    from users u
-    where a.id = ${id} and u.id = app_user_id() and a.status = 'applied' and a.next_follow_up is null
-      and a.date_applied is not null and u.default_follow_up_days > 0`);
-}
-
 export async function updateApplicationStatus(id: string, status: string): Promise<ActionResult> {
   const { userId } = await requireUser();
-  const parsed = z.object({ id: z.uuid(), status: z.enum(STATUS_KEYS) }).safeParse({ id, status });
-  if (!parsed.success) return { ok: false, error: "Invalid status." };
   try {
-    await withUser(userId, async (tx) => {
-      const [a] = await tx
-        .select({ status: applications.status, company: applications.company, title: applications.title, portalId: applications.portalId })
-        .from(applications).where(eq(applications.id, id));
-      if (!a) throw new Error("Not found");
-      await tx.update(applications).set({ status: parsed.data.status }).where(eq(applications.id, id));
-      await statusSideEffects(tx, id, a.status as StatusKey, parsed.data.status, a.company, a.title, a.portalId);
-      if (a.status !== "applied") await applyDefaultFollowUp(tx, id);
-    });
+    await setApplicationStatusFor(userId, id, status);
     refresh();
     return { ok: true };
   } catch (err) {
+    if (err instanceof Error && err.message === "Invalid status.") return { ok: false, error: "Invalid status." };
     return fail(err);
   }
 }
@@ -230,36 +65,10 @@ export async function deleteApplication(id: string): Promise<ActionResult> {
 
 // ---------------------------------------------------------------- activities
 
-const ActivitySchema = z.object({
-  type: z.enum(ACTIVITY_KEYS),
-  title: z.string().trim().min(1, "Describe what you did.").max(300),
-  quantity: z.preprocess(blank, z.coerce.number().int().min(1).max(500).default(1)),
-  durationMinutes: z.preprocess(blank, z.coerce.number().int().min(1).max(1440).optional()),
-  day: optDate,
-  portalId: optUuid,
-});
-
 export async function logActivity(formData: FormData): Promise<ActionResult> {
   const { userId } = await requireUser();
   try {
-    const v = ActivitySchema.parse(Object.fromEntries(formData));
-    await withUser(userId, async (tx) => {
-      const at = await stampFor(tx, v.day);
-      await tx.execute(sql`
-        insert into activities (type, title, quantity, duration_minutes, occurred_at, portal_id)
-        values (${v.type}, ${v.title}, ${v.quantity}, ${v.durationMinutes ?? null}, ${at}, ${v.portalId ?? null})`);
-      if (v.portalId && v.type === "explored_portal") {
-        const d = v.day ?? (await today(tx)).d;
-        await tx.execute(sql`
-          update portals set visits = visits + 1,
-                 first_explored = coalesce(least(first_explored, ${d}::date), ${d}::date),
-                 last_visited = greatest(coalesce(last_visited, ${d}::date), ${d}::date)
-          where id = ${v.portalId}`);
-      }
-      if (v.portalId && v.type === "searched_jobs") {
-        await tx.update(portals).set({ jobsDiscovered: sql`${portals.jobsDiscovered} + ${v.quantity}` }).where(eq(portals.id, v.portalId));
-      }
-    });
+    await logActivityFor(userId, Object.fromEntries(formData));
     refresh();
     return { ok: true };
   } catch (err) {
@@ -596,5 +405,19 @@ export async function revealPortalPassword(portalId: string): Promise<{ ok: true
     return { ok: true, password: decryptSecret(row.c, `${userId}:${portalId}`) };
   } catch {
     return { ok: false, error: "Couldn't decrypt. Was CREDENTIALS_KEY changed?" };
+  }
+}
+
+// ---------------------------------------------------------------- candidate profile
+
+/** Saves any subset of the profile (and the account name). Fields left out stay as they are. */
+export async function saveCandidateProfile(input: unknown): Promise<ActionResult> {
+  const { userId } = await requireUser();
+  try {
+    await updateCandidateProfile(userId, ProfilePatchSchema.parse(input));
+    refresh();
+    return { ok: true };
+  } catch (err) {
+    return fail(err);
   }
 }

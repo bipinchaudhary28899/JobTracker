@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { checkCredentials, createAccount, LoginSchema, SignupSchema } from "./core";
-import { createSession, deleteSession } from "./session";
+import { afterSignInPath, createSession, deleteSession } from "./session";
 
 export type AuthState = { error?: string; fieldErrors?: Record<string, string[]> } | undefined;
 
@@ -13,7 +13,7 @@ export async function signup(_: AuthState, formData: FormData): Promise<AuthStat
   const res = await createAccount(parsed.data);
   if (!res.ok) return { error: res.error };
   await createSession(res.id, res.name);
-  redirect("/");
+  redirect(await afterSignInPath());
 }
 
 export async function login(_: AuthState, formData: FormData): Promise<AuthState> {
@@ -22,7 +22,7 @@ export async function login(_: AuthState, formData: FormData): Promise<AuthState
   const res = await checkCredentials(parsed.data.email, parsed.data.password);
   if (!res.ok) return { error: res.error };
   await createSession(res.id, res.name);
-  redirect("/");
+  redirect(await afterSignInPath());
 }
 
 export async function logout() {

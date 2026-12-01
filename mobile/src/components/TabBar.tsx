@@ -18,7 +18,7 @@ const ICONS: Record<string, IconName> = {
   Applications: "applied",
   Activity: "activity",
   Portals: "company",
-  Profile: "settings",
+  Profile: "profile",
 };
 
 const barBottom = (insetBottom: number) => Math.max(insetBottom, 10) + 6;

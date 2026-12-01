@@ -295,7 +295,7 @@ function Table({ apps, today, onStatus, onOpen, onEdit, onDelete }: {
             <tr key={a.id} className="group border-b border-border/60 last:border-0 hover:bg-accent/40">
               <td className="max-w-80 px-4 py-2.5">
                 <button onClick={() => onOpen(a)} className="block max-w-full text-left">
-                  <p className="truncate font-medium group-hover:text-primary">{a.company}</p>
+                  <p className="truncate font-medium group-hover:text-primary">{a.company}{a.createdVia ? <span className="ml-1.5 rounded border border-primary/30 bg-primary/10 px-1 align-middle text-[10px] font-normal text-primary">via {a.createdVia}</span> : null}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {a.title}{a.techStack.length ? ` · ${a.techStack.slice(0, 3).join(", ")}` : ""}
                   </p>
@@ -404,7 +404,7 @@ function Board({ apps, today, onStatus, onOpen, onEdit }: {
                 >
                   <div className="flex items-start gap-2">
                     <button onClick={() => onOpen(a)} className="min-w-0 flex-1 text-left">
-                      <p className="truncate text-sm font-medium">{a.company}</p>
+                      <p className="truncate text-sm font-medium">{a.company}{a.createdVia ? <span className="ml-1.5 rounded border border-primary/30 bg-primary/10 px-1 align-middle text-[10px] font-normal text-primary">via {a.createdVia}</span> : null}</p>
                       <p className="truncate text-xs text-muted-foreground">{a.title}</p>
                     </button>
                     <RowMenu app={a} onEdit={onEdit} />

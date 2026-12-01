@@ -154,3 +154,44 @@
   .surface { min-width: 0; background: linear-gradient(180deg, oklch(1 0 0 / 2.5%), transparent 60%), var(--card); }
   .scrollbar-thin { scrollbar-width: thin; }
 }
+
+/* ------------------------------------------------------------------ Logo entry
+   The JobTracker lockup draws itself (components/animated-logo.tsx). Same choreography
+   as the Android app: pen-stroke J, the Signal dot lands and pings, a caret sweeps in the
+   wordmark, the tagline rises. Default styles are the finished logo, so it is complete
+   without animation (reduced motion, print, no CSS animation support). */
+@media (prefers-reduced-motion: no-preference) {
+  .jt-logo { --jt-ease: cubic-bezier(0.22, 1, 0.36, 1); --jt-inout: cubic-bezier(0.65, 0, 0.35, 1); --jt-travel: 500px; }
+  .jt-logo .jt-bar, .jt-logo .jt-curl { stroke-dasharray: 1; }
+  .jt-logo .jt-bar { animation: jt-draw 0.36s var(--jt-ease) 0.15s both; }
+  .jt-logo .jt-curl { animation: jt-draw 0.52s var(--jt-inout) 0.33s both; }
+  .jt-logo .jt-dot { transform-box: fill-box; transform-origin: center; animation: jt-dot 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) 0.75s both; }
+  .jt-logo .jt-ring { transform-box: fill-box; transform-origin: center; opacity: 0; animation: jt-ring 0.62s cubic-bezier(0.25, 0.46, 0.45, 0.94) 0.91s both; }
+  .jt-logo .jt-ring-2 { animation-delay: 1.05s; }
+  .jt-logo .jt-word { animation: jt-wipe 0.56s var(--jt-inout) 0.93s both; }
+  .jt-logo .jt-caret { animation: jt-caret 0.56s var(--jt-inout) 0.93s both; }
+  .jt-logo .jt-tag { animation: jt-rise 0.36s var(--jt-ease) 1.33s both; }
+
+  /* After the logo: content rises in, and the brand panel's heatmap fills in as a wave. */
+  .jt-after { animation: jt-rise 0.5s var(--jt-ease, ease-out) var(--jt-delay, 1.45s) both; }
+  .jt-cell { animation: jt-cell 0.45s cubic-bezier(0.22, 1, 0.36, 1) calc(1.6s + var(--i, 0) * 28ms) both; }
+}
+.jt-logo .jt-ring { opacity: 0; }
+.jt-logo .jt-caret { opacity: 0; }
+
+@keyframes jt-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes jt-dot { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes jt-ring {
+  0% { transform: scale(1); opacity: 0; }
+  15% { opacity: 0.55; }
+  100% { transform: scale(3); opacity: 0; }
+}
+@keyframes jt-wipe { from { clip-path: inset(-20% 100% -20% 0); } to { clip-path: inset(-20% 0 -20% 0); } }
+@keyframes jt-caret {
+  0% { transform: translateX(0); opacity: 0; }
+  6% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { transform: translateX(var(--jt-travel)); opacity: 0; }
+}
+@keyframes jt-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes jt-cell { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: none; } }

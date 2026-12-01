@@ -10,7 +10,8 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "import:tracker": "tsx scripts/import-tracker.ts",
-    "sync:numbers": "zsh scripts/sync-numbers.sh"
+    "sync:numbers": "zsh scripts/sync-numbers.sh",
+    "sync:answers": "tsx scripts/sync-answers.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

@@ -3,9 +3,11 @@
 #
 #   npm run sync:numbers -- you@example.com ["/path/to/Job Applications Tracker.numbers"]
 #
-# Exports every table to CSV with Numbers (AppleScript), then runs the tracker import:
+# Exports every table to CSV with Numbers (AppleScript) once, then runs the tracker import
+# against the local database and, when ~/.jobtracker/live.env exists, the live one too:
 # new rows become applications (with status history and heatmap activity on their real
 # dates), existing rows pick up newer statuses, and logins are encrypted. Safe to re-run.
+# Set SYNC_TARGETS="local" or "live" to sync just one.
 set -euo pipefail
 
 EMAIL="${1:?Usage: npm run sync:numbers -- <account email> [numbers file]}"
@@ -36,4 +38,17 @@ end run
 APPLESCRIPT
 
 cd "$(dirname "$0")/.."
-npx tsx scripts/import-tracker.ts --email "$EMAIL" --dir "$OUT"
+TARGETS="${SYNC_TARGETS:-local live}"
+failed=0
+for target in ${=TARGETS}; do
+  if [[ "$target" == live && ! -f "$HOME/.jobtracker/live.env" ]]; then
+    echo "[live] Skipped: ~/.jobtracker/live.env not found."
+    continue
+  fi
+  npx tsx scripts/import-tracker.ts --email "$EMAIL" --dir "$OUT" --target "$target" || failed=1
+  # The saved-answers base (private, next to the tracker) rides along with every sync.
+  if [[ -f "$HOME/jobs/application-answers.json" ]]; then
+    npx tsx scripts/sync-answers.ts --email "$EMAIL" --target "$target" || failed=1
+  fi
+done
+exit $failed

@@ -19,6 +19,8 @@ import { ApplicationsScreen } from "./screens/ApplicationsScreen";
 import { LoginScreen, SignupScreen } from "./screens/AuthScreens";
 import { CalendarScreen } from "./screens/CalendarScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
+import { EditProfileScreen } from "./screens/EditProfileScreen";
+import { AIConnectionsScreen } from "./screens/AIConnectionsScreen";
 import { InboxScreen } from "./screens/InboxScreen";
 import { LogActivityScreen } from "./screens/LogActivityScreen";
 import { PortalsScreen } from "./screens/PortalsScreen";
@@ -111,6 +113,8 @@ export function RootNavigator() {
         <Stack.Screen name="Inbox" component={InboxScreen} options={{ title: "Inbox" }} />
         <Stack.Screen name="Calendar" component={CalendarScreen} options={{ title: "Calendar" }} />
         <Stack.Screen name="Reminders" component={RemindersScreen} options={{ title: "Reminders" }} />
+        <Stack.Screen name="AIConnections" component={AIConnectionsScreen} options={{ title: "AI connections" }} />
+        <Stack.Screen name="EditProfile" component={EditProfileScreen} options={{ title: "Edit job profile", animation: "slide_from_bottom" }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

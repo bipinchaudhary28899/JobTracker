@@ -31,6 +31,7 @@ const PATHS = {
   hourglass: <path d="M4.5 3H14.5M4.5 16.5H14.5M6 3L13 16.5M13 3L6 16.5" />,
   download: <path d="M9.5 3V12M5.5 8.5L9.5 12.5L13.5 8.5M3.5 16H15.5" />,
   upload: <path d="M9.5 13V4M5.5 7.5L9.5 3.5L13.5 7.5M3.5 16H15.5" />,
+  profile: <><circle cx="9.5" cy="6.5" r="3.5" /><path d="M3 16.5C3.6 13 6.1 11 9.5 11C12.9 11 15.4 13 16 16.5Z" /></>,
 } as const;
 
 export type BrandIconName = keyof typeof PATHS;

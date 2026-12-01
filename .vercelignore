@@ -1,0 +1,9 @@
+# Not needed to build or serve the website (patterns anchored to the project root)
+/mobile/
+/extension/
+/docs/
+/db/
+/scripts/
+/public/downloads/*.apk
+*.numbers
+.env*.local

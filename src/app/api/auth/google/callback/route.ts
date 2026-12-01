@@ -3,7 +3,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/db";
-import { createSession } from "@/lib/auth/session";
+import { afterSignInPath, createSession } from "@/lib/auth/session";
 
 const GOOGLE_JWKS = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
 
@@ -47,5 +47,5 @@ export async function GET(req: NextRequest) {
   } catch {
     return fail("google_verify");
   }
-  return NextResponse.redirect(new URL("/", appUrl));
+  return NextResponse.redirect(new URL(await afterSignInPath(), appUrl));
 }

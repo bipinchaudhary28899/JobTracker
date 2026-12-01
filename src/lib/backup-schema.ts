@@ -5,6 +5,7 @@ import {
   ACTIVITY_KEYS, EMPLOYMENT_TYPES, JOB_LEVELS, OUTCOME_KEYS, PORTAL_CATEGORIES, STATUS_KEYS, WORK_MODES,
 } from "./constants";
 import { ReminderSettingsSchema } from "./reminder-settings";
+import { CandidateProfileSchema } from "./candidate-profile";
 import { TRACK_KEYS } from "./tracks";
 
 export const BACKUP_VERSION = 1;
@@ -142,6 +143,8 @@ export const BackupSchema = z
     statusEvents: z.array(StatusEvent).max(500_000),
     activities: z.array(Activity).max(500_000),
     notificationStates: z.array(NotificationState).max(100_000),
+    // Added after version 1 shipped: older backups simply don't have it.
+    candidateProfile: CandidateProfileSchema.nullable().optional(),
   })
   .superRefine((b, ctx) => {
     const ids = (rows: { id: string }[]) => new Set(rows.map((r) => r.id));

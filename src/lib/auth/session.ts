@@ -70,6 +70,17 @@ export const requireUser = cache(async (): Promise<SessionPayload> => {
 
 export const getSession = cache(async () => decrypt((await cookies()).get(COOKIE)?.value));
 
+/**
+ * Where to go after signing in: a page the proxy saved before sending the visitor to /login
+ * (only the OAuth consent page today), else the dashboard. Only same-site paths are honoured.
+ */
+export async function afterSignInPath() {
+  const jar = await cookies();
+  const next = jar.get("cq_next")?.value;
+  if (next) jar.delete("cq_next");
+  return next && next.startsWith("/oauth/authorize?") && !next.startsWith("//") ? next : "/";
+}
+
 /** Token for API clients (mobile). Same signing and lifetime as the web session. */
 export async function issueToken(userId: string, name: string) {
   return encrypt({ userId, name });

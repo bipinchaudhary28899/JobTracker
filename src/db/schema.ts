@@ -3,6 +3,7 @@ import {
   boolean,
   date,
   integer,
+  jsonb,
   numeric,
   pgTable,
   text,
@@ -62,6 +63,30 @@ export const portals = pgTable("portals", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Candidate profile (migration 008): one row per student, created on first save.
+export const candidateProfiles = pgTable("candidate_profiles", {
+  userId: uuid("user_id").primaryKey().default(sql`app_user_id()`),
+  headline: text("headline"),
+  currentTitle: text("current_title"),
+  currentCompany: text("current_company"),
+  experienceYears: numeric("experience_years", { mode: "number" }),
+  currentCtcLpa: numeric("current_ctc_lpa", { mode: "number" }),
+  expectedCtcLpa: numeric("expected_ctc_lpa", { mode: "number" }),
+  noticeDays: integer("notice_days"),
+  location: text("location"),
+  preferredLocations: text("preferred_locations").array().notNull().default([]),
+  workModes: text("work_modes").array().notNull().default([]),
+  searchStatus: text("search_status").notNull().default("active"),
+  skills: text("skills").array().notNull().default([]),
+  about: text("about"),
+  linkedinUrl: text("linkedin_url"),
+  githubUrl: text("github_url"),
+  portfolioUrl: text("portfolio_url"),
+  resumeUrl: text("resume_url"),
+  answers: jsonb("answers").$type<{ q: string; a: string }[]>().notNull().default([]),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const resumeVersions = pgTable("resume_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id").notNull().default(sql`app_user_id()`),
@@ -98,6 +123,7 @@ export const applications = pgTable("applications", {
   recruiterLinkedin: text("recruiter_linkedin"),
   notes: text("notes"),
   nextFollowUp: date("next_follow_up"),
+  createdVia: text("created_via"), // agent that logged it ("Claude"), migration 009
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -158,3 +184,31 @@ export type Application = typeof applications.$inferSelect;
 export type Portal = typeof portals.$inferSelect;
 export type Activity = typeof activities.$inferSelect;
 export type ResumeVersion = typeof resumeVersions.$inferSelect;
+
+// AI agent access (migration 009): keys for the MCP connector and what agents did.
+export const agentKeys = pgTable("agent_keys", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().default(sql`app_user_id()`),
+  name: text("name").notNull(),
+  prefix: text("prefix").notNull(),
+  keyHash: text("key_hash").notNull(),
+  scopes: text("scopes").array().notNull(),
+  source: text("source").notNull().default("manual"),
+  clientId: text("client_id"),
+  refreshHash: text("refresh_hash"),
+  refreshExpiresAt: timestamp("refresh_expires_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+});
+
+export const agentEvents = pgTable("agent_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().default(sql`app_user_id()`),
+  keyId: uuid("key_id"),
+  agent: text("agent").notNull(),
+  tool: text("tool").notNull(),
+  summary: text("summary").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

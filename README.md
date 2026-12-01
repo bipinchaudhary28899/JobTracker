@@ -37,6 +37,15 @@ Signed-in students can download both from **Settings**: `/downloads/jobtracker.a
     - year switcher
   - Current / longest streak and active days, with motivational messages.
   - Weekly and monthly goal progress, pipeline, follow-ups and recent activity.
+- **Profile** (`/profile`, and on top of the Android Profile tab):
+  - Headline, job-search status, current role, experience, current / expected CTC, notice period,
+    locations, work modes, skills, a summary, and LinkedIn / GitHub / portfolio / resume links.
+  - An **application kit**: the facts forms keep asking for, each one tap to copy (or copy all).
+  - **Saved answers**: write the answers you keep retyping ("Why are you looking for a change?")
+    once and copy them into any form. Suggested starter questions included.
+  - Search stats (applications, companies, response rate, interviews, offers, streak), the
+    platforms you apply on most, and a completeness bar with the next thing worth adding.
+  - Links only accept http(s); `linkedin.com/in/you` gets its `https://` added.
 - **Applications:**
   - Add / edit / delete with a modal; only company and title are required.
   - Table and Kanban board views (drag cards between columns).
@@ -181,6 +190,8 @@ All take `Authorization: Bearer <token>` from `POST /api/v1/auth/login`.
 | `GET /api/v1/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD` | defaults to the current month; at most 400 days | `{ events: [{ id, kind: "interview" \| "assessment" \| "follow_up" \| "applied", date, at, title, subtitle, applicationId, status }] }` |
 | `GET /api/v1/settings` | | `{ reminders: { followUps, interviews, assessments, noResponse, noResponseDays, dailyGoal, dailyGoalCount, dailyReminderTime, defaultFollowUpDays } }` |
 | `PATCH /api/v1/settings` | `{ reminders: { ...any subset } }` | same as GET (422 with `fieldErrors` when invalid) |
+| `GET /api/v1/profile` | | `{ user, profile, updatedAt, stats, platforms }` (profile fields are empty until first saved) |
+| `PATCH /api/v1/profile` | `{ profile: { ...any subset }, name? }`; lists may be arrays or comma-separated strings | same as GET (422 with `fieldErrors` when invalid) |
 | `GET /api/v1/export/applications` | | `text/csv` attachment, same columns as the web export |
 | `PATCH /api/v1/applications/:id` | any subset of application fields; `null` clears one (e.g. `{ "nextFollowUp": null }`); `{ status }` alone is the quick status change | `{ ok: true, id }` |
 | `DELETE /api/v1/applications/:id` | | `{ ok: true }` |
@@ -202,6 +213,12 @@ share image in `src/app/` (`favicon.ico`, `icon.svg`, `apple-icon.png`, `opengra
 - Stage colours: saved `#A0A0A5`, applied `#5AA9FF`, interview `#FFB020`, offer `#2BFF88`, rejected `#FF5A5F`.
 - Type: Inter Tight.
 - Product icons: `src/components/brand-icons.tsx`.
+- Logo entry animation: the J draws like a pen stroke, the Signal dot lands and pings, a caret
+  sweeps in the wordmark, then the tagline rises (~1.9s).
+  - Web: `src/components/animated-logo.tsx`, pure SVG + CSS (`globals.css`, "Logo entry").
+    It plays on the sign-in and sign-up pages, where the heatmap also fills in as a wave.
+  - Android: `mobile/src/components/IntroAnimation.tsx`, on every cold start.
+  - Both are static under reduced-motion settings.
 
 ## Run it locally
 
@@ -232,6 +249,8 @@ policy on `user_id = app_user_id()` and grant access to `careerquest_app`.
 | `005_tracks_and_credentials.sql` | career tracks, track presets, encrypted portal logins |
 | `006_delete_account.sql` | self-service account deletion |
 | `007_reminders_notifications.sql` | reminder settings on `users`, `notification_states` |
+| `008_candidate_profile.sql` | `candidate_profiles` (one row per student, RLS; kept off Supabase's REST roles) |
+| `009_agent_access.sql` | `agent_keys`, `agent_events`, OAuth `oauth_clients` / `oauth_codes`, `applications.created_via` |
 
 ### Import an existing spreadsheet tracker
 
@@ -245,7 +264,28 @@ npm run import:tracker -- --email you@example.com --dir "/path/to/csv/folder"
 It reads `Applications-Applications.csv` (date, platform, company, title, CTC, experience,
 location, status, notes, link) and `Logins-Logins.csv`. Platforms become portals, statuses are
 mapped onto the pipeline, and each application lights up its real day on the heatmap. Logins
-are stored encrypted. Re-running is safe: rows already imported are skipped.
+are stored encrypted. Re-running is safe: rows already imported are skipped, and rows whose
+status moved on in the sheet pick up the new status on its real date.
+
+The import connects as the restricted app role (`DATABASE_URL`), so row-level security keeps it
+to that student's rows. Options:
+
+- `--target live` imports into the hosted database instead, using `LIVE_DATABASE_URL` and
+  `LIVE_CREDENTIALS_KEY` from `~/.jobtracker/live.env`, a private file kept outside the repo.
+- `--dry-run` does the whole import in a transaction, reports, then rolls it back.
+
+### Saved answers from a file
+
+`npm run sync:answers -- you@example.com [--file path] [--target local|live] [--overwrite] [--dry-run]`
+merges a private JSON file (default `~/jobs/application-answers.json`) into the student's profile:
+`{ "profile": { ...profile fields }, "answers": [{ "q": "...", "a": "..." }] }`, validated with the same
+rules as `PATCH /api/v1/profile`. New questions are added (matched ignoring case and punctuation) and blank
+profile fields are filled; anything already edited in the app is kept unless `--overwrite`. With no
+`--target` it syncs local and, when `~/.jobtracker/live.env` exists, live. `sync:numbers` runs it too.
+
+On a Mac, `npm run sync:numbers -- you@example.com` exports the Numbers file itself and imports
+it into the local database and, when `~/.jobtracker/live.env` exists, the live one. Set
+`SYNC_TARGETS=local` or `SYNC_TARGETS=live` to sync just one.
 
 The CSV parser and the status / platform mapping are shared with the web importer
 (`src/lib/csv.ts`, `src/lib/import-map.ts`), so both apply the same duplicate rule. For other
@@ -287,6 +327,41 @@ src/app/api/v1/        mobile API (Bearer token)
 src/app/api/export/, api/backup/   web downloads and restore (session cookie)
 src/components/        heatmap, applications table/board, portals, dialogs, charts, bell, calendar
 ```
+
+## AI agents (MCP connector)
+
+Claude and other AI agents can read a student's profile, saved answers and applications (to
+fill job forms) and log what they applied to, through an MCP server at `/api/mcp`
+(Streamable HTTP, stateless, JSON responses; protocol versions 2024-11-05 to 2025-11-25).
+
+**Connecting**
+- **Claude app / claude.ai:** Settings › Connectors › Add custom connector, paste
+  `https://<site>/api/mcp`. Claude registers itself (`/api/oauth/register`), the student signs in
+  and approves on `/oauth/authorize`, and Claude gets an access token (24 h) plus a refresh token
+  (90 days, single-use, rotated). Discovery: `/.well-known/oauth-protected-resource` and
+  `/.well-known/oauth-authorization-server`.
+- **Claude Code / any MCP client:** create a key in Settings › AI connections, then
+  `claude mcp add --transport http jobtracker https://<site>/api/mcp --header "Authorization: Bearer <key>"`.
+
+**Tools**
+- **Read:** `get_candidate_profile`, `find_saved_answer`, `check_already_applied`, `list_applications`, `get_application`.
+- **Write:** `log_application` (refuses duplicates), `update_application` (status, dated note, follow-up),
+  `save_answer`, `update_profile`, `log_activity`.
+
+**Security**
+- Keys are 256-bit random secrets; only their SHA-256 is stored. They're read-only or read & write,
+  expire (30/90/365 days for keys; refresh-based for connected apps), and can be revoked on the web
+  or in the Android app.
+- A key only ever acts as its student: every query runs under row-level security.
+- No tool deletes anything, manages keys or reads saved portal passwords.
+- Agent keys are not accepted by the app's own API or server actions, and session tokens are not
+  accepted by `/api/mcp`.
+- OAuth:
+  - PKCE S256 is required, and redirect URIs must match exactly (https, or http on loopback).
+  - Codes are one-time and last 5 minutes; a failed PKCE check burns the code.
+- Writes are rate-limited (30 a minute per key). Every change an agent makes is logged
+  (`agent_events`) and shown in Settings and the app, and applications it creates are tagged
+  "via <agent>".
 
 ## Phase 4: Chrome extension
 

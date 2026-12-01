@@ -34,6 +34,8 @@ const BODY = {
   close: `<path d="M4 4L15 15M15 4L4 15"/>`,
   chevron: `<path d="M7 4L12.5 9.5L7 15"/>`,
   download: `<path d="M9.5 2.5V12M5.5 8L9.5 12L13.5 8M3 16H16"/>`,
+  profile: `<circle cx="9.5" cy="6.5" r="3.5"/><path d="M3 16.5C3.6 13 6.1 11 9.5 11C12.9 11 15.4 13 16 16.5Z"/>`,
+  copy: `<path d="M7 7H16V16H7ZM4 12V4H12"/>`,
 } as const;
 
 export type IconName = keyof typeof BODY;

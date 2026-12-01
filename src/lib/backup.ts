@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { asc, eq, sql } from "drizzle-orm";
 import { withUser, type Tx } from "@/db";
 import {
-  activities, applications, interviewRounds, notificationStates, portals, resumeVersions, statusEvents, users,
+  activities, applications, candidateProfiles, interviewRounds, notificationStates, portals, resumeVersions, statusEvents, users,
 } from "@/db/schema";
 import { BACKUP_VERSION, type Backup } from "@/lib/backup-schema";
 import { reminderColumns, reminderSettingsOf } from "@/lib/reminder-settings";
+import { profileFromRow } from "@/lib/profile";
 
 // Full-account backup and restore. Portal passwords (and their ciphertext) are
 // never exported: the Drizzle portals table doesn't even map that column.
@@ -24,6 +25,7 @@ export async function buildBackup(userId: string) {
     const events = await tx.select().from(statusEvents).orderBy(asc(statusEvents.changedAt));
     const acts = await tx.select().from(activities).orderBy(asc(activities.occurredAt));
     const states = await tx.select().from(notificationStates);
+    const [profile] = await tx.select().from(candidateProfiles);
     return {
       app: "jobtracker",
       version: BACKUP_VERSION,
@@ -74,6 +76,7 @@ export async function buildBackup(userId: string) {
       notificationStates: states.map((s) => ({
         key: s.key, readAt: iso(s.readAt), dismissedAt: iso(s.dismissedAt), snoozedUntil: iso(s.snoozedUntil),
       })),
+      candidateProfile: profile ? profileFromRow(profile) : null,
     };
   });
 }
@@ -151,6 +154,16 @@ export async function restoreBackup(userId: string, b: Backup) {
     await insertChunked([...states.entries()], 1000, (chunk) => tx.insert(notificationStates).values(chunk.map(([key, s]) => ({
       key, readAt: atOrNull(s.readAt), dismissedAt: atOrNull(s.dismissedAt), snoozedUntil: atOrNull(s.snoozedUntil),
     }))));
+
+    // Older backups have no profile: leave the current one alone. A backup taken before
+    // the profile was filled in (null) clears it, like every other table.
+    if (b.candidateProfile) {
+      const cp = b.candidateProfile;
+      await tx.insert(candidateProfiles).values({ userId, ...cp, updatedAt: new Date() })
+        .onConflictDoUpdate({ target: candidateProfiles.userId, set: { ...cp, updatedAt: new Date() } });
+    } else if (b.candidateProfile === null) {
+      await tx.execute(sql`delete from candidate_profiles where ${me}`);
+    }
 
     const st = b.settings;
     await tx.update(users).set({

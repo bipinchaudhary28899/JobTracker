@@ -4,10 +4,11 @@ import {
 } from "@expo-google-fonts/inter-tight";
 import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider } from "./src/auth";
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
+import { IntroAnimation } from "./src/components/IntroAnimation";
 import { ToastProvider } from "./src/components/ui";
 import { RootNavigator } from "./src/navigation";
 import { configureNotifications } from "./src/reminders";
@@ -20,6 +21,8 @@ configureNotifications();
 export default function App() {
   const [loaded, error] = useFonts({ InterTight_400Regular, InterTight_500Medium, InterTight_600SemiBold, InterTight_700Bold });
   const ready = loaded || !!error;
+  // Brand intro on every cold start; it sits over the app while the app loads underneath.
+  const [intro, setIntro] = useState(true);
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {});
   }, [ready]);
@@ -30,6 +33,7 @@ export default function App() {
         <ToastProvider>
           <AuthProvider>
             <RootNavigator />
+            {intro ? <IntroAnimation onDone={() => setIntro(false)} /> : null}
             <StatusBar style="light" />
           </AuthProvider>
         </ToastProvider>

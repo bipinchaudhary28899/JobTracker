@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { LogOut, Menu, Plus, Settings } from "lucide-react";
+import { LogOut, Menu, Plus, Settings, UserRound } from "lucide-react";
 import { BrandIcon, type BrandIconName } from "@/components/brand-icons";
 import { Logo } from "@/components/logo";
 import { NotificationBell, type InboxData } from "@/components/notifications";
@@ -24,6 +24,7 @@ const NAV: { href: string | null; label: string; icon: BrandIconName; soon?: boo
   { href: "/activity", label: "Activity Log", icon: "activity" },
   { href: "/analytics", label: "Analytics", icon: "stats" },
   { href: "/calendar", label: "Calendar", icon: "calendar" },
+  { href: "/profile", label: "Profile", icon: "profile" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
 
@@ -76,6 +77,7 @@ function UserMenu({ user }: { user: User }) {
       <DropdownMenuContent align="start" className="w-56">
         <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem asChild><Link href="/profile"><UserRound /> Profile</Link></DropdownMenuItem>
         <DropdownMenuItem asChild><Link href="/settings"><Settings /> Settings</Link></DropdownMenuItem>
         <form action={logout}>
           <DropdownMenuItem asChild>

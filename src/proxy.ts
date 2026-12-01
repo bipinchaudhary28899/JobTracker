@@ -3,7 +3,8 @@ import { jwtVerify } from "jose";
 
 // Optimistic redirect only; every page and action re-checks the session
 // (requireUser) and Postgres row-level security enforces tenant isolation.
-const PUBLIC = ["/login", "/signup", "/api/auth", "/api/v1", "/downloads"];
+// /api/mcp and /api/oauth authenticate with agent keys / OAuth themselves; /.well-known is discovery metadata.
+const PUBLIC = ["/login", "/signup", "/api/auth", "/api/v1", "/downloads", "/api/mcp", "/api/oauth", "/.well-known"];
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -29,7 +30,16 @@ export async function proxy(req: NextRequest) {
       signedIn = true;
     } catch {}
   }
-  if (!signedIn && !isPublic) return NextResponse.redirect(new URL("/login", req.url));
+  if (!signedIn && !isPublic) {
+    const res = NextResponse.redirect(new URL("/login", req.url));
+    // Come back to the "Allow Claude?" page after signing in (read once by afterSignInPath()).
+    if (pathname === "/oauth/authorize") {
+      res.cookies.set("cq_next", pathname + req.nextUrl.search, {
+        httpOnly: true, sameSite: "lax", path: "/", maxAge: 600, secure: req.nextUrl.protocol === "https:",
+      });
+    }
+    return res;
+  }
   if (signedIn && (pathname === "/login" || pathname === "/signup"))
     return NextResponse.redirect(new URL("/", req.url));
   return NextResponse.next();
