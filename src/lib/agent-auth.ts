@@ -3,6 +3,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db, withUser } from "@/db";
 import { agentEvents, agentKeys } from "@/db/schema";
+import { featureAccess } from "@/lib/billing";
+import { hasCurrentConsent } from "@/lib/privacy";
 
 // Keys for AI agents (the MCP connector at /api/mcp).
 // - A key is 256 random bits ("jt_" + base64url). Only sha256(key) is stored.
@@ -73,7 +75,12 @@ export async function refreshAgentKey(refreshToken: string, clientId: string) {
 }
 
 /** The agent behind a Bearer key, or null (unknown, revoked or expired). */
-export async function verifyAgentKey(req: Request): Promise<AgentAuth | null> {
+/**
+ * The key's owner, or null for a missing / expired / revoked key, "consent_required" while the
+ * owner hasn't agreed to the current privacy notice (agents get nothing until they do), or
+ * "premium_required" when an admin has made AI connections a Premium feature and the owner is on Free.
+ */
+export async function verifyAgentKey(req: Request): Promise<AgentAuth | null | "consent_required" | "premium_required"> {
   const token = req.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!token?.startsWith(KEY_PREFIX) || token.length > 200) return null;
   const found = await db.execute<{ id: string; user_id: string; name: string; scopes: Scope[]; expires_at: Date; revoked_at: Date | null; last_used_at: Date | null }>(
@@ -82,8 +89,12 @@ export async function verifyAgentKey(req: Request): Promise<AgentAuth | null> {
   const k = found.rows[0];
   if (!k || k.revoked_at || new Date(k.expires_at) < new Date()) return null;
   // The account may have been deleted since (keys cascade, but be strict anyway).
-  const exists = await withUser(k.user_id, (tx) => tx.execute(sql`select 1 from users where id = app_user_id()`));
+  const exists = await withUser(k.user_id, (tx) =>
+    tx.execute<{ v: string | null }>(sql`select privacy_notice_version as v from users where id = app_user_id()`),
+  );
   if (!exists.rows.length) return null;
+  if (!hasCurrentConsent(exists.rows[0].v)) return "consent_required";
+  if (!(await featureAccess(k.user_id, "ai_connections")).allowed) return "premium_required";
   // "Last used" to the minute is plenty; don't write on every call.
   if (!k.last_used_at || Date.now() - new Date(k.last_used_at).getTime() > 60_000) {
     await withUser(k.user_id, (tx) => tx.update(agentKeys).set({ lastUsedAt: new Date() }).where(eq(agentKeys.id, k.id)));

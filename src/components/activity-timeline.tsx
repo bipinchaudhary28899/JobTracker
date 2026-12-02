@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { deleteActivity } from "@/lib/actions";
 import { ACTIVITY_TYPES, activityMeta } from "@/lib/constants";
 import { cn } from "@/lib/utils";
+import { safe } from "@/lib/safe-call";
 
 type Item = {
   id: string; type: string; title: string; quantity: number; duration_minutes: number | null;
@@ -101,7 +102,7 @@ export function ActivityTimeline({ items, today, counted }: { items: Item[]; tod
                           onClick={() =>
                             start(async () => {
                               removeLocal(it.id);
-                              const r = await deleteActivity(it.id);
+                              const r = await safe(deleteActivity(it.id));
                               if (r.ok) toast.success("Activity removed");
                               else toast.error(r.error);
                             })

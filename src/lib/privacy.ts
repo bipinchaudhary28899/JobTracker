@@ -1,0 +1,37 @@
+// Privacy notice facts shared by the notice page, the consent step, Settings and the mobile API.
+// The full notice text lives in src/components/privacy-notice.tsx.
+
+/**
+ * The date the current notice took effect. Bump it when the notice changes in a way people must
+ * agree to again (new kinds of data, new purposes, new recipients): everyone is asked once more.
+ */
+export const PRIVACY_NOTICE_VERSION = "2026-12-02";
+export const PRIVACY_NOTICE_DATE = "2 December 2026";
+export const PRIVACY_NOTICE_DATE_HI = "2 दिसंबर 2026";
+
+/** How fast we promise to answer a privacy request. The DPDP Rules allow at most 90 days. */
+export const RESPONSE_DAYS = 30;
+
+/** MeitY's site lists the Data Protection Board of India's current complaint address. */
+export const BOARD_URL = "https://www.meity.gov.in";
+
+/** Who runs JobTracker and how to reach them about privacy. Set on the server (see README). */
+export function privacyContact() {
+  const email = process.env.PRIVACY_CONTACT_EMAIL?.trim() || null;
+  const operator = process.env.PRIVACY_OPERATOR_NAME?.trim() || null;
+  return { email, operator };
+}
+
+export const hasCurrentConsent = (version: string | null | undefined) => version === PRIVACY_NOTICE_VERSION;
+
+/** Labels for the security log shown in Settings > Privacy. */
+export const ACCESS_EVENT_LABELS: Record<string, string> = {
+  sign_up: "Account created",
+  sign_in: "Signed in on the web",
+  google_sign_in: "Signed in with Google",
+  app_sign_in: "Signed in on the Android app",
+  consent_given: "Agreed to the privacy notice",
+  nominee_changed: "Nominee changed",
+  data_exported: "Downloaded a backup",
+  account_deleted: "Account deleted",
+};

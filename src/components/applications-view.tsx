@@ -27,6 +27,7 @@ import { deleteApplication, updateApplicationStatus } from "@/lib/actions";
 import { filterApps, filtersToParams, SORTS, type AppSort } from "@/lib/app-filters";
 import { JOB_LEVELS, STATUSES, WORK_MODES, statusMeta } from "@/lib/constants";
 import { cn } from "@/lib/utils";
+import { safe } from "@/lib/safe-call";
 
 type App = Application & { portalName: string | null; resumeName: string | null };
 type Sort = AppSort;
@@ -92,7 +93,7 @@ export function ApplicationsView({
     if (a.status === next) return;
     start(async () => {
       setOptimistic({ id: a.id, status: next });
-      const res = await updateApplicationStatus(a.id, next);
+      const res = await safe(updateApplicationStatus(a.id, next));
       if (res.ok) toast.success(`${a.company} → ${statusMeta(next).label}`);
       else toast.error(res.error);
     });
@@ -101,7 +102,7 @@ export function ApplicationsView({
   const remove = (a: App) =>
     start(async () => {
       setOptimistic({ id: a.id, remove: true });
-      const res = await deleteApplication(a.id);
+      const res = await safe(deleteApplication(a.id));
       if (res.ok) toast.success(`Deleted ${a.company}`);
       else toast.error(res.error);
     });

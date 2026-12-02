@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, ApiError, clearToken, loadServerUrl, loadToken, saveToken, setUnauthorizedHandler, type Me } from "./api";
+import { api, ApiError, clearToken, loadServerUrl, loadToken, saveToken, setConsentRequiredHandler, setUnauthorizedHandler, type Me } from "./api";
 import { cancelAllReminders } from "./reminders";
 
-type SignUpBody = { name: string; email: string; password: string; confirmPassword: string; track: string };
+type SignUpBody = { name: string; email: string; password: string; confirmPassword: string; track: string; consent: boolean };
 
 type AuthCtx = {
   ready: boolean;
@@ -16,6 +16,8 @@ type AuthCtx = {
   signUp: (body: SignUpBody) => Promise<void>;
   signOut: () => Promise<void>;
   deleteAccount: (password: string) => Promise<void>;
+  /** "I agree" on the privacy screen. */
+  acceptPrivacy: () => Promise<void>;
   refreshMe: () => Promise<void>;
 };
 
@@ -41,6 +43,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMe(null);
       setNotice("Your session ended. Sign in again.");
       cancelAllReminders();
+    });
+    // A newer privacy notice: reload /me so the app shows its privacy screen.
+    setConsentRequiredHandler(() => {
+      refreshMe().catch(() => {});
     });
     (async () => {
       try {
@@ -83,6 +89,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setMe(null);
     setOffline(false);
   };
+  const acceptPrivacy = async () => {
+    await api("/me/consent", { method: "POST", body: { agree: true } });
+    await refreshMe();
+  };
   const deleteAccount = async (password: string) => {
     await api("/me", { method: "DELETE", body: { password } });
     await cancelAllReminders();
@@ -92,7 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ ready, me, notice, offline, retry, signIn, signUp, signOut, deleteAccount, refreshMe }}>
+    <Ctx.Provider value={{ ready, me, notice, offline, retry, signIn, signUp, signOut, deleteAccount, acceptPrivacy, refreshMe }}>
       {children}
     </Ctx.Provider>
   );

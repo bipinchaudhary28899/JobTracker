@@ -19,10 +19,16 @@ const GOOGLE_ERRORS: Record<string, string> = {
   google_email: "Your Google email is not verified.",
 };
 
-export function AuthForm({ mode, error: urlError }: { mode: "login" | "signup"; error?: string }) {
+const NOTICES: Record<string, string> = {
+  deleted: "Your account and all of its data were deleted.",
+  signedout: "You've been signed out on every device.",
+};
+
+export function AuthForm({ mode, error: urlError, notice }: { mode: "login" | "signup"; error?: string; notice?: string }) {
   const [state, action, pending] = useActionState<AuthState, FormData>(mode === "login" ? login : signup, undefined);
   const fe = state?.fieldErrors ?? {};
   const err = state?.error ?? (urlError ? GOOGLE_ERRORS[urlError] : undefined);
+  const info = notice ? NOTICES[notice] : undefined;
 
   return (
     <div>
@@ -32,6 +38,8 @@ export function AuthForm({ mode, error: urlError }: { mode: "login" | "signup"; 
       <p className="mt-1.5 text-sm text-muted-foreground">
         {mode === "login" ? "Pick up your streak where you left it." : "Start tracking your job search in under a minute."}
       </p>
+
+      {info && <p className="mt-5 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm">{info}</p>}
 
       <Button asChild variant="outline" className="mt-7 w-full">
         <a href="/api/auth/google">
@@ -70,12 +78,30 @@ export function AuthForm({ mode, error: urlError }: { mode: "login" | "signup"; 
             <PasswordInput id="confirmPassword" name="confirmPassword" autoComplete="new-password" />
           </Field>
         )}
+        {mode === "signup" && (
+          <div className="space-y-1.5">
+            <label className="flex cursor-pointer gap-3 text-sm text-muted-foreground">
+              <input type="checkbox" name="consent" required className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]" />
+              <span>
+                I&rsquo;m 18 or older, and I agree to JobTracker processing my data as the{" "}
+                <Link href="/privacy" target="_blank" className="font-medium text-foreground underline underline-offset-4">privacy notice</Link> describes.
+              </span>
+            </label>
+            {fe.consent?.map((e) => <p key={e} className="text-xs text-destructive">{e}</p>)}
+          </div>
+        )}
         {err && <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p>}
         <Button type="submit" className="w-full" disabled={pending}>
           {pending && <Loader2 className="animate-spin" />}
           {mode === "login" ? "Sign in" : "Create account"}
         </Button>
       </form>
+
+      {mode === "signup" && (
+        <p className="mt-3 text-center text-xs text-muted-foreground">
+          With Google, you&rsquo;ll see the privacy notice before your account is created.
+        </p>
+      )}
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
         {mode === "login" ? "New here? " : "Already have an account? "}

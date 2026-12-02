@@ -12,7 +12,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const [profile, options, inbox] = await Promise.all([getProfile(userId), getFormOptions(userId), getInbox(userId)]);
   return (
     <QuickActionsProvider options={options} today={profile.today} track={profile.track}>
-      <AppShell user={{ name: profile.name, email: profile.email, avatarUrl: profile.avatarUrl }} inbox={inbox}>
+      <AppShell user={{ name: profile.name, email: profile.email, avatarUrl: profile.avatarUrl }} inbox={inbox} admin={profile.role === "admin"}>
         {children}
       </AppShell>
     </QuickActionsProvider>

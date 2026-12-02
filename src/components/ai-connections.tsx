@@ -56,7 +56,7 @@ function CopyField({ value, label, secret = false }: { value: string; label: str
   );
 }
 
-export function AiConnections({ connectorUrl, keys, events }: { connectorUrl: string; keys: AgentKeyRow[]; events: AgentEventRow[] }) {
+export function AiConnections({ connectorUrl, keys, events, locked = false }: { connectorUrl: string; keys: AgentKeyRow[]; events: AgentEventRow[]; locked?: boolean }) {
   const [pending, start] = useTransition();
   const [created, setCreated] = useState<{ key: string; name: string; expiresAt: string } | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -67,9 +67,13 @@ export function AiConnections({ connectorUrl, keys, events }: { connectorUrl: st
   const revoke = (k: AgentKeyRow) => {
     if (!confirm(`Disconnect "${k.name}"? Any agent using it loses access immediately.`)) return;
     start(async () => {
-      const r = await revokeAgentKeyAction(k.id);
-      if (r.ok) toast.success(`${k.name} disconnected`);
-      else toast.error("Couldn't revoke that key.");
+      try {
+        const r = await revokeAgentKeyAction(k.id);
+        if (r.ok) toast.success(`${k.name} disconnected`);
+        else toast.error("Couldn't revoke that key.");
+      } catch {
+        toast.error("Couldn't reach the server. The key is still active; try again.");
+      }
     });
   };
 
@@ -80,6 +84,14 @@ export function AiConnections({ connectorUrl, keys, events }: { connectorUrl: st
       description="Let Claude or another AI agent read your profile and saved answers to fill job applications, and log what it applied to. Only agents you connect here can get in."
     >
       <div className="space-y-6">
+        {locked && (
+          <div className="rounded-lg border border-primary/40 bg-primary/5 p-3 text-sm">
+            <p className="font-medium">AI connections are part of Premium.</p>
+            <p className="mt-0.5 text-muted-foreground">
+              Agents can&rsquo;t reach your data until you&rsquo;re on Premium. Request it under <a href="#plan" className="underline underline-offset-4">Plan</a>. You can still disconnect agents below.
+            </p>
+          </div>
+        )}
         <div className="space-y-2">
           <p className="text-xs font-medium text-muted-foreground">Connector URL (MCP)</p>
           <CopyField value={connectorUrl} label="Connector URL" />
@@ -117,7 +129,7 @@ export function AiConnections({ connectorUrl, keys, events }: { connectorUrl: st
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-medium">Connected agents and keys</p>
-            {!showForm && (
+            {!showForm && !locked && (
               <Button variant="outline" size="sm" className="h-8" onClick={() => { setShowForm(true); setCreated(null); }}>
                 <Plus /> Create key
               </Button>
@@ -136,13 +148,17 @@ export function AiConnections({ connectorUrl, keys, events }: { connectorUrl: st
             <form
               className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-[1fr_auto_auto_auto]"
               action={(fd) => start(async () => {
-                const r = await createAgentKeyAction(fd);
-                if (r.ok) {
-                  setCreated(r);
-                  setShowForm(false);
-                  setTab("code");
-                  toast.success("Key created");
-                } else toast.error(r.error);
+                try {
+                  const r = await createAgentKeyAction(fd);
+                  if (r.ok) {
+                    setCreated(r);
+                    setShowForm(false);
+                    setTab("code");
+                    toast.success("Key created");
+                  } else toast.error(r.error);
+                } catch {
+                  toast.error("Couldn't reach the server. No key was created.");
+                }
               })}
             >
               <Input name="name" placeholder="Name, e.g. Claude Code on my laptop" maxLength={80} required aria-label="Key name" />

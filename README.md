@@ -238,8 +238,20 @@ npm run dev -- --port 3100
 ### Migrations
 
 `npm run db:migrate` applies `db/migrations/*.sql` in order, once each (tracked in `_migrations`),
-with the owner connection. New tables enable and force row-level security with a `tenant_isolation`
-policy on `user_id = app_user_id()` and grant access to `careerquest_app`.
+with the owner connection. Each file runs in its own transaction. New tables enable row-level
+security with a `tenant_isolation` policy on `user_id = app_user_id()` and grant access to
+`careerquest_app`.
+
+For the hosted database, put the owner connection in `~/.jobtracker/live.env` as
+`LIVE_DATABASE_ADMIN_URL` (Supabase: `postgres.<ref>` on port 5432, with
+`?sslmode=require&uselibpqcompat=true`), then:
+
+```bash
+npm run db:migrate -- --target live --dry-run   # what would run
+npm run db:migrate -- --target live
+```
+
+Always migrate before deploying code that depends on the new schema.
 
 | File | What it adds |
 |---|---|
@@ -252,6 +264,11 @@ policy on `user_id = app_user_id()` and grant access to `careerquest_app`.
 | `007_reminders_notifications.sql` | reminder settings on `users`, `notification_states` |
 | `008_candidate_profile.sql` | `candidate_profiles` (one row per student, RLS; kept off Supabase's REST roles) |
 | `009_agent_access.sql` | `agent_keys`, `agent_events`, OAuth `oauth_clients` / `oauth_codes`, `applications.created_via` |
+| `010_oauth_clients_policies.sql` | explicit RLS policies on `oauth_clients` (Supabase turns RLS on for new tables) |
+| `011_privacy.sql` | DPDP: consent record and nominee on `users`, one-year `access_log`, `privacy_requests` inbox |
+| `012_security.sql` | `rate_limits` + `rate_limit_hit()`, `users.sessions_valid_after` ("Sign out everywhere") |
+| `013_admin_billing.sql` | `users.role` / `users.plan` (guarded by a trigger), `app_settings` premium switch, `upgrade_requests`, `admin_log`, admin functions |
+| `014_openings_resumes.sql` | watchlist fields on `portals`, `openings`, resume company/role/Overleaf fields, `resume_files` (PDF + LaTeX) |
 
 ### Import an existing spreadsheet tracker
 
@@ -306,6 +323,76 @@ Set `SEED_PASSWORD` to use a different password. Re-running the seed resets both
 1. Create an OAuth client (type Web) in Google Cloud.
 2. Add the redirect URI `http://localhost:3100/api/auth/google/callback`.
 3. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env.local`.
+
+## Privacy (India's DPDP Act)
+
+JobTracker follows the Digital Personal Data Protection Act 2023 and the DPDP Rules 2025. The
+details, the duties they create for whoever runs the site, and the breach runbook are in
+[docs/dpdp-compliance.md](docs/dpdp-compliance.md). In short:
+
+- `/privacy`: the notice, in English and Hindi, with a contact form for requests and complaints.
+- Consent is asked before an account exists (sign-up checkbox; first Google sign-in waits on
+  `/consent`), recorded with the notice version, and asked again when `PRIVACY_NOTICE_VERSION`
+  in `src/lib/privacy.ts` changes. Accounts without it can only read the notice, download their
+  data or delete the account; the API answers `403 consent_required` and the MCP connector refuses.
+- Settings › Privacy: download data, nominee, recent account activity, sign out everywhere, delete
+  account (immediate; only the one-year security log stays).
+- Set `PRIVACY_OPERATOR_NAME` and `PRIVACY_CONTACT_EMAIL` in the server environment to publish who
+  runs the site and a contact address. Without them the notice points to the contact form.
+
+## Admin page and premium switch
+
+`/admin` is for accounts with `users.role = 'admin'`. It shows counts, accounts (name, email, plan,
+dates, application count; never anyone's records), upgrade requests, privacy requests with their
+due dates, and an audit log. Make an account admin with the owner connection:
+
+```bash
+npm run admin -- you@example.com                  # local
+npm run admin -- you@example.com --target live    # hosted
+```
+
+**Payments** is a master switch, off by default: every feature is free. Turn it on and tick
+features (`src/lib/features.ts`: AI connections, Analytics, CSV import) to make them Premium.
+There is no checkout yet: students press **Request Premium** and an admin grants it. Data export,
+deletion and privacy controls can never be premium. To add a premium feature, list it in
+`features.ts` and check `featureAccess()` / `lockedMessage()` (`src/lib/billing.ts`) where it runs.
+
+## Openings: watching product companies' own career boards
+
+Career portals can carry a job-board feed (`portals.ats` + `ats_slug`: Greenhouse, Lever, Ashby,
+SmartRecruiters, Workday, Amazon, Atlassian or Eightfold, all public JSON). **Openings** (`/openings`)
+checks every watched board, keeps software roles in India that fit the search (same title rules as
+`~/jobs/job_watch.py`) and lists them to save, mark applied or dismiss; saving creates the
+application. Workday boards are checked one at a time because they rate-limit. The connector has
+`check_openings`, `list_openings` and `update_opening`.
+
+Load a target list (built by `~/jobs/product_companies_seed.py`, which probes each company's board):
+
+```bash
+npm run import:watchlist -- you@example.com [--target live]
+```
+
+## Company resumes
+
+Each resume version can hold a PDF and its LaTeX source (`resume_files`) plus an Overleaf link,
+named like `bipin_resume_4yrs_{company}` and linked to the applications it was sent with. Profile >
+Resumes lists them (view, download, Overleaf) and uploads new ones; the connector has
+`list_resumes`, `get_resume` and `save_resume` (PDF as base64). `~/jobs/resume_tool.py` copies the
+base resume per company, compiles it with tectonic and uploads it.
+
+## Security
+
+- Postgres row-level security on every student table; the app connects as a restricted role.
+- Admin rights and plans can only change through owner-run database functions (a trigger blocks
+  the app role), and every admin change is logged.
+- Rate limits (Postgres-backed, hashed keys): sign-in 10 per email and 30 per IP per 15 minutes,
+  sign-up 10 per IP per hour, the privacy form, OAuth registration and token requests.
+- Sessions are signed, HTTP-only cookies; "Sign out everywhere" invalidates every older token.
+- Security headers on every response (CSP, HSTS, frame-ancestors none, nosniff, referrer and
+  permissions policies) from `next.config.ts`; the CSP is production-only.
+- Error pages (`error.tsx`, `global-error.tsx`, `not-found.tsx`) show a reference instead of the
+  error, and API routes return JSON errors without internals.
+- Portal icons are fetched through `/api/favicon`, so browsers never call Google for them.
 
 ## Project layout
 

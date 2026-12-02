@@ -23,6 +23,7 @@ import {
 } from "@/lib/constants";
 import { useQuickActions } from "@/components/quick-actions";
 import { cn } from "@/lib/utils";
+import { safe } from "@/lib/safe-call";
 
 type App = Application & { portalName: string | null; resumeName: string | null };
 type Detail = NonNullable<Awaited<ReturnType<typeof fetchApplicationDetail>>>;
@@ -53,7 +54,13 @@ export function ApplicationDetail({
 
   const load = useCallback(() => {
     if (!appId) return;
-    start(async () => setDetail(await fetchApplicationDetail(appId)));
+    start(async () => {
+      try {
+        setDetail(await fetchApplicationDetail(appId));
+      } catch {
+        toast.error("Couldn't load this application. Check your connection and try again.");
+      }
+    });
   }, [appId]);
 
   // The parent keys this component by application id, so state starts fresh per application.
@@ -270,7 +277,7 @@ function RoundDialog({ appId, company, round, tz, onClose, onSaved }: {
             fd.set("topics", topics.join(","));
             fd.set("difficulty", difficulty ? String(difficulty) : "");
             start(async () => {
-              const res = await saveInterviewRound(round?.id ?? null, appId, fd);
+              const res = await safe(saveInterviewRound(round?.id ?? null, appId, fd));
               if (res.ok) { toast.success(round ? "Round updated" : "Round added"); onSaved(); }
               else { setErrors(res.fieldErrors ?? {}); toast.error(res.error); }
             });

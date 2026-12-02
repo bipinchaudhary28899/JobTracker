@@ -82,6 +82,10 @@ export async function POST(req: Request) {
   if (version && !SUPPORTED.includes(version)) return reply(rpcError(null, -32600, `Unsupported MCP-Protocol-Version: ${version}`), 400);
 
   const agent = await verifyAgentKey(req);
+  if (agent === "consent_required")
+    return reply(rpcError(null, -32001, "Open JobTracker and agree to the updated privacy notice, then try again."), 403);
+  if (agent === "premium_required")
+    return reply(rpcError(null, -32002, "AI connections need JobTracker Premium. Request it in JobTracker under Settings › Plan."), 403);
   if (!agent) return unauthorized(req, "Missing, expired or revoked JobTracker key");
 
   let body: unknown;

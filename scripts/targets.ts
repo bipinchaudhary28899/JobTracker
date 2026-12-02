@@ -23,6 +23,22 @@ export function target(name: string) {
   throw new Error(`Unknown --target ${name} (use local or live)`);
 }
 
+/**
+ * The owner connection, for migrations and admin set-up only (never the app).
+ *   local  DATABASE_ADMIN_URL from .env.local
+ *   live   LIVE_DATABASE_ADMIN_URL from ~/.jobtracker/live.env (Supabase: postgres.<ref> on port 5432)
+ */
+export function ownerUrl(name: string) {
+  if (name === "local") return process.env.DATABASE_ADMIN_URL;
+  if (name === "live") {
+    if (!existsSync(LIVE_ENV)) throw new Error(`No live settings: ${LIVE_ENV} is missing.`);
+    const url = parse(readFileSync(LIVE_ENV)).LIVE_DATABASE_ADMIN_URL;
+    if (!url) throw new Error(`Add LIVE_DATABASE_ADMIN_URL (the Supabase postgres connection, port 5432) to ${LIVE_ENV}.`);
+    return url;
+  }
+  throw new Error(`Unknown --target ${name} (use local or live)`);
+}
+
 /** Connects to the target, finds the student and opens a transaction scoped to them. */
 export async function openForStudent(where: string, email: string) {
   const { url, key } = target(where);

@@ -39,6 +39,17 @@ export const users = pgTable("users", {
   dailyGoal: integer("daily_goal").notNull(),
   dailyReminderTime: text("daily_reminder_time").notNull(),
   defaultFollowUpDays: integer("default_follow_up_days").notNull(),
+  // Privacy (migration 011)
+  privacyNoticeVersion: text("privacy_notice_version"),
+  privacyConsentAt: timestamp("privacy_consent_at", { withTimezone: true }),
+  nomineeName: text("nominee_name"),
+  nomineeEmail: text("nominee_email"),
+  // Security (012): tokens issued before this are refused ("Sign out everywhere").
+  sessionsValidAfter: timestamp("sessions_valid_after", { withTimezone: true }),
+  // Admin and plans (013). The app can read these but a trigger refuses changes from the app role.
+  role: text("role").notNull(),
+  plan: text("plan").notNull(),
+  planUpdatedAt: timestamp("plan_updated_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
 });
 
@@ -60,6 +71,13 @@ export const portals = pgTable("portals", {
   loginEmail: text("login_email"),
   loginUsername: text("login_username"),
   signInMethod: text("sign_in_method"),
+  // Watchlist (migration 014): the company's own job board, checked for new openings.
+  ats: text("ats"),
+  atsSlug: text("ats_slug"),
+  isProduct: boolean("is_product").notNull().default(false),
+  priority: integer("priority"),
+  companyGroup: text("company_group"),
+  lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -92,6 +110,13 @@ export const resumeVersions = pgTable("resume_versions", {
   userId: uuid("user_id").notNull().default(sql`app_user_id()`),
   name: text("name").notNull(),
   focus: text("focus"),
+  // Company resumes (migration 014); the files are in resume_files.
+  company: text("company"),
+  role: text("role"),
+  overleafUrl: text("overleaf_url"),
+  pdfSize: integer("pdf_size"),
+  hasTex: boolean("has_tex").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -211,4 +236,70 @@ export const agentEvents = pgTable("agent_events", {
   tool: text("tool").notNull(),
   summary: text("summary").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Sign-ins and account events, kept one year for security (migration 011). No FK: outlives the account.
+export const accessLog = pgTable("access_log", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().default(sql`app_user_id()`),
+  event: text("event").notNull(),
+  ip: text("ip"),
+  userAgent: text("user_agent"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Privacy requests and grievances from the form on /privacy (migration 011). Insert-only for the app.
+export const privacyRequests = pgTable("privacy_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id"),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  kind: text("kind").notNull(),
+  message: text("message").notNull(),
+  status: text("status").notNull().default("open"),
+  response: text("response"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+});
+
+// The premium switch (migration 013): one row, changed only through admin_update_settings().
+export const appSettings = pgTable("app_settings", {
+  id: boolean("id").primaryKey(),
+  paymentsEnabled: boolean("payments_enabled").notNull(),
+  premiumFeatures: text("premium_features").array().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  updatedBy: uuid("updated_by"),
+});
+
+export const upgradeRequests = pgTable("upgrade_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().default(sql`app_user_id()`),
+  feature: text("feature"),
+  note: text("note"),
+  status: text("status").notNull().default("open"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+});
+
+// Roles found on watched companies' job boards (migration 014).
+export const openings = pgTable("openings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().default(sql`app_user_id()`),
+  portalId: uuid("portal_id"),
+  company: text("company").notNull(),
+  title: text("title").notNull(),
+  location: text("location"),
+  url: text("url").notNull(),
+  postedAt: timestamp("posted_at", { withTimezone: true }),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  status: text("status").notNull().default("new"),
+  applicationId: uuid("application_id"),
+});
+
+// Resume files: the PDF (bytea, read with SQL) and LaTeX source per resume version (migration 014).
+export const resumeFiles = pgTable("resume_files", {
+  resumeVersionId: uuid("resume_version_id").primaryKey(),
+  userId: uuid("user_id").notNull().default(sql`app_user_id()`),
+  texSource: text("tex_source"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

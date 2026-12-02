@@ -4,7 +4,8 @@ import { jwtVerify } from "jose";
 // Optimistic redirect only; every page and action re-checks the session
 // (requireUser) and Postgres row-level security enforces tenant isolation.
 // /api/mcp and /api/oauth authenticate with agent keys / OAuth themselves; /.well-known is discovery metadata.
-const PUBLIC = ["/login", "/signup", "/api/auth", "/api/v1", "/downloads", "/api/mcp", "/api/oauth", "/.well-known"];
+// /privacy is the public notice and contact form; /consent finishes a first Google sign-in.
+const PUBLIC = ["/login", "/signup", "/privacy", "/consent", "/api/auth", "/api/v1", "/downloads", "/api/mcp", "/api/oauth", "/.well-known"];
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",

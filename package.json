@@ -11,7 +11,9 @@
     "db:seed": "tsx scripts/seed.ts",
     "import:tracker": "tsx scripts/import-tracker.ts",
     "sync:numbers": "zsh scripts/sync-numbers.sh",
-    "sync:answers": "tsx scripts/sync-answers.ts"
+    "sync:answers": "tsx scripts/sync-answers.ts",
+    "admin": "tsx scripts/make-admin.ts",
+    "import:watchlist": "tsx scripts/import-watchlist.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

@@ -18,6 +18,7 @@ import {
 import { importApplicationsCsv } from "@/lib/inbox-actions";
 import type { ImportResult } from "@/lib/importer";
 import { cn } from "@/lib/utils";
+import { safe } from "@/lib/safe-call";
 
 const MAX_BYTES = 1_000_000;
 /** Always listed in the column picker; the rest show when auto-detected or on "Show all fields". */
@@ -67,7 +68,7 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const submit = () =>
     start(async () => {
       if (!file) return;
-      const res = await importApplicationsCsv(file.text, mapping);
+      const res = await safe(importApplicationsCsv(file.text, mapping));
       if (!res.ok) { toast.error(res.error); setError(res.error); return; }
       setResult(res);
       toast.success(`Imported ${res.imported} ${res.imported === 1 ? "application" : "applications"}`);

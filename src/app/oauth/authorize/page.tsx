@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
-import { requireUser } from "@/lib/auth/session";
+import { requireSignedIn, requireUser } from "@/lib/auth/session";
+import { featureAccess } from "@/lib/billing";
 import { getClient, parseScopes } from "@/lib/oauth";
 import { approveAuthorization, denyAuthorization } from "@/lib/oauth-actions";
 import { getProfile } from "@/lib/data";
+import { hasCurrentConsent } from "@/lib/privacy";
 
 export const instant = false;
 export const metadata: Metadata = { title: "Connect an AI agent" };
@@ -44,7 +46,25 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
   const challenge = one(sp.code_challenge);
   if (one(sp.code_challenge_method) !== "S256" || !/^[A-Za-z0-9_-]{43,128}$/.test(challenge)) fail("invalid_request", "PKCE with S256 is required");
 
+  // Agree to the privacy notice first, then come straight back here.
+  const signedIn = await requireSignedIn();
+  if (!hasCurrentConsent(signedIn.consentVersion)) {
+    const here = `/oauth/authorize?${new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (v === undefined ? [] : [[k, one(v)]])))}`;
+    redirect(`/consent?next=${encodeURIComponent(here)}`);
+  }
   const { userId } = await requireUser();
+  const access = await featureAccess(userId, "ai_connections");
+  if (!access.allowed)
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-6">
+        <Logo />
+        <h1 className="text-xl font-semibold">AI connections need Premium</h1>
+        <p className="text-sm text-muted-foreground">
+          Connecting {client.client_name} to JobTracker is part of the Premium plan. Request Premium in{" "}
+          <a href="/settings#plan" className="underline underline-offset-4">Settings › Plan</a>, then start the connection again from {client.client_name}.
+        </p>
+      </main>
+    );
   const me = await getProfile(userId);
   const wantsWrite = parseScopes(one(sp.scope)).includes("write");
   const host = new URL(redirectUri).host;

@@ -1,9 +1,10 @@
 import { revalidatePath } from "next/cache";
 import type { NextRequest } from "next/server";
-import { requireUser } from "@/lib/auth/session";
+import { requireSignedIn, requireUser } from "@/lib/auth/session";
 import { buildBackup, restoreBackup } from "@/lib/backup";
 import { backupIssues, BackupSchema } from "@/lib/backup-schema";
 import { getProfile } from "@/lib/data";
+import { logAccess } from "@/lib/privacy-server";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const json = (data: unknown, status = 200) => Response.json(data, { status });
@@ -21,8 +22,10 @@ function sameOrigin(req: NextRequest) {
 
 /** Downloads everything the student has as JSON (no portal passwords). */
 export async function GET() {
-  const { userId } = await requireUser();
+  // Always available, even before agreeing to a new privacy notice: it's the student's own data.
+  const { userId } = await requireSignedIn();
   const [backup, { today }] = await Promise.all([buildBackup(userId), getProfile(userId)]);
+  await logAccess(userId, "data_exported");
   return new Response(JSON.stringify(backup, null, 2), {
     headers: {
       "Content-Type": "application/json; charset=utf-8",

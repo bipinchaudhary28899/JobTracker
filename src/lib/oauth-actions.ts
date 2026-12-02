@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
+import { featureAccess } from "@/lib/billing";
 import { createAuthorizationCode, getClient } from "@/lib/oauth";
 import type { Scope } from "@/lib/agent-auth";
 
@@ -27,6 +28,8 @@ function back(redirectUri: string, params: Record<string, string>) {
 export async function approveAuthorization(formData: FormData) {
   const { userId } = await requireUser();
   const r = await checked(formData);
+  if (!(await featureAccess(userId, "ai_connections")).allowed)
+    redirect(back(r.redirectUri, { error: "access_denied", error_description: "AI connections need JobTracker Premium", state: r.state }));
   const scopes: Scope[] = r.write ? ["read", "write"] : ["read"];
   const code = await createAuthorizationCode(userId, { clientId: r.client.client_id, redirectUri: r.redirectUri, codeChallenge: r.challenge, scopes });
   redirect(back(r.redirectUri, { code, state: r.state }));

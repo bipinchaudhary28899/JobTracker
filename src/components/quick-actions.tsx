@@ -18,6 +18,7 @@ import {
 import { getTrack } from "@/lib/tracks";
 import { cn } from "@/lib/utils";
 import type { Application } from "@/db/schema";
+import { safe } from "@/lib/safe-call";
 
 type Options = { portals: { id: string; name: string }[]; resumes: { id: string; name: string }[] };
 type Ctx = {
@@ -100,7 +101,7 @@ function ApplicationDialog({ open, onOpenChange, initial, options, today, track 
   function submit(fd: FormData) {
     fd.set("techStack", tech.join(","));
     start(async () => {
-      const res = await saveApplication(initial?.id ?? null, fd);
+      const res = await safe(saveApplication(initial?.id ?? null, fd));
       if (res.ok) {
         toast.success(initial ? "Application updated" : "Application added", {
           description: initial ? undefined : "Your heatmap and stats are updated.",
@@ -311,7 +312,7 @@ function ActivityDialog({ open, onOpenChange, preset, options, today, track }: {
   function submit(fd: FormData) {
     fd.set("type", type);
     start(async () => {
-      const res = await logActivity(fd);
+      const res = await safe(logActivity(fd));
       if (res.ok) {
         toast.success("Activity logged", { description: "Counted toward today's square." });
         onOpenChange(false);

@@ -20,7 +20,8 @@ their own data.
 | **Inbox** | Reminders grouped Overdue / Today / Upcoming (follow-ups, interviews, assessments, no-response, daily goal). Tap to open; long-press to mark read, snooze or dismiss; mark all read. |
 | **Calendar** | Month grid with coloured event dots, a day agenda and "Coming up". |
 | **Reminders** | Server-side reminder settings plus opt-in **phone notifications**: local notifications for interviews (a day and an hour before), assessments, follow-ups and a daily-goal nudge. Rebuilt every time the app opens. |
-| **Profile** | Plan (Calendar, Inbox, Reminders), export applications to CSV (share sheet), open the web app, account details, sign out, and **delete account** (password confirmation, as Google Play requires). |
+| **Profile** | Plan (Calendar, Inbox, Reminders), export applications to CSV (share sheet), open the web app, the privacy notice, account details, sign out, and **delete account** (password confirmation, as Google Play requires). |
+| **Privacy (1.3.0)** | Sign-up asks for consent ("I'm 18 or older and agree to the privacy notice"). After sign-in, accounts that haven't agreed to the current notice see a privacy screen first (agree, sign out, or delete the account); the server answers `403 consent_required` until they do. Versions before 1.3.0 can't create accounts and are told to update. |
 
 Production touches:
 - floating tab bar with a sliding Signal pill and haptics;

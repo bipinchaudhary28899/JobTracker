@@ -9,7 +9,9 @@ import { ACTIVITY_KEYS, STATUS_KEYS, STATUSES } from "@/lib/constants";
 import { getApplicationDetail, listApplications } from "@/lib/data";
 import { portalNameFor } from "@/lib/import-map";
 import { logActivityFor, saveApplicationFor, setApplicationStatusFor } from "@/lib/mutations";
+import { listOpenings, refreshOpenings, setOpeningStatus } from "@/lib/openings";
 import { getCandidateProfile, getProfileOverview, updateCandidateProfile } from "@/lib/profile";
+import { findResume, getResumeSource, listResumes, saveResume } from "@/lib/resumes";
 
 // The tools the JobTracker MCP connector offers. Input schemas are plain (no transforms) so
 // they convert to JSON Schema for the client; the existing validators then check the values
@@ -361,6 +363,99 @@ export const TOOLS: Tool[] = [
     run: async (agent, args) => {
       await logActivityFor(agent.userId, args);
       return { data: { logged: true }, log: `Logged activity: ${String(args.title)}` };
+    },
+  },
+  {
+    name: "check_openings",
+    title: "Check watched companies for new openings",
+    description:
+      "Checks the job boards of every company the user watches (career portals with a job feed; their product-company target list) and stores new software roles in India that fit their search. Returns how many new openings were found. Then use list_openings.",
+    scope: "write",
+    input: z.object({ days: z.number().min(1).max(60).optional().describe("Only roles posted in the last N days (default 14)") }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    run: async (agent, args) => {
+      const r = await refreshOpenings(agent.userId, { days: (args.days as number | undefined) ?? 14 });
+      return { data: r, log: `Checked ${r.boards} company boards: ${r.new} new openings` };
+    },
+  },
+  {
+    name: "list_openings",
+    title: "List openings at watched companies",
+    description:
+      "Lists roles found on the user's watched (product) companies' own career boards, newest first. status: new (not acted on yet), saved, applied, dismissed or all.",
+    scope: "read",
+    input: z.object({
+      status: z.enum(["new", "saved", "applied", "dismissed", "all"]).optional().describe("Default new"),
+      company: optionalText(200, "Only this company"),
+      limit: z.number().min(1).max(200).optional(),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const rows = await listOpenings(agent.userId, { status: (args.status as string | undefined) ?? "new", company: args.company as string | undefined, limit: (args.limit as number | undefined) ?? 50 });
+      return { data: { count: rows.length, openings: rows.map((o) => ({ id: o.id, company: o.company, title: o.title, location: o.location, url: o.url, posted: o.postedAt?.toISOString().slice(0, 10) ?? null, status: o.status, applicationId: o.applicationId })) } };
+    },
+  },
+  {
+    name: "update_opening",
+    title: "Save, apply or dismiss an opening",
+    description:
+      "Acts on an opening from list_openings: 'saved' or 'applied' also creates the application in the tracker (applied = the user has submitted it), 'dismissed' hides it, 'new' undoes a dismissal.",
+    scope: "write",
+    input: z.object({ id: z.uuid(), status: z.enum(["new", "saved", "applied", "dismissed"]) }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const r = await setOpeningStatus(agent.userId, String(args.id), args.status as "new" | "saved" | "applied" | "dismissed", agent.name);
+      return { data: r, log: `Opening marked ${String(args.status)}` };
+    },
+  },
+  {
+    name: "list_resumes",
+    title: "List resumes",
+    description: "Lists the user's resumes (one per target company, e.g. bipin_resume_4yrs_google) with company, role, Overleaf link, whether a PDF and LaTeX source are stored, and how many applications used each.",
+    scope: "read",
+    input: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent) => {
+      const rows = await listResumes(agent.userId);
+      return { data: { count: rows.length, resumes: rows.map((r) => ({ ...r, hasPdf: !!r.pdfSize, updatedAt: r.updatedAt.toISOString() })) } };
+    },
+  },
+  {
+    name: "get_resume",
+    title: "Get a resume's LaTeX source",
+    description: "Returns a resume's LaTeX source and Overleaf link, by id or name, so it can be adapted for another company. Use the base resume as the starting point for new company versions.",
+    scope: "read",
+    input: z.object({ id: z.uuid().optional(), name: optionalText(120, "Resume name, e.g. bipin_resume_4yrs_base") }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const id = await findResume(agent.userId, { id: args.id as string | undefined, name: args.name as string | undefined });
+      if (!id) throw new Error("No resume with that id or name.");
+      const r = await getResumeSource(agent.userId, id);
+      return { data: { id, ...r } };
+    },
+  },
+  {
+    name: "save_resume",
+    title: "Save a company resume",
+    description:
+      "Creates or updates a resume by name (format bipin_resume_4yrs_{company}) with its PDF (base64, max ~3 MB), LaTeX source and Overleaf link, and optionally links it to the application it was sent with. Only tailor emphasis and ordering of true experience; never add skills or experience the user doesn't have.",
+    scope: "write",
+    input: z.object({
+      name: z.string().min(1).max(120),
+      company: optionalText(200, "Target company"),
+      role: optionalText(200, "Target role"),
+      focus: optionalText(500, "What this version emphasises"),
+      overleafUrl: optionalText(500, "https://www.overleaf.com/project/..."),
+      texSource: z.string().max(300000).optional(),
+      pdfBase64: z.string().max(4_200_000).optional(),
+      applicationId: z.uuid().optional().describe("Link this resume to an application"),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const { pdfBase64, ...rest } = args as Record<string, unknown> & { pdfBase64?: string };
+      const pdf = pdfBase64 ? Buffer.from(pdfBase64, "base64") : null;
+      const id = await saveResume(agent.userId, rest as Parameters<typeof saveResume>[1], pdf);
+      return { data: { saved: true, id, name: rest.name, hasPdf: !!pdf }, log: `Saved resume ${String(rest.name)}` };
     },
   },
 ];

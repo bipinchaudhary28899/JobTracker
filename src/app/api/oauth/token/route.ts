@@ -1,6 +1,7 @@
 import { ACCESS_TOKEN_TTL_S, createAgentKey, refreshAgentKey } from "@/lib/agent-auth";
 import { getClient, redeemAuthorizationCode } from "@/lib/oauth";
 import { oauthJson, preflight } from "@/lib/oauth-http";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 // RFC 6749 token endpoint: authorization_code (with PKCE) and refresh_token grants.
 // Access tokens are JobTracker agent keys that live a day; refresh tokens last 90 days and
@@ -22,6 +23,17 @@ async function params(req: Request): Promise<Record<string, string>> {
 const fail = (error: string, description: string, status = 400) => oauthJson({ error, error_description: description }, status);
 
 export async function POST(req: Request) {
+  if (!(await rateLimit("oauth-token", await clientIp(), 60, 10 * 60)))
+    return fail("slow_down", "Too many token requests. Try again in a few minutes.", 429);
+  try {
+    return await exchange(req);
+  } catch (err) {
+    console.error("oauth token failed", err);
+    return fail("server_error", "Something went wrong. Try again.", 500);
+  }
+}
+
+async function exchange(req: Request) {
   const p = await params(req);
   const client = await getClient(p.client_id);
   if (!client) return fail("invalid_client", "Unknown client_id", 401);

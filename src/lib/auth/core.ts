@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
+import { logAccess, recordConsent } from "@/lib/privacy-server";
 import { TRACK_KEYS } from "@/lib/tracks";
 
 // Credential checks shared by the web forms and the mobile API.
@@ -20,6 +21,11 @@ export const SignupSchema = z.object({
     .regex(/[0-9]/, "Include a number."),
   // Optional so API clients can skip it; the web form always sends it.
   confirmPassword: z.string().optional(),
+  // Ticked "I'm 18 or older and agree to the privacy notice" (web form "on", mobile app true).
+  consent: z.preprocess(
+    (v) => v === true || v === "true" || v === "on",
+    z.literal(true, "Confirm you're 18 or older and agree to the privacy notice."),
+  ),
 }).refine((v) => v.confirmPassword === undefined || v.confirmPassword === v.password, {
   message: "Passwords don't match.",
   path: ["confirmPassword"],
@@ -51,5 +57,8 @@ export async function createAccount(v: z.infer<typeof SignupSchema>) {
   if (existing.rows.length) return { ok: false as const, error: "An account with this email already exists. Sign in instead." };
   const hash = await bcrypt.hash(v.password, 12);
   const res = await db.execute<{ id: string }>(sql`select auth_create_user(${v.email}, ${v.name}, ${hash}, ${v.track}) as id`);
-  return { ok: true as const, id: res.rows[0].id, name: v.name };
+  const id = res.rows[0].id;
+  await logAccess(id, "sign_up");
+  await recordConsent(id);
+  return { ok: true as const, id, name: v.name };
 }

@@ -12,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { updateNotifications } from "@/lib/inbox-actions";
 import { REMINDER_META, type ReminderGroup, type ReminderKind } from "@/lib/reminder-settings";
 import { cn } from "@/lib/utils";
+import { safe } from "@/lib/safe-call";
 
 export type InboxItem = {
   key: string;
@@ -53,7 +54,7 @@ function useInbox(items: InboxItem[]) {
   const act = (c: Change, message?: string) =>
     start(async () => {
       apply(c);
-      const res = await updateNotifications(c.action, "keys" in c ? c.keys : []);
+      const res = await safe(updateNotifications(c.action, "keys" in c ? c.keys : []));
       if (!res.ok) toast.error(res.error);
       else if (message) toast.success(message);
     });

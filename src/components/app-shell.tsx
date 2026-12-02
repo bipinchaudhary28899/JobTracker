@@ -21,6 +21,7 @@ const NAV: { href: string | null; label: string; icon: BrandIconName; soon?: boo
   { href: "/", label: "Dashboard", icon: "dashboard" },
   { href: "/applications", label: "Applications", icon: "applied" },
   { href: "/portals", label: "Career Portals", icon: "company" },
+  { href: "/openings", label: "Openings", icon: "search" },
   { href: "/activity", label: "Activity Log", icon: "activity" },
   { href: "/analytics", label: "Analytics", icon: "stats" },
   { href: "/calendar", label: "Calendar", icon: "calendar" },
@@ -30,11 +31,14 @@ const NAV: { href: string | null; label: string; icon: BrandIconName; soon?: boo
 
 type User = { name: string; email: string; avatarUrl: string | null };
 
-function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+// Shown only to admins (users.role = 'admin'); the page itself checks again.
+const ADMIN_NAV = { href: "/admin", label: "Admin", icon: "target" as BrandIconName };
+
+function NavLinks({ onNavigate, admin = false }: { onNavigate?: () => void; admin?: boolean }) {
   const pathname = usePathname();
   return (
     <nav className="flex flex-col gap-0.5">
-      {NAV.map((item) => {
+      {(admin ? [...NAV, ADMIN_NAV] : NAV).map((item: (typeof NAV)[number]) => {
         const active = item.href && (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href));
         const cls = cn(
           "group flex items-center gap-3 rounded-md px-2.5 py-2 text-sm transition-colors",
@@ -103,7 +107,7 @@ function QuickButtons({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function AppShell({ user, inbox, children }: { user: User; inbox: InboxData; children: React.ReactNode }) {
+export function AppShell({ user, inbox, admin = false, children }: { user: User; inbox: InboxData; admin?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex min-h-dvh">
@@ -113,7 +117,7 @@ export function AppShell({ user, inbox, children }: { user: User; inbox: InboxDa
           <NotificationBell inbox={inbox} side="right" align="start" className="size-8" />
         </div>
         <QuickButtons />
-        <div className="mt-5 flex-1"><NavLinks /></div>
+        <div className="mt-5 flex-1"><NavLinks admin={admin} /></div>
         <UserMenu user={user} />
       </aside>
 
@@ -126,7 +130,7 @@ export function AppShell({ user, inbox, children }: { user: User; inbox: InboxDa
             <SheetContent side="left" className="w-64 bg-sidebar p-4">
               <SheetTitle className="sr-only">Navigation</SheetTitle>
               <div className="pb-5"><Logo /></div>
-              <NavLinks onNavigate={() => setOpen(false)} />
+              <NavLinks onNavigate={() => setOpen(false)} admin={admin} />
               <div className="mt-auto"><UserMenu user={user} /></div>
             </SheetContent>
           </Sheet>

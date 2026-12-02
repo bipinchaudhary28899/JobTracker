@@ -2,21 +2,34 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withUser } from "@/db";
-import { bearerUser } from "@/lib/auth/session";
+import { bearerUser, sessionStillValid } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/actions";
+import { hasCurrentConsent } from "@/lib/privacy";
 
 export const json = (data: unknown, status = 200) => NextResponse.json(data, { status });
 
 export const unauthorized = () => json({ error: "Not signed in" }, 401);
 
-/** Runs `fn` for the token's user, or returns 401. */
-export async function authed(req: Request, fn: (userId: string) => Promise<Response>) {
+export const CONSENT_REQUIRED = "Review and agree to JobTracker's privacy notice to keep using the app. Update the app, or sign in on the website.";
+
+/**
+ * Runs `fn` for the token's user, or returns 401. Until they agree to the current privacy notice
+ * it returns 403 `consent_required`, except for routes that pass `withoutConsent` (reading /me,
+ * giving consent, deleting the account).
+ */
+export async function authed(req: Request, fn: (userId: string) => Promise<Response>, opts: { withoutConsent?: boolean } = {}) {
   const user = await bearerUser(req);
   if (!user) return unauthorized();
   try {
     // A valid token can outlive its account (deleted); treat that as signed out.
-    const exists = await withUser(user.userId, (tx) => tx.execute(sql`select 1 from users where id = app_user_id()`));
-    if (!exists.rows.length) return unauthorized();
+    const found = await withUser(user.userId, (tx) =>
+      tx.execute<{ v: string | null; after: Date | null }>(
+        sql`select privacy_notice_version as v, sessions_valid_after as after from users where id = app_user_id()`,
+      ),
+    );
+    if (!found.rows.length || !sessionStillValid(user, found.rows[0].after)) return unauthorized();
+    if (!opts.withoutConsent && !hasCurrentConsent(found.rows[0].v))
+      return json({ error: CONSENT_REQUIRED, code: "consent_required" }, 403);
     return await fn(user.userId);
   } catch (err) {
     console.error(err);

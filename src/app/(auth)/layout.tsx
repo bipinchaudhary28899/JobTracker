@@ -21,7 +21,9 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
         <div className="flex flex-1 items-center justify-center py-10">
           <div className="jt-after w-full max-w-sm" style={{ "--jt-delay": "0.1s" } as CSSProperties}>{children}</div>
         </div>
-        <p className="text-xs text-muted-foreground">Your data is private to your account.</p>
+        <p className="text-xs text-muted-foreground">
+          Your data is private to your account. <Link href="/privacy" className="underline underline-offset-4 hover:text-foreground">Privacy notice</Link>
+        </p>
       </div>
       <div className="relative hidden overflow-hidden border-l border-border bg-sidebar lg:flex lg:flex-col lg:justify-center lg:px-14">
         <div className="pointer-events-none absolute -top-40 right-0 size-[520px] rounded-full bg-primary/10 blur-3xl" />

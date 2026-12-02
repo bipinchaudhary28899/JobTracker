@@ -16,7 +16,7 @@ import { ActivityScreen } from "./screens/ActivityScreen";
 import { AddApplicationScreen } from "./screens/AddApplicationScreen";
 import { ApplicationDetailScreen } from "./screens/ApplicationDetailScreen";
 import { ApplicationsScreen } from "./screens/ApplicationsScreen";
-import { LoginScreen, SignupScreen } from "./screens/AuthScreens";
+import { LoginScreen, SignupScreen, ConsentScreen } from "./screens/AuthScreens";
 import { CalendarScreen } from "./screens/CalendarScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { EditProfileScreen } from "./screens/EditProfileScreen";
@@ -94,6 +94,7 @@ export function RootNavigator() {
   if (!ready) return <Loading />;
   if (offline && !me) return <OfflineScreen />;
   if (!me) return mode === "login" ? <LoginScreen onSignup={() => setMode("signup")} /> : <SignupScreen onLogin={() => setMode("login")} />;
+  if (me.privacy?.consentRequired) return <ConsentScreen />;
   return (
     <NavigationContainer theme={theme} ref={navRef}>
       <Stack.Navigator

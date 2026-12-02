@@ -22,6 +22,7 @@ const SERVER_KEY = "jt_server";
 let baseUrl = DEFAULT_API_URL;
 let memoryToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
+let onConsentRequired: (() => void) | null = null;
 
 const store = {
   get: async (k: string) => (Platform.OS === "web" ? globalThis.localStorage?.getItem(k) ?? null : SecureStore.getItemAsync(k)),
@@ -77,6 +78,10 @@ export const getToken = () => memoryToken;
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
 }
+/** Called when the server says the privacy notice must be agreed to first (403 consent_required). */
+export function setConsentRequiredHandler(fn: () => void) {
+  onConsentRequired = fn;
+}
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public fieldErrors?: Record<string, string[]>) {
@@ -114,12 +119,14 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
       0,
     );
   }
-  const data = (await res.json().catch(() => ({}))) as { error?: string; fieldErrors?: Record<string, string[]> };
+  const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string; fieldErrors?: Record<string, string[]> };
   if (res.status === 401 && memoryToken && !path.startsWith("/auth/")) {
     await clearToken();
     onUnauthorized?.();
     throw new ApiError("Your session ended. Sign in again.", 401);
   }
+  if (res.status === 403 && data.code === "consent_required") onConsentRequired?.();
+  if (res.status === 429) throw new ApiError(data.error ?? "Too many attempts. Wait a few minutes and try again.", 429);
   if (!res.ok) {
     const msg = res.status >= 500 ? "Something went wrong on the server. Try again in a moment." : data.error ?? `Request failed (${res.status})`;
     throw new ApiError(msg, res.status, data.fieldErrors);
@@ -138,7 +145,12 @@ export type Me = {
   user: { id: string; name: string; email: string; timezone: string; track: string; today: string };
   track: { key: string; label: string; roles: string[]; skills: string[]; skillLabel: string; rounds: string[] };
   options: { portals: { id: string; name: string }[]; resumes: { id: string; name: string }[] };
+  /** Missing on servers older than 1.3.0. */
+  privacy?: { consentRequired: boolean; version: string; noticePath: string };
 };
+
+/** The server's privacy notice, in English or Hindi. */
+export const privacyNoticeUrl = (lang: "en" | "hi" = "en") => `${baseUrl}/privacy${lang === "hi" ? "?lang=hi" : ""}`;
 
 export type DayStat = { date: string; count: number; byType: Record<string, number> };
 export type Activity = {

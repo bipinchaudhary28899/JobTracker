@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/actions";
 import { requireUser } from "@/lib/auth/session";
+import { lockedMessage } from "@/lib/billing";
 import { importApplications, type ImportResult } from "@/lib/importer";
 import type { ColumnMapping } from "@/lib/import-map";
 import { NotificationActionSchema, ReminderSettingsSchema } from "@/lib/reminder-settings";
@@ -61,6 +62,8 @@ export async function importApplicationsCsv(csv: string, mapping: ColumnMapping)
   if (typeof csv !== "string" || csv.length > 1_000_000) return { ok: false, error: "The file is too large (1 MB max). Split it and import in parts." };
   const m = MappingSchema.safeParse(mapping);
   if (!m.success) return { ok: false, error: "Invalid column mapping." };
+  const locked = await lockedMessage(userId, "csv_import");
+  if (locked) return { ok: false, error: locked };
   try {
     const res = await importApplications(userId, csv, m.data as ColumnMapping);
     if (res.ok && res.imported) refresh();

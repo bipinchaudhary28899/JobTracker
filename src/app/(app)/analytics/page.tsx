@@ -1,4 +1,7 @@
 import { AnalyticsCharts } from "@/components/analytics-charts";
+import { PremiumGate } from "@/components/premium";
+import { featureAccess } from "@/lib/billing";
+import { featureInfo } from "@/lib/features";
 import { requireUser } from "@/lib/auth/session";
 import { getAnalytics, getProfile, listPortals, type Granularity, type Range } from "@/lib/data";
 
@@ -10,6 +13,11 @@ const BYS: Granularity[] = ["day", "week", "month"];
 
 export default async function AnalyticsPage({ searchParams }: PageProps<"/analytics">) {
   const { userId } = await requireUser();
+  const access = await featureAccess(userId, "analytics");
+  if (!access.allowed) {
+    const f = featureInfo("analytics");
+    return <PremiumGate feature={f.key} label={f.label} description={f.description} requested={access.requested} />;
+  }
   const sp = await searchParams;
   const range = RANGES.includes(sp.range as Range) ? (sp.range as Range) : "6m";
   const defaultBy: Granularity = range === "30d" ? "day" : range === "1y" || range === "all" ? "month" : "week";

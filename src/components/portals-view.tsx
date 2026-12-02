@@ -21,6 +21,7 @@ import {
 } from "@/lib/actions";
 import { PORTAL_CATEGORIES } from "@/lib/constants";
 import { cn } from "@/lib/utils";
+import { safe } from "@/lib/safe-call";
 
 type Portal = {
   id: string; name: string; url: string | null; category: string; first_explored: string | null;
@@ -34,7 +35,8 @@ const fmt = (d: string | null) =>
 
 function favicon(url: string | null) {
   try {
-    return url ? `https://www.google.com/s2/favicons?domain=${new URL(url).hostname}&sz=64` : null;
+    // Served through our own server so the browser never contacts Google (see /api/favicon).
+    return url ? `/api/favicon?d=${encodeURIComponent(new URL(url).hostname)}` : null;
   } catch {
     return null;
   }
@@ -57,7 +59,7 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
     // Opening a portal from here is an explicit action, so record the visit.
     if (p.url) window.open(p.url, "_blank", "noopener,noreferrer");
     start(async () => {
-      const res = await recordPortalVisit(p.id);
+      const res = await safe(recordPortalVisit(p.id));
       if (res.ok) toast.success(`Logged a visit to ${p.name}`, { description: "Counted toward today's square." });
       else toast.error(res.error);
     });
@@ -128,7 +130,7 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
                   <div className="flex items-center gap-1.5">
                     <p className="truncate font-medium">{p.name}</p>
                     <button
-                      onClick={() => start(async () => { await togglePortalFavorite(p.id); })}
+                      onClick={() => start(async () => { await safe(togglePortalFavorite(p.id)); })}
                       aria-label={p.is_favorite ? "Unfavourite" : "Favourite"}
                       className="text-muted-foreground hover:text-amber-400"
                     >
@@ -153,7 +155,7 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
                         <DropdownMenuItem
                           variant="destructive"
                           onSelect={() => start(async () => {
-                            const r = await deletePortal(p.id);
+                            const r = await safe(deletePortal(p.id));
                             if (r.ok) toast.success(`Removed ${p.name}`);
                             else toast.error(r.error);
                           })}
@@ -218,7 +220,7 @@ function PortalDialog({ portal, onClose }: { portal: Portal | null | "new"; onCl
         <form
           action={(fd) =>
             start(async () => {
-              const res = await savePortal(p?.id ?? null, fd);
+              const res = await safe(savePortal(p?.id ?? null, fd));
               if (res.ok) { toast.success(p ? "Portal updated" : "Portal added"); onClose(); }
               else { setErrors(res.fieldErrors ?? {}); toast.error(res.error); }
             })
@@ -260,7 +262,7 @@ function LoginRow({ portal, onEdit }: { portal: Portal; onEdit: () => void }) {
   const [, start] = useTransition();
   const reveal = (then?: (pw: string) => void) =>
     start(async () => {
-      const r = await revealPortalPassword(portal.id);
+      const r = await safe(revealPortalPassword(portal.id));
       if (!r.ok) return void toast.error(r.error);
       if (then) then(r.password);
       else setShown(r.password);
@@ -308,7 +310,7 @@ function CredentialsDialog({ portal, onClose }: { portal: Portal; onClose: () =>
         </DialogHeader>
         <form
           action={(fd) => start(async () => {
-            const r = await savePortalCredentials(portal.id, fd);
+            const r = await safe(savePortalCredentials(portal.id, fd));
             if (r.ok) { toast.success("Login saved"); onClose(); } else toast.error(r.error);
           })}
           className="space-y-3"

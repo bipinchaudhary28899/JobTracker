@@ -11,6 +11,7 @@ import { NativeSelect } from "@/components/native-select";
 import { addResumeVersion, addTrackPortals, deleteResumeVersion, saveSettings } from "@/lib/actions";
 import { TRACKS } from "@/lib/tracks";
 import { ACTIVITY_TYPES } from "@/lib/constants";
+import { safe } from "@/lib/safe-call";
 
 type Profile = {
   name: string; email: string; timezone: string; weeklyActivityGoal: number; monthlyActivityGoal: number;
@@ -36,7 +37,7 @@ export function SettingsForm({ profile, resumes, children }: {
         action={(fd) => {
           for (const c of counted) fd.append("counted", c);
           start(async () => {
-            const r = await saveSettings(fd);
+            const r = await safe(saveSettings(fd));
             if (r.ok) toast.success("Settings saved");
             else toast.error(r.error);
           });
@@ -55,7 +56,7 @@ export function SettingsForm({ profile, resumes, children }: {
                 type="button"
                 className="text-xs text-primary hover:underline"
                 onClick={() => start(async () => {
-                  const r = await addTrackPortals();
+                  const r = await safe(addTrackPortals());
                   if (r.ok) toast.success("Suggested portals added", { description: "Save first if you just changed your track." });
                   else toast.error(r.error);
                 })}
@@ -131,7 +132,7 @@ export function SettingsForm({ profile, resumes, children }: {
               </div>
               <Button
                 variant="ghost" size="icon" className="size-7" aria-label={`Delete ${r.name}`}
-                onClick={() => start(async () => { const x = await deleteResumeVersion(r.id); if (!x.ok) toast.error(x.error); })}
+                onClick={() => start(async () => { const x = await safe(deleteResumeVersion(r.id)); if (!x.ok) toast.error(x.error); })}
               >
                 <Trash2 className="size-3.5" />
               </Button>
@@ -141,7 +142,7 @@ export function SettingsForm({ profile, resumes, children }: {
         </ul>
         <form
           action={(fd) => start(async () => {
-            const r = await addResumeVersion(fd);
+            const r = await safe(addResumeVersion(fd));
             if (r.ok) toast.success("Resume version added");
             else toast.error(r.error);
           })}
