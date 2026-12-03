@@ -85,8 +85,9 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
       <div className="flex items-start gap-2.5 rounded-lg border border-border bg-secondary/40 px-3.5 py-2.5 text-sm text-muted-foreground">
         <Info className="mt-0.5 size-4 shrink-0" />
         <p>
-          JobTracker does not track your browsing. Visits are recorded only when you open a portal with <span className="text-foreground">Open</span> here or log an activity.
-          Applications, callbacks and interviews come from the applications you link to each portal.
+          JobTracker does not track your browsing. A visit is a day you opened a portal with <span className="text-foreground">Open</span> here, applied through it or logged
+          an activity on it. Found counts the jobs you logged plus the openings the watchlist checker found on its job board. Applications, callbacks and interviews come
+          from the applications you link to each portal.
         </p>
       </div>
 

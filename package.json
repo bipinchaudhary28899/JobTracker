@@ -13,7 +13,8 @@
     "sync:numbers": "zsh scripts/sync-numbers.sh",
     "sync:answers": "tsx scripts/sync-answers.ts",
     "admin": "tsx scripts/make-admin.ts",
-    "import:watchlist": "tsx scripts/import-watchlist.ts"
+    "import:watchlist": "tsx scripts/import-watchlist.ts",
+    "merge:portals": "tsx scripts/merge-portals.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

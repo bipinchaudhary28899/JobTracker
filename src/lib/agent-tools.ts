@@ -7,9 +7,9 @@ import { logAgentEvent, recentWrites, type AgentAuth, type Scope } from "@/lib/a
 import { CandidateProfileSchema, ProfilePatchSchema, kitFacts, type ProfileAnswer } from "@/lib/candidate-profile";
 import { ACTIVITY_KEYS, STATUS_KEYS, STATUSES } from "@/lib/constants";
 import { getApplicationDetail, listApplications } from "@/lib/data";
-import { portalNameFor } from "@/lib/import-map";
+import { applicationPortalName, matchPortal } from "@/lib/import-map";
 import { logActivityFor, saveApplicationFor, setApplicationStatusFor } from "@/lib/mutations";
-import { listOpenings, refreshOpenings, setOpeningStatus } from "@/lib/openings";
+import { linkOpeningToApplication, listOpenings, refreshOpenings, setOpeningStatus } from "@/lib/openings";
 import { getCandidateProfile, getProfileOverview, updateCandidateProfile } from "@/lib/profile";
 import { findResume, getResumeSource, listResumes, saveResume } from "@/lib/resumes";
 
@@ -84,11 +84,15 @@ async function brief(userId: string) {
   }));
 }
 
-async function portalFor(userId: string, platform: string | undefined) {
+// The portal an application is filed under: the job board it came through, or, for a
+// careers-site apply, the company's own portal (matched loosely, so "Atlassian Careers" and the
+// watchlist's "Atlassian" are the same one).
+async function portalFor(userId: string, platform: string | undefined, company: string) {
   if (!platform?.trim()) return null;
-  const name = portalNameFor(platform).slice(0, 120);
+  const name = applicationPortalName(platform, company).slice(0, 120);
   return withUser(userId, async (tx) => {
-    const [found] = await tx.select({ id: portals.id }).from(portals).where(sql`lower(${portals.name}) = lower(${name})`);
+    const all = await tx.select({ id: portals.id, name: portals.name, ats: portals.ats }).from(portals);
+    const found = matchPortal(all, name);
     if (found) return found.id;
     const [created] = await tx.insert(portals).values({ name, category: "Company Careers" }).returning({ id: portals.id });
     return created.id;
@@ -275,8 +279,10 @@ export const TOOLS: Tool[] = [
         );
         if (dup) return { data: { logged: false, duplicate: true, existing: dup, hint: "Already tracked. Pass allowDuplicate: true only if this really is a different application." } };
       }
-      const portalId = await portalFor(agent.userId, platform);
+      const portalId = await portalFor(agent.userId, platform, company);
       const id = await saveApplicationFor(agent.userId, null, { status: "applied", ...v, ...(portalId ? { portalId } : {}) }, { via: agent.name });
+      const st = (v.status as string | undefined) ?? "applied";
+      if (st === "applied" || st === "saved") await linkOpeningToApplication(agent.userId, v.jobUrl as string | undefined, id, st);
       return { data: { logged: true, id }, log: `Logged application: ${title} at ${company}` };
     },
   },

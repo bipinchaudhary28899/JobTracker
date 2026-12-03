@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { withUser } from "@/db";
-import { openings, portals } from "@/db/schema";
+import { applications, openings, portals } from "@/db/schema";
 import { saveApplicationFor } from "@/lib/mutations";
 
 // Checks the student's watched companies' own job boards (portals with an `ats` feed) for new
@@ -211,6 +211,15 @@ export async function setOpeningStatus(userId: string, id: string, status: (type
   if (!o) throw new Error("No opening with that id.");
   let applicationId = o.applicationId;
   if ((status === "saved" || status === "applied") && !applicationId) {
+    // Already tracked (logged by hand or by the agent)? Link that application instead of adding a second one.
+    applicationId = await withUser(userId, async (tx) => {
+      const [hit] = await tx.select({ id: applications.id }).from(applications).where(
+        sql`${applications.jobUrl} = ${o.url} or (lower(${applications.company}) = lower(${o.company}) and lower(${applications.title}) = lower(${o.title}))`,
+      ).limit(1);
+      return hit?.id ?? null;
+    });
+  }
+  if ((status === "saved" || status === "applied") && !applicationId) {
     applicationId = await saveApplicationFor(userId, null, {
       company: o.company, title: o.title, jobUrl: o.url, location: o.location ?? undefined,
       status: status === "applied" ? "applied" : "saved", portalId: o.portalId ?? undefined,
@@ -219,4 +228,11 @@ export async function setOpeningStatus(userId: string, id: string, status: (type
   }
   await withUser(userId, (tx) => tx.update(openings).set({ status, applicationId }).where(eq(openings.id, id)));
   return { id, status, applicationId };
+}
+
+/** Marks the watchlist opening for a job as applied (or saved) once an application for it is logged. */
+export async function linkOpeningToApplication(userId: string, jobUrl: string | undefined, applicationId: string, status: "saved" | "applied") {
+  if (!jobUrl) return;
+  await withUser(userId, (tx) => tx.update(openings).set({ status, applicationId })
+    .where(and(eq(openings.url, jobUrl), sql`${openings.applicationId} is null`)));
 }

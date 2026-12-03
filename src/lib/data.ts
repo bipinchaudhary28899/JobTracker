@@ -255,20 +255,33 @@ export async function listPortals(userId: string) {
                bool_or(to_status in (${inList(INTERVIEWED)})) as interviewed,
                bool_or(to_status = 'offer') as offered
         from status_events group by application_id)
+      -- Visits and "found" also count what happened through the portal, not only clicks on Open
+      -- here: each day something was applied or logged on it is a visit, and every opening the
+      -- watchlist checker found on its job board is a job found.
+      , used as (
+        select portal_id, count(distinct (occurred_at at time zone u.timezone)::date)::int as days,
+               min((occurred_at at time zone u.timezone)::date) as first_day,
+               max((occurred_at at time zone u.timezone)::date) as last_day
+        from activities, users u where u.id = app_user_id() and portal_id is not null group by portal_id)
+      , found as (select portal_id, count(*)::int as n from openings group by portal_id)
       select p.id, p.name, p.url, p.category,
-             to_char(p.first_explored, 'YYYY-MM-DD') as first_explored,
-             to_char(p.last_visited, 'YYYY-MM-DD') as last_visited,
-             p.visits, p.jobs_discovered, p.is_favorite, p.is_preset, p.notes,
+             to_char(least(p.first_explored, u.first_day), 'YYYY-MM-DD') as first_explored,
+             to_char(greatest(p.last_visited, u.last_day), 'YYYY-MM-DD') as last_visited,
+             greatest(p.visits, coalesce(u.days, 0)) as visits,
+             (p.jobs_discovered + coalesce(f.n, 0)) as jobs_discovered,
+             p.is_favorite, p.is_preset, p.notes,
              p.login_email, p.login_username, p.sign_in_method, (p.password_ciphertext is not null) as has_password,
              count(a.id) filter (where a.status in (${inList(SUBMITTED)}))::int as applications,
              count(a.id) filter (where e.callback)::int as callbacks,
              count(a.id) filter (where e.interviewed)::int as interviews,
              count(a.id) filter (where e.offered)::int as offers
       from portals p
+      left join used u on u.portal_id = p.id
+      left join found f on f.portal_id = p.id
       left join applications a on a.portal_id = p.id
       left join ever e on e.application_id = a.id
-      group by p.id
-      order by p.is_favorite desc, count(a.id) desc, p.visits desc, p.name`);
+      group by p.id, u.days, u.first_day, u.last_day, f.n
+      order by p.is_favorite desc, count(a.id) desc, greatest(p.visits, coalesce(u.days, 0)) desc, p.name`);
     return rows.rows;
   });
 }

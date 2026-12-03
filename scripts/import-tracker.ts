@@ -23,7 +23,7 @@ import { join } from "node:path";
 import { decryptWith, encryptWith } from "../src/lib/crypto-core";
 import { parseCsv } from "../src/lib/csv";
 import {
-  locationWithoutMode, loginPortalName, mapStatus, portalNameFor, range, roleCategory, urlHost, workModeFrom,
+  applicationPortalName, locationWithoutMode, loginPortalName, mapStatus, matchPortal, range, roleCategory, urlHost, workModeFrom,
 } from "../src/lib/import-map";
 import { arg, openForStudent } from "./targets";
 
@@ -55,17 +55,17 @@ async function main() {
   try {
     const tz = (await c.query<{ timezone: string }>("select timezone from users where id = $1", [uid])).rows[0].timezone;
 
-    const portals = new Map(
-      (await c.query<{ id: string; name: string }>("select id, name from portals")).rows.map((p) => [p.name, p.id]),
-    );
+    // Existing portals are matched loosely ("Atlassian (iCIMS)" and "Atlassian Careers" are the
+    // watchlist's "Atlassian"), so the sheet never creates a second portal for the same company.
+    const portals = (await c.query<{ id: string; name: string; ats: string | null }>("select id, name, ats from portals")).rows;
     const portalId = async (name: string, url: string | null) => {
-      const known = portals.get(name);
-      if (known) return known;
+      const known = matchPortal(portals, name);
+      if (known) return known.id;
       const ins = await c.query<{ id: string }>(
         "insert into portals (user_id, name, url, category) values ($1, $2, $3, 'Company Careers') returning id",
         [uid, name, url],
       );
-      portals.set(name, ins.rows[0].id);
+      portals.push({ id: ins.rows[0].id, name, ats: null });
       return ins.rows[0].id;
     };
 
@@ -73,12 +73,19 @@ async function main() {
     const keyOf = (company: string, title: string, date: string | null, link: string | null) =>
       JSON.stringify([company, title, date, link]);
     const existing = new Map<string, { id: string; status: string; changed: string | null }>();
+    // The same job link is the same application even when the sheet words the title differently
+    // (e.g. one logged by the agent first and added to the sheet afterwards).
+    const linkKey = (u: string) => u.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
+    const byLink = new Map<string, { id: string; status: string; changed: string | null }>();
     for (const a of (await c.query<{ id: string; company: string; title: string; date: string | null; job_url: string | null; status: string; changed: string | null }>(
       `select id, company, title, to_char(date_applied, 'YYYY-MM-DD') as date, job_url, status,
               to_char((status_updated_at at time zone $1)::date, 'YYYY-MM-DD') as changed
          from applications`,
       [tz],
-    )).rows) existing.set(keyOf(a.company, a.title, a.date, a.job_url), a);
+    )).rows) {
+      existing.set(keyOf(a.company, a.title, a.date, a.job_url), a);
+      if (a.job_url) byLink.set(linkKey(a.job_url), a);
+    }
 
     const newApps: Row[] = [];
     const events: Row[] = []; // application_id, from, to, date, time of day
@@ -93,7 +100,7 @@ async function main() {
       const link = r["Job Link"] || null;
       const date = r["Applied Date"] || null;
       const k = keyOf(company, title, date, link);
-      const row = existing.get(k);
+      const row = existing.get(k) ?? (link ? byLink.get(linkKey(link)) : undefined);
       if (row) {
         // Already imported: carry over a newer status from the sheet (e.g. Viewed → Shortlisted),
         // unless the status was changed in JobTracker more recently than the sheet's Status Date.
@@ -107,7 +114,7 @@ async function main() {
         continue;
       }
 
-      const portalName = portalNameFor(r["Platform"]);
+      const portalName = applicationPortalName(r["Platform"], company);
       const pid = await portalId(portalName, link ? urlHost(link) : null);
       const status = mapStatus(r["Status"]) ?? "applied";
       const [smin, smax] = range(r["CTC Range"], /lpa/i);

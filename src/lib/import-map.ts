@@ -70,15 +70,57 @@ export const PLATFORM_PORTAL: Record<string, string> = {
   hirist: "Hirist",
 };
 
+const GENERAL_BOARDS = new Set(
+  Object.values(PLATFORM_PORTAL).filter((n) => n !== "Amazon Jobs").map((n) => n.toLowerCase()),
+);
+
 export const portalNameFor = (platform: string) => PLATFORM_PORTAL[platform.trim().toLowerCase()] ?? platform.trim();
 
-/** Logins sheet portal labels → portal names used in JobTracker. */
+/**
+ * A platform cell that means "the company's own careers site" rather than a job board:
+ * "Company Site", "Company careers site (Atlassian iCIMS)", "Careers page", or an ATS name.
+ */
+export function isCompanySite(platform: string) {
+  const p = platform.trim().toLowerCase();
+  return /\bcompany\s+(careers?|site|page|portal|website)\b|^careers?\s*(site|page|portal)?$|^direct$/.test(p)
+    || /\b(icims|workday|greenhouse|lever|ashby|smartrecruiters|successfactors|taleo|eightfold)\b/.test(p);
+}
+
+/** The portal an application belongs to: the board it came through, or the company itself for careers-site applies. */
+export function applicationPortalName(platform: string, company: string) {
+  return isCompanySite(platform) && company.trim() ? company.trim() : portalNameFor(platform);
+}
+
+/**
+ * Loose portal identity, so "Atlassian", "Atlassian Careers" and "Atlassian (iCIMS)" are one
+ * portal: lower case, without brackets, "careers"/"jobs" and punctuation.
+ */
+export function portalKey(name: string) {
+  // General job boards keep their own identity: "LinkedIn Jobs" (the board) is not "LinkedIn" (the employer).
+  if (GENERAL_BOARDS.has(name.trim().toLowerCase())) return `board:${name.trim().toLowerCase()}`;
+  const k = name.toLowerCase().replace(/\(.*?\)/g, " ").replace(/\b(careers?|jobs)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+  return k || name.trim().toLowerCase();
+}
+
+/**
+ * The existing portal a name refers to: the exact name first, then the same company under another
+ * label. Among several, the watchlist portal (with a job feed) wins, then the oldest.
+ */
+export function matchPortal<T extends { name: string; ats?: string | null }>(portals: T[], name: string): T | undefined {
+  const exact = portals.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+  if (exact) return exact;
+  const key = portalKey(name);
+  const same = portals.filter((p) => portalKey(p.name) === key);
+  return same.find((p) => p.ats) ?? same[0];
+}
+
+/** Logins sheet portal labels → portal names used in JobTracker ("Adobe (Workday)" → "Adobe"). */
 export function loginPortalName(label: string) {
   const l = label.toLowerCase();
   if (l.startsWith("linkedin")) return "LinkedIn Jobs";
   const m = label.match(/^(.+?)\s*\(/);
   const base = (m ? m[1] : label).trim();
-  return PLATFORM_PORTAL[base.toLowerCase()] ?? (/(careers|jobs)$/i.test(base) ? base : `${base} Careers`);
+  return PLATFORM_PORTAL[base.toLowerCase()] ?? base;
 }
 
 // ---------------------------------------------------------------- value parsing
@@ -393,7 +435,7 @@ export function normalizeRow(raw: Record<string, string>, mapping: ColumnMapping
     title: title.slice(0, 200),
     status,
     dateApplied,
-    platform: platform ? portalNameFor(platform) : null,
+    platform: platform ? applicationPortalName(platform, company).slice(0, 120) : null,
     jobUrl,
     location,
     workMode,
