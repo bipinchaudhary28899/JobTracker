@@ -6,6 +6,7 @@ import * as SplashScreen from "expo-splash-screen";
 import * as SystemUI from "expo-system-ui";
 import { useEffect, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { ThemeProvider, useTheme } from "./src/appearance";
 import { AuthProvider } from "./src/auth";
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
 import { IntroAnimation } from "./src/components/IntroAnimation";
@@ -29,15 +30,23 @@ export default function App() {
   if (!ready) return null;
   return (
     <SafeAreaProvider>
-      <ErrorBoundary>
-        <ToastProvider>
-          <AuthProvider>
-            <RootNavigator />
-            {intro ? <IntroAnimation onDone={() => setIntro(false)} /> : null}
-            <StatusBar style="light" />
-          </AuthProvider>
-        </ToastProvider>
-      </ErrorBoundary>
+      <ThemeProvider>
+        <ErrorBoundary>
+          <ToastProvider>
+            <AuthProvider>
+              <RootNavigator />
+              {intro ? <IntroAnimation onDone={() => setIntro(false)} /> : null}
+              <ThemedStatusBar />
+            </AuthProvider>
+          </ToastProvider>
+        </ErrorBoundary>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
+}
+
+/** Light icons on the dark theme, dark icons on the light one. */
+function ThemedStatusBar() {
+  const { scheme } = useTheme();
+  return <StatusBar style={scheme === "light" ? "dark" : "light"} />;
 }

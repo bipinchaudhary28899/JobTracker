@@ -16,6 +16,11 @@ export const PREMIUM_CANDIDATES = [
     description: "Charts, funnels and response rates on the Analytics page.",
   },
   {
+    key: "achievements",
+    label: "Achievements",
+    description: "3D badges for applications sent, interviews, offers, streaks and more.",
+  },
+  {
     key: "csv_import",
     label: "CSV import",
     description: "Bring in applications in bulk from a spreadsheet.",

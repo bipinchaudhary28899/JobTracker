@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withUser, type Tx } from "@/db";
 import { applications, portals } from "@/db/schema";
-import { ACTIVITY_KEYS, EMPLOYMENT_TYPES, JOB_LEVELS, STATUS_KEYS, SUBMITTED, WORK_MODES, type StatusKey } from "@/lib/constants";
+import { ACTIVITY_KEYS, EMPLOYMENT_TYPES, JOB_LEVELS, OUTCOME_KEYS, ROUND_KEYS, STATUS_KEYS, SUBMITTED, WORK_MODES, roundMeta, type StatusKey } from "@/lib/constants";
 
 // Writes that both the signed-in app (server actions in actions.ts) and the AI connector
 // (/api/mcp) perform. Every function takes the student's id explicitly and runs inside
@@ -220,5 +220,102 @@ export async function logActivityFor(userId: string, input: Record<string, unkno
     if (v.portalId && v.type === "searched_jobs") {
       await tx.update(portals).set({ jobsDiscovered: sql`${portals.jobsDiscovered} + ${v.quantity}` }).where(eq(portals.id, v.portalId));
     }
+  });
+}
+
+// ---------------------------------------------------------------- interview rounds
+
+const PIPELINE: StatusKey[] = [
+  "applied", "resume_viewed", "recruiter_contacted", "online_assessment",
+  "interview_scheduled", "interview_completed",
+];
+
+/** Move an application forward (never backward, never out of a closed state). */
+async function advanceStatus(tx: Tx, applicationId: string, to: StatusKey) {
+  const [a] = await tx.select({ status: applications.status }).from(applications).where(eq(applications.id, applicationId));
+  if (!a) return;
+  const from = a.status as StatusKey;
+  const fromIdx = PIPELINE.indexOf(from);
+  const toIdx = PIPELINE.indexOf(to);
+  const preApply = from === "interested" || from === "saved";
+  if (toIdx < 0 || (!preApply && (fromIdx < 0 || fromIdx >= toIdx))) return;
+  await tx.update(applications).set({ status: to, dateApplied: sql`coalesce(${applications.dateApplied}, current_date)` })
+    .where(eq(applications.id, applicationId));
+}
+
+export const RoundSchema = z.object({
+  roundType: z.enum(ROUND_KEYS),
+  title: optText,
+  scheduledAt: z.preprocess(blank, z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Pick a date and time.").optional()),
+  outcome: z.enum(OUTCOME_KEYS),
+  difficulty: z.preprocess(blank, z.coerce.number().int().min(1).max(5).optional()),
+  topics: z.preprocess(
+    (v) => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : v),
+    z.array(z.string().max(60)).max(30).default([]),
+  ),
+  questions: optText,
+  performanceNotes: optText,
+  feedback: optText,
+  nextSteps: optText,
+});
+
+/**
+ * Adds (id null) or updates an interview round of one of the student's applications. Moves the
+ * application along the pipeline (an OA round → Online Assessment, an interview → Interview
+ * Scheduled, a finished interview → Interview Completed) and counts a finished round on the heatmap.
+ * Returns the round id. Used by the app, the API and the AI connector.
+ */
+export async function saveRoundFor(userId: string, id: string | null, applicationId: string, input: Record<string, unknown>): Promise<string> {
+  const v = RoundSchema.parse(input);
+  return withUser(userId, async (tx) => {
+    const [app] = await tx.select({ company: applications.company }).from(applications).where(eq(applications.id, applicationId));
+    if (!app) throw new Error("Not found");
+    const tz = (await today(tx)).tz;
+    const at = v.scheduledAt ? sql`(${v.scheduledAt}::timestamp at time zone ${tz})` : sql`null`;
+    const values = sql`
+      round_type = ${v.roundType}, title = ${v.title ?? null}, scheduled_at = ${at}, outcome = ${v.outcome},
+      difficulty = ${v.difficulty ?? null}, topics = ${textArray(v.topics)}, questions = ${v.questions ?? null},
+      performance_notes = ${v.performanceNotes ?? null}, feedback = ${v.feedback ?? null}, next_steps = ${v.nextSteps ?? null}`;
+
+    let roundId = id;
+    let wasDone = false;
+    if (id) {
+      const prev = await tx.execute<{ outcome: string }>(sql`select outcome from interview_rounds where id = ${id} and application_id = ${applicationId}`);
+      if (!prev.rows[0]) throw new Error("Not found");
+      wasDone = ["completed", "passed", "failed"].includes(prev.rows[0].outcome);
+      await tx.execute(sql`update interview_rounds set ${values} where id = ${id}`);
+    } else {
+      const r = await tx.execute<{ id: string }>(sql`
+        insert into interview_rounds (application_id, round_type) values (${applicationId}, ${v.roundType}) returning id`);
+      roundId = r.rows[0].id;
+      await tx.execute(sql`update interview_rounds set ${values} where id = ${roundId}`);
+    }
+
+    // Pipeline: the round implies how far the application has progressed.
+    const cat = roundMeta(v.roundType).category;
+    const stage: StatusKey =
+      cat === "screen" ? "recruiter_contacted" : cat === "assessment" ? "online_assessment" : "interview_scheduled";
+    if (v.outcome !== "cancelled") await advanceStatus(tx, applicationId, stage);
+
+    const done = ["completed", "passed", "failed"].includes(v.outcome);
+    if (done && (cat === "core" || cat === "final"))
+      await advanceStatus(tx, applicationId, "interview_completed");
+
+    // Completing a round counts on the heatmap (once per round).
+    if (done && !wasDone) {
+      const exists = await tx.execute(sql`select 1 from activities where interview_round_id = ${roundId}`);
+      if (!exists.rows.length) {
+        const isOa = roundMeta(v.roundType).category === "assessment";
+        const label = roundMeta(v.roundType).label;
+        const when = v.scheduledAt
+          ? sql`least(now(), (${v.scheduledAt}::timestamp at time zone ${tz}))`
+          : sql`now()`;
+        await tx.execute(sql`
+          insert into activities (type, title, occurred_at, application_id, interview_round_id, is_auto)
+          values (${isOa ? "assessment" : "interview"}, ${`${isOa ? "Completed" : "Attended"} ${label} at ${app.company}`},
+                  ${when}, ${applicationId}, ${roundId}, true)`);
+      }
+    }
+    return roundId!;
   });
 }

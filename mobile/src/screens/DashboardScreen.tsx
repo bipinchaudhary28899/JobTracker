@@ -1,15 +1,16 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, type Dashboard, type Notifications } from "../api";
+import { api, type Dashboard, type Notifications, type ProfileOverview } from "../api";
+import { questionChecklist } from "../application-questions";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { Heatmap } from "../components/Heatmap";
 import { useTabBarSpace } from "../components/TabBar";
 import { Text } from "../components/Typography";
-import { Button, Card, ErrorState, H1, IconButton, Loading, Muted, SectionTitle, StatusBadge } from "../components/ui";
+import { Button, Card, Chip, ErrorState, H1, IconButton, Loading, Muted, SectionTitle, StatusBadge } from "../components/ui";
 import { useNav } from "../nav";
-import { activityMeta, C, firstName, fmtDate, relDay, STATUSES } from "../theme";
+import { activityMeta, C, firstName, fmtDate, relDay, STATUSES, themed } from "../theme";
 import { useLoad } from "../useLoad";
 
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0);
@@ -31,11 +32,32 @@ function streakHeadline(s: Dashboard["streaks"]) {
 export function DashboardScreen() {
   const nav = useNav();
   const bottom = useTabBarSpace();
-  const { data: d, error, reload, refreshing, onRefresh } = useLoad(() => api<Dashboard>("/dashboard"), "Couldn't load your dashboard.");
+  // Heatmap year, like the web dashboard's year switcher (null = the current year).
+  const [year, setYear] = useState<number | null>(null);
+  const { data: d, error, reload, refreshing, onRefresh } = useLoad(
+    () => api<Dashboard>(year ? `/dashboard?year=${year}` : "/dashboard"),
+    "Couldn't load your dashboard.",
+  );
+  useEffect(() => { if (year !== null) reload(); }, [year, reload]);
   const [inbox, setInbox] = useState<Notifications | null>(null);
+  // Application questions still unanswered (a nudge until they're all done; "Later" hides it until next launch).
+  const [questions, setQuestions] = useState<{ answered: number; total: number } | null>(null);
+  const [questionsLater, setQuestionsLater] = useState(false);
 
+  // Inbox count: refreshed after the tab slide finishes, and only re-rendered when it changed.
+  const inboxKey = useRef<string | null>(null);
   useFocusEffect(useCallback(() => {
-    api<Notifications>("/notifications").then(setInbox).catch(() => setInbox(null));
+    const t = setTimeout(() => {
+      api<Notifications>("/notifications").then((n) => {
+        const k = JSON.stringify(n);
+        if (k !== inboxKey.current) { inboxKey.current = k; setInbox(n); }
+      }).catch(() => { inboxKey.current = null; setInbox(null); });
+      api<ProfileOverview>("/profile").then((o) => {
+        const c = questionChecklist(o.profile);
+        setQuestions((q) => (q && q.answered === c.answered && q.total === c.total ? q : { answered: c.answered, total: c.total }));
+      }).catch(() => {});
+    }, 280);
+    return () => clearTimeout(t);
   }, []));
 
   if (!d && error) return <ErrorState message={error} onRetry={reload} />;
@@ -83,6 +105,23 @@ export function DashboardScreen() {
           <IconButton icon="reminder" label="Inbox" badge={inbox?.unread} onPress={() => nav.navigate("Inbox")} />
         </View>
 
+        {questions && questions.answered < questions.total && !questionsLater ? (
+          <Card style={{ gap: 8, borderColor: C.primary + "55" }}>
+            <Text style={{ color: C.text, fontWeight: "700", fontSize: 15 }}>
+              {questions.answered === 0 ? "Answer the questions job forms ask, once" : `${questions.total - questions.answered} application questions left`}
+            </Text>
+            <Muted style={{ fontSize: 13 }}>CTC, notice, relocation, years with each skill… With all of them answered, your AI agent applies without stopping to ask you.</Muted>
+            <View style={{ height: 5, borderRadius: 3, backgroundColor: C.surface2, overflow: "hidden" }}>
+              <View style={{ height: 5, borderRadius: 3, backgroundColor: C.primary, width: `${Math.round((questions.answered / questions.total) * 100)}%` }} />
+            </View>
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+              <Button title="Answer now" small onPress={() => nav.navigate("ApplicationQuestions")} />
+              <Button title="Later" small variant="ghost" onPress={() => setQuestionsLater(true)} />
+              <Muted style={{ fontSize: 12, marginLeft: "auto" }}>{questions.answered} of {questions.total}</Muted>
+            </View>
+          </Card>
+        ) : null}
+
         <Card style={st.streak}>
           <View style={st.flame}><BrandIcon name="streak" size={26} color={C.warn} dot={s.activeToday ? C.primary : C.faint} /></View>
           <View style={{ flex: 1, gap: 2 }}>
@@ -123,6 +162,11 @@ export function DashboardScreen() {
               {d.month.contributions}{d.goals.monthlyActivity ? ` / ${d.goals.monthlyActivity}` : ""} this month
             </Muted>
           </View>
+          {d.years.length > 1 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 10 }}>
+              {d.years.map((y) => <Chip key={y} label={String(y)} active={d.year === y} onPress={() => setYear(y)} />)}
+            </ScrollView>
+          ) : null}
           <Heatmap days={d.heatmap} year={d.year} today={d.today} onLogForDay={(day) => nav.navigate("LogActivity", { day })} />
         </Card>
 
@@ -221,7 +265,7 @@ export function DashboardScreen() {
   );
 }
 
-const st = StyleSheet.create({
+const st = themed(() => ({
   streak: { flexDirection: "row", alignItems: "center", gap: 14, borderColor: "rgba(255,176,32,0.22)" },
   flame: {
     width: 48, height: 48, borderRadius: 14, backgroundColor: "rgba(255,176,32,0.10)", alignItems: "center",
@@ -236,4 +280,4 @@ const st = StyleSheet.create({
   pipeBar: { flexDirection: "row", height: 8, borderRadius: 4, overflow: "hidden", backgroundColor: C.surface2, gap: 2 },
   dueDot: { width: 8, height: 8, borderRadius: 4 },
   link: { color: C.primary, fontSize: 13, fontWeight: "600" },
-});
+}));

@@ -49,47 +49,51 @@
 }
 
 :root {
-  --signal: #00b85c;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --status-mix: 58%;
+  /* Light theme, "Paper & Emerald": warm paper instead of stark white, the Signal green deepened to
+     emerald so it reads on light backgrounds (text contrast 4.7:1 on paper, white on it 5.1:1). */
+  --signal: #12a35e;
+  --background: #f7f6f2;
+  --foreground: #16171a;
+  --card: #ffffff;
+  --card-foreground: #16171a;
+  --popover: #ffffff;
+  --popover-foreground: #16171a;
+  --primary: #0b7f49;
+  --primary-foreground: #ffffff;
+  --secondary: #efeee8;
+  --secondary-foreground: #16171a;
+  --muted: #efeee8;
+  --muted-foreground: #5f6168;
+  --accent: #e9f3ec;
+  --accent-foreground: #0b5e37;
+  --destructive: #c9353b;
+  --border: #e4e2da;
+  --input: #d9d6cc;
+  --ring: rgb(11 127 73 / 45%);
+  --chart-1: #0b7f49;
+  --chart-2: #2566c8;
+  --chart-3: #b36b00;
+  --chart-4: #7c4dcc;
+  --chart-5: #c9353b;
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-  --heat-0: oklch(0.93 0.004 270);
-  --heat-1: oklch(0.86 0.08 152);
-  --heat-2: oklch(0.74 0.13 152);
-  --heat-3: oklch(0.6 0.15 152);
-  --heat-4: oklch(0.48 0.14 152);
+  --sidebar: #fbfaf6;
+  --sidebar-foreground: #26272b;
+  --sidebar-primary: #0b7f49;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #edece6;
+  --sidebar-accent-foreground: #16171a;
+  --sidebar-border: #e7e5de;
+  --sidebar-ring: rgb(11 127 73 / 45%);
+  --heat-0: #eceae3;
+  --heat-1: #c3e7d0;
+  --heat-2: #85cfa4;
+  --heat-3: #3fae72;
+  --heat-4: #0b7f49;
 }
 
 .dark {
+  --status-mix: 100%;
   /* JobTracker brand: Ink #0A0A0A, Graphite #1C1C1E, Signal #2BFF88, Mist #EEEEEE */
   --signal: #2bff88;
   --background: #0a0a0a;
@@ -152,6 +156,8 @@
   .heat-3 { background-color: var(--heat-3); }
   .heat-4 { background-color: var(--heat-4); }
   .surface { min-width: 0; background: linear-gradient(180deg, oklch(1 0 0 / 2.5%), transparent 60%), var(--card); }
+  /* Status-coloured text: exact on dark; on light mixed toward the ink so pale hues stay readable. */
+  .status-ink { color: color-mix(in oklab, var(--status) var(--status-mix), var(--foreground)); }
   .scrollbar-thin { scrollbar-width: thin; }
 }
 
@@ -195,3 +201,86 @@
 }
 @keyframes jt-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes jt-cell { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: none; } }
+
+/* ------------------------------------------------------------------ Achievement badges
+   components/badge-3d.tsx. The badge tilts toward the pointer (--mx/--my, -1..1) in 3D;
+   earned badges carry a drop shadow, a sheen that sweeps across now and then and twinkles. */
+.bd-badge { perspective: 520px; color: var(--foreground); }
+.bd-tilt {
+  transform-style: preserve-3d;
+  transform: rotateX(calc(var(--my) * -16deg)) rotateY(calc(var(--mx) * 20deg));
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.bd-badge:hover .bd-tilt { transition-duration: 0.08s; }
+.bd-earned .bd-tilt svg { filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35)) drop-shadow(0 1px 1px rgb(0 0 0 / 0.3)); }
+.bd-earned.bd-diamond .bd-tilt svg { filter: drop-shadow(0 0 14px rgb(98 212 255 / 0.35)) drop-shadow(0 6px 10px rgb(0 0 0 / 0.35)); }
+.bd-earned.bd-gold .bd-tilt svg { filter: drop-shadow(0 0 12px rgb(242 194 48 / 0.22)) drop-shadow(0 6px 10px rgb(0 0 0 / 0.35)); }
+.bd-locked { opacity: 0.7; }
+/* On the light theme the graphite locked badges sit lighter so they don't look like holes in the page. */
+html:not(.dark) .bd-locked { opacity: 0.42; }
+/* Light theme: no heavy dark shadow under badges; a soft warm lift instead (the ground ellipse fades too). */
+html:not(.dark) .bd-earned .bd-tilt svg,
+html:not(.dark) .bd-earned.bd-gold .bd-tilt svg,
+html:not(.dark) .bd-earned.bd-diamond .bd-tilt svg { filter: drop-shadow(0 3px 6px rgb(60 50 30 / 0.10)); }
+html:not(.dark) .bd-ground { opacity: 0.18; }
+html:not(.dark) .bd-side-end { stop-color: var(--bd-lo); }
+html:not(.dark) .bd-locked .bd-tilt svg { filter: saturate(0.4) brightness(1.25); }
+.bd-locked .bd-tilt svg { filter: saturate(0.6); }
+.bd-sheen-move { transform: translateX(calc(var(--mx) * 30px)); transition: transform 0.25s ease-out; }
+.bd-sheen { transform-box: view-box; }
+.bd-twinkle { transform-box: fill-box; transform-origin: center; opacity: 0.85; }
+@media (prefers-reduced-motion: no-preference) {
+  .bd-earned .bd-sheen { animation: bd-sweep 5.5s ease-in-out infinite; }
+  .bd-twinkle { animation: bd-twinkle 2.8s ease-in-out infinite; }
+  .bd-pop { animation: bd-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both; animation-delay: var(--bd-delay, 0s); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bd-tilt { transform: none; }
+}
+@keyframes bd-sweep {
+  0%, 62% { translate: -80px 0; }
+  100% { translate: 110px 0; }
+}
+@keyframes bd-twinkle {
+  0%, 100% { transform: scale(0.3) rotate(0deg); opacity: 0.2; }
+  50% { transform: scale(1) rotate(45deg); opacity: 1; }
+}
+@keyframes bd-pop { from { transform: scale(0.6) translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ------------------------------------------------------------------ Loader
+   components/jt-loader.tsx: the J draws, holds, then erases on a 1.6s loop; the dot pulses and pings. */
+.jt-loader { color: var(--foreground); }
+.jt-loader-bar, .jt-loader-curl { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.jt-loader-dot, .jt-loader-ring { transform-box: fill-box; transform-origin: center; }
+.jt-loader-ring { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .jt-loader-bar { animation: jt-load-bar 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+  .jt-loader-curl { animation: jt-load-curl 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+  .jt-loader-dot { animation: jt-load-dot 1.6s cubic-bezier(0.34, 1.56, 0.64, 1) infinite; }
+  .jt-loader-ring { animation: jt-load-ring 1.6s ease-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jt-loader-dot { animation: jt-load-fade 1.4s ease-in-out infinite; }
+}
+@keyframes jt-load-bar {
+  0% { stroke-dashoffset: 1; }
+  22%, 70% { stroke-dashoffset: 0; }
+  92%, 100% { stroke-dashoffset: -1; }
+}
+@keyframes jt-load-curl {
+  0%, 14% { stroke-dashoffset: 1; }
+  42%, 74% { stroke-dashoffset: 0; }
+  96%, 100% { stroke-dashoffset: -1; }
+}
+@keyframes jt-load-dot {
+  0%, 38% { transform: scale(0); }
+  50%, 80% { transform: scale(1); }
+  96%, 100% { transform: scale(0); }
+}
+@keyframes jt-load-ring {
+  0%, 48% { transform: scale(1); opacity: 0; }
+  54% { opacity: 0.6; }
+  80%, 100% { transform: scale(2.8); opacity: 0; }
+}
+@keyframes jt-load-fade { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }

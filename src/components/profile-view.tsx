@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { Check, Copy, ExternalLink, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { type ReactNode, useState, useTransition } from "react";
+import { Check, Copy, ExternalLink, Loader2, Pencil, Plus, Share2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { ApplicationQuestionsCard } from "@/components/application-questions";
 import { BrandIcon, type BrandIconName } from "@/components/brand-icons";
 import { NativeSelect } from "@/components/native-select";
+import { ShareDialog } from "@/components/share-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,8 +18,9 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { saveCandidateProfile } from "@/lib/actions";
+import { questionChecklist } from "@/lib/application-questions";
 import {
-  COMMON_QUESTIONS, PROFILE_WORK_MODES, SEARCH_STATUSES, completeness, kitFacts, searchStatusLabel,
+  COMMON_QUESTIONS, MAX_ANSWERS, PROFILE_WORK_MODES, SEARCH_STATUSES, completeness, kitFacts, searchStatusLabel,
   type CandidateProfile, type ProfileAnswer,
 } from "@/lib/candidate-profile";
 import type { ProfileOverview } from "@/lib/profile";
@@ -108,9 +111,26 @@ function Empty({ children, onClick, cta }: { children: React.ReactNode; onClick:
   );
 }
 
-export function ProfileView({ overview, trackLabel }: { overview: ProfileOverview; trackLabel: string }) {
+export type ProfileSection = "overview" | "resumes" | "answers";
+const SECTIONS: { key: ProfileSection; label: string; href: string }[] = [
+  { key: "overview", label: "Overview", href: "/profile" },
+  { key: "resumes", label: "Resumes", href: "/profile?tab=resumes" },
+  { key: "answers", label: "Saved answers", href: "/profile?tab=answers" },
+];
+
+export function ProfileView({ overview, trackLabel, section: initialSection = "overview", resumes, resumeCount, badges }: {
+  overview: ProfileOverview; trackLabel: string; section?: ProfileSection;
+  /** The Resumes section (rendered by the page). */
+  resumes: ReactNode; resumeCount: number;
+  /** The Top badges strip, streamed in by the page (it shows a loader until the badges are ready). */
+  badges: ReactNode;
+}) {
+  // All three sections are on the page already: switching tabs is instant, and the URL follows
+  // (replaceState) so a section can still be linked to and survives a reload.
+  const [section, setSection] = useState<ProfileSection>(initialSection);
   const { user, profile: p, stats, platforms } = overview;
   const [editing, setEditing] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const initials = user.name.split(" ").map((s) => s[0]).slice(0, 2).join("").toUpperCase();
   const headline = p.headline || [p.currentTitle, p.currentCompany].filter(Boolean).join(" at ");
   const done = completeness(p);
@@ -179,7 +199,10 @@ export function ProfileView({ overview, trackLabel }: { overview: ProfileOvervie
               )}
             </div>
           </div>
-          <Button variant="outline" onClick={() => setEditing(true)} className="self-start"><Pencil /> Edit profile</Button>
+          <div className="flex gap-2 self-start">
+            <Button onClick={() => setSharing(true)}><Share2 /> Share my journey</Button>
+            <Button variant="outline" onClick={() => setEditing(true)}><Pencil /> Edit profile</Button>
+          </div>
         </div>
         {done.percent < 100 && (
           <div className="relative mt-5 flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:gap-4">
@@ -191,6 +214,39 @@ export function ProfileView({ overview, trackLabel }: { overview: ProfileOvervie
           </div>
         )}
       </section>
+
+      <nav aria-label="Profile sections" role="tablist" className="flex gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {SECTIONS.map((t) => {
+          const count = t.key === "resumes" ? resumeCount : t.key === "answers" ? p.answers.length : null;
+          return (
+            <a
+              key={t.key}
+              href={t.href}
+              role="tab"
+              aria-selected={section === t.key}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // let "open in new tab" work
+                e.preventDefault();
+                setSection(t.key);
+                window.history.replaceState(window.history.state, "", t.href);
+              }}
+              className={cn(
+                "flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors",
+                section === t.key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t.label}
+              {count !== null && <span className="rounded-full bg-accent px-1.5 text-[11px] tabular-nums text-muted-foreground">{count}</span>}
+            </a>
+          );
+        })}
+      </nav>
+
+      <div role="tabpanel" hidden={section !== "resumes"}>{resumes}</div>
+      <div role="tabpanel" hidden={section !== "answers"}><AnswersSection profile={p} /></div>
+
+      <div role="tabpanel" hidden={section !== "overview"} className="space-y-4">
+      {badges}
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 [&>*]:min-w-0">
         {tiles.map((t) => (
@@ -229,7 +285,6 @@ export function ProfileView({ overview, trackLabel }: { overview: ProfileOvervie
             )}
           </Card>
 
-          <AnswersCard answers={p.answers} />
         </div>
 
         <div className="space-y-4">
@@ -311,7 +366,9 @@ export function ProfileView({ overview, trackLabel }: { overview: ProfileOvervie
           </p>
         </div>
       </div>
+      </div>
 
+      <ShareDialog open={sharing} onOpenChange={setSharing} />
       <EditProfileDialog open={editing} onOpenChange={setEditing} name={user.name} profile={p} />
     </div>
   );
@@ -319,18 +376,42 @@ export function ProfileView({ overview, trackLabel }: { overview: ProfileOvervie
 
 // ---------------------------------------------------------------- saved answers
 
-function AnswersCard({ answers: initial }: { answers: ProfileAnswer[] }) {
-  const [answers, setAnswers] = useState(initial);
+/** The standard application questions, then the student's own saved answers, sharing one copy of the profile. */
+function AnswersSection({ profile }: { profile: CandidateProfile }) {
+  const [p, setP] = useState(profile);
+  // A server refresh brings a new profile: take it (React's "adjust state when a prop changes").
+  const [seen, setSeen] = useState(profile);
+  if (seen !== profile) {
+    setSeen(profile);
+    setP(profile);
+  }
+  const used = questionChecklist(p).usedAnswers;
+  return (
+    <div className="space-y-4">
+      <ApplicationQuestionsCard profile={p} onSaved={(patch) => setP((prev) => ({ ...prev, ...patch }) as CandidateProfile)} />
+      <AnswersCard answers={p.answers} hidden={used} onChange={(answers) => setP((prev) => ({ ...prev, answers }))} />
+    </div>
+  );
+}
+
+function AnswersCard({ answers, hidden, onChange }: {
+  answers: ProfileAnswer[];
+  /** Answers shown in Application questions instead (indexes into answers). */
+  hidden: Set<number>;
+  onChange: (answers: ProfileAnswer[]) => void;
+}) {
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const [draft, setDraft] = useState<ProfileAnswer>({ q: "", a: "" });
   const [pending, start] = useTransition();
-  const unused = COMMON_QUESTIONS.filter((q) => !answers.some((a) => a.q.toLowerCase() === q.toLowerCase()));
+  // Starters the Application questions list doesn't already cover (notice, CTC, experience, relocation, why change).
+  const unused = COMMON_QUESTIONS.filter((q) =>
+    !/notice|ctc|experience|relocat|looking for a change/i.test(q) && !answers.some((a) => a.q.toLowerCase() === q.toLowerCase()));
 
   const persist = (next: ProfileAnswer[], message: string) =>
     start(async () => {
       const r = await saveCandidateProfile({ answers: next });
       if (r.ok) {
-        setAnswers(next);
+        onChange(next);
         setEditing(null);
         toast.success(message);
       } else toast.error(r.fieldErrors?.answers?.[0] ?? r.error);
@@ -346,7 +427,7 @@ function AnswersCard({ answers: initial }: { answers: ProfileAnswer[] }) {
       className="space-y-2 rounded-lg border border-border bg-accent/20 p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        const item = { q: draft.q.trim(), a: draft.a.trim() };
+        const item: ProfileAnswer = { ...(draft.key ? { key: draft.key } : {}), q: draft.q.trim(), a: draft.a.trim() };
         if (!item.q) return toast.error("Add the question.");
         const next = editing === "new" ? [...answers, item] : answers.map((x, i) => (i === editing ? item : x));
         persist(next, editing === "new" ? "Answer saved" : "Answer updated");
@@ -369,17 +450,17 @@ function AnswersCard({ answers: initial }: { answers: ProfileAnswer[] }) {
 
   return (
     <Card
-      title="Saved answers"
-      description="Write the answers you keep retyping once, then copy them into any application."
-      action={editing === null && answers.length < 50 && (
+      title="Your own answers"
+      description="Anything else you keep retyping (why this company, a project you're proud of), ready to copy into any application."
+      action={editing === null && answers.length < MAX_ANSWERS && (
         <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => open("new")}><Plus className="size-3.5" /> Add</Button>
       )}
     >
       <div className="space-y-3">
-        {answers.length > 0 && (
+        {answers.some((_, i) => !hidden.has(i)) && (
           <ul className="divide-y divide-border rounded-lg border border-border">
             {answers.map((a, i) =>
-              editing === i ? (
+              hidden.has(i) ? null : editing === i ? (
                 <li key={i} className="p-2">{form}</li>
               ) : (
                 <li key={i} className="group flex gap-3 px-3 py-3">

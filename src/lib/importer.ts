@@ -5,7 +5,7 @@ import { applications, portals, resumeVersions } from "@/db/schema";
 import { SUBMITTED } from "@/lib/constants";
 import { parseCsv } from "@/lib/csv";
 import {
-  dedupeKey, matchPortal, MAX_IMPORT_ROWS, normalizeRow, urlHost, type ColumnMapping, type ImportRow, type RowResult,
+  dedupeKey, findSamePortal, MAX_IMPORT_ROWS, normalizeRow, urlHost, type ColumnMapping, type ImportRow, type RowResult,
 } from "@/lib/import-map";
 
 export type ImportResult =
@@ -35,16 +35,16 @@ export async function importApplications(userId: string, csvText: string, mappin
     ).rows;
     const seen = new Set(existing.map((e) => dedupeKey({ company: e.company, title: e.title, dateApplied: e.d, jobUrl: e.job_url })));
 
-    const portalList = await tx.select({ id: portals.id, name: portals.name, ats: portals.ats }).from(portals);
+    const portalList = await tx.select({ id: portals.id, name: portals.name, url: portals.url, ats: portals.ats }).from(portals);
     const resumeIds = new Map(
       (await tx.select({ id: resumeVersions.id, name: resumeVersions.name }).from(resumeVersions)).map((r) => [r.name.toLowerCase(), r.id]),
     );
     let portalsCreated = 0;
     const portalFor = async (name: string, url: string | null) => {
-      const hit = matchPortal(portalList, name);
+      const hit = findSamePortal(portalList, name, url);
       if (hit) return hit.id;
       const [p] = await tx.insert(portals).values({ name, url, category: "Other" }).returning({ id: portals.id });
-      portalList.push({ id: p.id, name, ats: null });
+      portalList.push({ id: p.id, name, url, ats: null });
       portalsCreated++;
       return p.id;
     };

@@ -1,3 +1,4 @@
+import { AppPromo } from "@/components/app-promo";
 import { AppShell } from "@/components/app-shell";
 import { QuickActionsProvider } from "@/components/quick-actions";
 import { requireUser } from "@/lib/auth/session";
@@ -14,6 +15,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     <QuickActionsProvider options={options} today={profile.today} track={profile.track}>
       <AppShell user={{ name: profile.name, email: profile.email, avatarUrl: profile.avatarUrl }} inbox={inbox} admin={profile.role === "admin"}>
         {children}
+        <AppPromo />
       </AppShell>
     </QuickActionsProvider>
   );

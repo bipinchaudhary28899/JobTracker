@@ -16,8 +16,8 @@ const HEADINGS = {
   updated: { title: "We've updated our privacy notice", lead: "Please read what changed and agree to keep using JobTracker." },
 } as const;
 
-export function ConsentForm({ mode, name, email, hasPassword, next, contactEmail }: {
-  mode: keyof typeof HEADINGS; name: string; email: string; hasPassword: boolean; next: string; contactEmail: string | null;
+export function ConsentForm({ mode, name, email, next, contactEmail }: {
+  mode: keyof typeof HEADINGS; name: string; email: string; next: string; contactEmail: string | null;
 }) {
   const [state, action, pending] = useActionState<PrivacyState, FormData>(acceptPrivacy, undefined);
   const [agreed, setAgreed] = useState(false);
@@ -64,8 +64,6 @@ export function ConsentForm({ mode, name, email, hasPassword, next, contactEmail
                 <a href="/api/backup" download><BrandIcon name="download" dot={false} /> Download my data</a>
               </Button>
               <DeleteAccountDialog
-                hasPassword={hasPassword}
-                email={email}
                 trigger={<Button variant="outline" size="sm" className="border-destructive/40 text-destructive hover:bg-destructive/10">Delete account</Button>}
               />
               <form action={logout}><Button type="submit" variant="ghost" size="sm">Sign out</Button></form>

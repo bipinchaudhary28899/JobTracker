@@ -1,6 +1,15 @@
 // Design tokens and domain constants (mirrors the web app's src/lib/constants.ts and tracks.ts).
 
-export const C = {
+import { Appearance, StyleSheet } from "react-native";
+import * as SecureStore from "expo-secure-store";
+
+// ---- Themes. Dark is the JobTracker brand (Ink, Graphite, Signal, Mist). Light is "Paper & Emerald"
+// (same as the web app): warm paper instead of stark white, the Signal green deepened to emerald so
+// text and buttons keep their contrast (4.7:1 on paper; white on emerald 5.1:1).
+export type Scheme = "dark" | "light";
+export type ThemePref = Scheme | "system";
+
+const DARK = {
   bg: "#0A0A0A", // Ink
   surface: "#1C1C1E", // Graphite
   surface2: "#262628",
@@ -16,6 +25,100 @@ export const C = {
   bar: "#141416",
   inputBorder: "rgba(238,238,238,0.14)",
 };
+const LIGHT: typeof DARK = {
+  bg: "#F7F6F2", // Paper
+  surface: "#FFFFFF",
+  surface2: "#EFEEE8",
+  border: "rgba(22,23,26,0.09)",
+  text: "#16171A", // Ink
+  muted: "#5F6168",
+  primary: "#0B7F49", // Emerald
+  primaryText: "#FFFFFF",
+  danger: "#C9353B",
+  warn: "#A65F00",
+  info: "#2566C8",
+  faint: "#8A8C93",
+  bar: "#FFFFFF",
+  inputBorder: "rgba(22,23,26,0.16)",
+};
+const HEAT_DARK = ["#1C1C1E", "#123F25", "#187440", "#22B262", "#2BFF88"];
+const HEAT_LIGHT = ["#ECEAE3", "#C3E7D0", "#85CFA4", "#3FAE72", "#0B7F49"];
+
+const PREF_KEY = "jt_theme";
+const readPref = (): ThemePref => {
+  try {
+    const v = SecureStore.getItem(PREF_KEY);
+    return v === "light" || v === "dark" || v === "system" ? v : "dark";
+  } catch {
+    return "dark";
+  }
+};
+const resolve = (pref: ThemePref): Scheme => (pref === "system" ? (Appearance.getColorScheme() === "light" ? "light" : "dark") : pref);
+
+let pref: ThemePref = readPref();
+let scheme: Scheme = resolve(pref);
+/** Bumped on every switch; themed() styles rebuild when it changes. */
+let version = 0;
+
+/** The live colour tokens. Mutated in place on a theme switch, so `C.text` read at render is current. */
+export const C = { ...(scheme === "light" ? LIGHT : DARK) };
+/** Heatmap greens from empty to busiest (mutated in place like C). */
+export const HEAT = [...(scheme === "light" ? HEAT_LIGHT : HEAT_DARK)];
+
+export const getScheme = () => scheme;
+export const getThemePref = () => pref;
+export const themeVersion = () => version;
+
+/** Applies a theme (saving the choice); returns true if the colours changed. */
+export function setThemePref(next: ThemePref, opts: { save?: boolean } = {}) {
+  pref = next;
+  if (opts.save !== false) {
+    try { SecureStore.setItem(PREF_KEY, next); } catch {}
+  }
+  const s = resolve(next);
+  if (s === scheme && version > 0) return false;
+  if (s === scheme && version === 0 && C.bg === (s === "light" ? LIGHT : DARK).bg) return false;
+  scheme = s;
+  Object.assign(C, s === "light" ? LIGHT : DARK);
+  HEAT.splice(0, HEAT.length, ...(s === "light" ? HEAT_LIGHT : HEAT_DARK));
+  version++;
+  return true;
+}
+
+/**
+ * A status or tier colour used as text: exact on dark; on light, blended 42% toward the ink so pale
+ * hues (Resume Viewed blue, Assessment yellow, Platinum) stay readable on paper. Same as the web.
+ */
+export function ink(hex: string) {
+  if (scheme !== "light" || !/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  const a = parseInt(hex.slice(1), 16);
+  const b = parseInt(C.text.slice(1), 16);
+  const mix = (sh: number) => Math.round(((a >> sh) & 255) * 0.58 + ((b >> sh) & 255) * 0.42);
+  return "#" + [16, 8, 0].map((sh) => mix(sh).toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * StyleSheet.create, but rebuilt whenever the theme changes. Use it for any styles that read C at
+ * module level: `const st = themed(() => ({ row: { backgroundColor: C.surface } }))`.
+ */
+type StyleInput = Parameters<typeof StyleSheet.create>[0];
+export function themed<T extends StyleInput>(make: () => T): Readonly<T> {
+  let cache: Readonly<T> | null = null;
+  let builtAt = -1;
+  const get = () => {
+    if (!cache || builtAt !== version) {
+      cache = StyleSheet.create(make());
+      builtAt = version;
+    }
+    return cache;
+  };
+  return new Proxy({} as Readonly<T>, {
+    get: (_t, key) => (get() as Record<string | symbol, unknown>)[key],
+    has: (_t, key) => key in (get() as object),
+    ownKeys: () => Reflect.ownKeys(get() as object),
+    getOwnPropertyDescriptor: (_t, key) => ({ ...Object.getOwnPropertyDescriptor(get() as object, key), configurable: true }),
+  });
+}
 
 /** Inter Tight: bold for headings (tight tracking), regular for body. */
 export const F = {
@@ -25,7 +128,6 @@ export const F = {
   bold: "InterTight_700Bold",
 };
 
-export const HEAT = ["#1C1C1E", "#123F25", "#187440", "#22B262", "#2BFF88"];
 
 /** Same thresholds as the web heatmap: 0, 1, 2–3, 4–6, 7+. */
 export function heatLevel(n: number) {
@@ -99,7 +201,7 @@ export const OUTCOMES: Record<string, { label: string; color: string }> = {
 
 export const fmtDate = (iso: string | null | undefined, withYear = false) =>
   iso
-    ? new Date(iso.length === 10 ? iso + "T00:00:00Z" : iso).toLocaleDateString("en-US", {
+    ? (iso.length === 10 ? new Date(iso + "T00:00:00Z") : parseTs(iso)).toLocaleDateString("en-US", {
         month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}), ...(iso.length === 10 ? { timeZone: "UTC" } : {}),
       })
     : "—";
@@ -120,7 +222,22 @@ export function relDay(day: string, today: string) {
   return new Date(day + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-export const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+/**
+ * Parses a timestamp from the server. Besides ISO 8601 it accepts Postgres's text form
+ * ("2026-12-05 22:56:52.342657+05:30"), which Hermes can't parse on its own (space separator,
+ * microseconds, "+05" offsets), so dates never show as "Invalid Date".
+ */
+export function parseTs(v: string | null | undefined): Date {
+  if (!v) return new Date(NaN);
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)(?:\.(\d+))?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i.exec(v.trim());
+  if (!m) return new Date(v);
+  const [, d, t, frac, tz] = m;
+  const ms = frac ? `.${(frac + "000").slice(0, 3)}` : "";
+  const zone = !tz ? "" : /^z$/i.test(tz) ? "Z" : tz.length === 3 ? `${tz}:00` : tz.includes(":") ? tz : `${tz.slice(0, 3)}:${tz.slice(3)}`;
+  return new Date(`${d}T${t.length === 5 ? `${t}:00` : t}${ms}${zone}`);
+}
+
+export const fmtTime = (iso: string) => parseTs(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 export const initials = (name: string) =>
   name.trim().split(/\s+/).map((p) => p[0] ?? "").slice(0, 2).join("").toUpperCase() || "?";

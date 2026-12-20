@@ -35,7 +35,7 @@ function boot({ settings, token = "tkn", tabsGranted = true, failVisits = false 
   const calls = { tabsGet: 0 };
   const ev = {
     onActivated: event(), onUpdated: event(), onInstalled: event(), onStartup: event(),
-    onRemoved: event(), onChanged: event(),
+    onRemoved: event(), onChanged: event(), onMessage: event(),
   };
   const chrome = {
     storage: {
@@ -84,7 +84,7 @@ function boot({ settings, token = "tkn", tabsGranted = true, failVisits = false 
       contains: async (q) => (q.permissions ? tabsGranted : true),
       onRemoved: ev.onRemoved,
     },
-    runtime: { onInstalled: ev.onInstalled, onStartup: ev.onStartup },
+    runtime: { id: "jt-ext", onInstalled: ev.onInstalled, onStartup: ev.onStartup, onMessage: ev.onMessage },
   };
   const fakeFetch = async (url, init = {}) => {
     fetches.push({ url, method: init.method || "GET", body: init.body || "" });
@@ -123,6 +123,7 @@ test("listeners are registered at the top level (MV3)", () => {
   assert.equal(bg.ev.onActivated.fns.length, 1);
   assert.equal(bg.ev.onUpdated.fns.length, 1);
   assert.equal(bg.ev.onRemoved.fns.length, 1);
+  assert.equal(bg.ev.onMessage.fns.length, 1, "popup requests (saved-login fill)");
 });
 
 test("off by default: tab events do nothing at all", async () => {

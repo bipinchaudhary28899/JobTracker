@@ -5,7 +5,6 @@ import { useActionState, useState, useTransition } from "react";
 import { Loader2, LogOut, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { BrandIcon } from "@/components/brand-icons";
-import { PasswordInput } from "@/components/password-input";
 import { Row, Section } from "@/components/settings-form";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
@@ -22,10 +21,10 @@ function Errors({ errors }: { errors?: string[] }) {
 }
 
 /**
- * Deleting the account: the DPDP Act's withdrawal of consent and erasure in one step. Password
- * accounts re-enter their password; Google-only accounts type their email.
+ * Deleting the account: the DPDP Act's withdrawal of consent and erasure in one step. Everyone
+ * confirms by typing their registered email from memory (Google accounts have no password).
  */
-export function DeleteAccountDialog({ hasPassword, email, trigger }: { hasPassword: boolean; email: string; trigger?: React.ReactNode }) {
+export function DeleteAccountDialog({ trigger }: { trigger?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState<PrivacyState, FormData>(deleteMyAccount, undefined);
   const fe = state?.fieldErrors ?? {};
@@ -45,20 +44,12 @@ export function DeleteAccountDialog({ hasPassword, email, trigger }: { hasPasswo
                 security log of sign-ins stays, as the law requires.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <div className="my-4 space-y-1.5">
-              {hasPassword ? (
-                <>
-                  <Label htmlFor="delete-password">Your password</Label>
-                  <PasswordInput id="delete-password" name="password" autoComplete="current-password" />
-                  <Errors errors={fe.password} />
-                </>
-              ) : (
-                <>
-                  <Label htmlFor="delete-confirm">Type <span className="font-mono">{email}</span> to confirm</Label>
-                  <Input id="delete-confirm" name="confirm" autoComplete="off" spellCheck={false} />
-                  <Errors errors={fe.confirm} />
-                </>
-              )}
+            <div className="my-4 space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="delete-confirm">Type your registered email to confirm</Label>
+                <Input id="delete-confirm" name="confirm" type="email" autoComplete="off" spellCheck={false} placeholder="you@example.com" />
+                <Errors errors={fe.confirm} />
+              </div>
               {state?.error && <p className="text-xs text-destructive">{state.error}</p>}
             </div>
             <AlertDialogFooter>
@@ -176,7 +167,7 @@ export function PrivacySettingsCard({ overview, contactEmail }: { overview: Priv
         <div className="rounded-lg border border-destructive/30 p-4">
           <p className="text-sm font-medium">Delete account</p>
           <p className="mt-0.5 text-xs text-muted-foreground">Withdraws your consent and erases your account and everything in it, right away.</p>
-          <div className="mt-3"><DeleteAccountDialog hasPassword={overview.hasPassword} email={overview.email} /></div>
+          <div className="mt-3"><DeleteAccountDialog /></div>
         </div>
       </div>
     </Section>

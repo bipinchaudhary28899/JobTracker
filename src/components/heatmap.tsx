@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { CalendarPlus, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,18 @@ export function Heatmap({
   today: string;
   streaks: { current: number; longest: number; totalActiveDays: number };
 }) {
+  // On narrow screens the year scrolls sideways: open on the current month at the right edge
+  // (like LeetCode), or at December for past years, instead of January.
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = strip.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    const cell = el.querySelector<HTMLElement>("[data-today]");
+    const box = el.getBoundingClientRect();
+    el.scrollLeft = cell
+      ? Math.max(0, el.scrollLeft + cell.getBoundingClientRect().right - box.right + 32)
+      : el.scrollWidth;
+  }, [year, today]);
   const byDate = useMemo(() => new Map(days.map((d) => [d.date, d])), [days]);
   const { openActivity } = useQuickActions();
 
@@ -122,7 +134,7 @@ export function Heatmap({
         </div>
       </div>
 
-      <div className="mt-5 overflow-x-auto pb-1 scrollbar-thin" onMouseLeave={() => setTip(null)} onScroll={() => setTip(null)}>
+      <div ref={strip} className="mt-5 overflow-x-auto pb-1 scrollbar-thin" onMouseLeave={() => setTip(null)} onScroll={() => setTip(null)}>
         <div className="min-w-[700px]">
           <div className="grid gap-[3px] pl-8 text-[11px] text-muted-foreground" style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}>
             {weeks.map((_, c) => (
@@ -156,6 +168,7 @@ export function Heatmap({
                             "aspect-square rounded-[3px] outline-none transition-transform hover:scale-125 hover:ring-1 hover:ring-foreground/40 focus-visible:ring-2 focus-visible:ring-ring",
                             date === today && "ring-1 ring-primary",
                           )}
+                          data-today={date === today ? "" : undefined}
                         />
                       )
                     ) : (

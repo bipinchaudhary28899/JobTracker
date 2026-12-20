@@ -3,6 +3,8 @@ import { eq, sql, type SQL } from "drizzle-orm";
 import { withUser, type Tx } from "@/db";
 import { users } from "@/db/schema";
 import { statusMeta } from "@/lib/constants";
+import { setApplicationStatusFor } from "@/lib/mutations";
+import { referralJobsTx } from "@/lib/referrals";
 import {
   reminderColumns, reminderSettingsOf, type NotificationAction, type ReminderGroup, type ReminderKind,
   type ReminderSettings,
@@ -207,6 +209,55 @@ async function compute(tx: Tx, c: Ctx): Promise<Omit<Reminder, "read">[]> {
     }
   }
 
+  // Contact follow-ups (Contacts screen), shown with the application follow-ups.
+  if (s.followUps) {
+    const rows = (
+      await tx.execute<{ id: string; name: string; company: string | null; referral_status: string; d: string; due: string; app: string | null }>(sql`
+        select c.id, c.name, c.company, c.referral_status, to_char(c.next_follow_up, 'YYYY-MM-DD') as d,
+               ${dueAt(sql`c.next_follow_up`)} as due, c.application_id as app
+        from contacts c
+        where c.next_follow_up is not null and c.next_follow_up <= ${today}::date + 1
+          and c.referral_status not in ('referred', 'declined')
+        order by c.next_follow_up limit 200`)
+    ).rows;
+    for (const r of rows) {
+      const late = dayDiff(today, r.d);
+      const when = late > 0 ? `${plural(late, "day")} overdue` : late === 0 ? "due today" : "due tomorrow";
+      const ask = r.referral_status === "to_ask" ? "Ask for a referral" : r.referral_status === "asked" ? "Referral asked" : "Follow up";
+      out.push({
+        key: `contact:${r.id}:${r.d}`,
+        kind: "contact",
+        title: `Follow up with ${r.name}${r.company ? ` (${r.company})` : ""}`,
+        body: `${ask} · ${when}`,
+        dueAt: r.due,
+        group: groupFor(r.d, today),
+        applicationId: r.app,
+      });
+    }
+  }
+
+  // Referrals: apply with a referral you got, thank the others, stop waiting, nudge, ask more people.
+  if (s.followUps) {
+    const { jobs } = await referralJobsTx(tx);
+    for (const j of jobs) {
+      const anchor = j.referees[0]?.referralId;
+      if (!anchor) continue;
+      for (const t of j.todo) {
+        const ids = "referralIds" in t ? t.referralIds : "referralId" in t ? [t.referralId] : [anchor];
+        const urgent = t.kind === "apply_via_link" || t.kind === "apply_anyway";
+        out.push({
+          key: `referral:${t.kind}:${ids[0]}:${ids.length}`,
+          kind: "referral",
+          title: `${j.company}${j.role ? ` · ${j.role}` : ""}`,
+          body: t.text,
+          dueAt: null,
+          group: urgent || t.kind === "thank" ? "today" : "upcoming",
+          applicationId: j.applicationId,
+        });
+      }
+    }
+  }
+
   if (s.dailyGoal && c.counted.length) {
     const [{ n }] = (
       await tx.execute<{ n: number }>(sql`
@@ -261,12 +312,23 @@ export async function getInbox(userId: string) {
   return withUser(userId, inbox);
 }
 
-/** Marks reminders read, dismisses them, or snoozes them for a day. */
+/** Marks reminders read, dismisses them, snoozes them for a day, or closes quiet applications. */
 export async function applyNotificationAction(userId: string, a: NotificationAction) {
+  if (a.action === "close_quiet") {
+    // "Mark No Response": only applications still waiting (applied / resume viewed) are closed,
+    // through the normal status change so the history and side effects match the app.
+    const ids = [...new Set(a.keys.map((k) => k.split(":")[1]))];
+    const waiting = await withUser(userId, async (tx) =>
+      (await tx.execute<{ id: string }>(sql`select id from applications where id in (${list(ids)}) and status in ('applied', 'resume_viewed')`)).rows.map((r) => r.id));
+    for (const id of waiting) await setApplicationStatusFor(userId, id, "no_response");
+  }
   await withUser(userId, async (tx) => {
     let keys: string[];
     let action: "read" | "dismiss" | "snooze";
-    if (a.action === "read_all") {
+    if (a.action === "close_quiet") {
+      keys = a.keys; // closed above; the reminders go away
+      action = "dismiss";
+    } else if (a.action === "read_all") {
       keys = (await inbox(tx)).items.filter((i) => !i.read).map((i) => i.key);
       action = "read";
     } else {

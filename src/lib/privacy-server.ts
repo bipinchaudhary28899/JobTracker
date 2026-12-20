@@ -7,7 +7,8 @@ import { ACCESS_EVENT_LABELS, PRIVACY_NOTICE_VERSION } from "@/lib/privacy";
 
 export type AccessEvent =
   | "sign_up" | "sign_in" | "google_sign_in" | "app_sign_in"
-  | "consent_given" | "nominee_changed" | "data_exported" | "account_deleted";
+  | "consent_given" | "nominee_changed" | "data_exported" | "account_deleted"
+  | "portal_login_filled" | "portal_password_saved";
 
 async function requestMeta() {
   try {

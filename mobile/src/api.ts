@@ -147,6 +147,8 @@ export type Me = {
   options: { portals: { id: string; name: string }[]; resumes: { id: string; name: string }[] };
   /** Missing on servers older than 1.3.0. */
   privacy?: { consentRequired: boolean; version: string; noticePath: string };
+  /** Missing on servers older than 1.5.0. */
+  account?: { admin: boolean; plan: "free" | "premium" };
 };
 
 /** The server's privacy notice, in English or Hindi. */
@@ -177,6 +179,7 @@ export type Application = {
   dateApplied: string | null; nextFollowUp: string | null; portalId: string | null; portalName: string | null;
   salaryMinLpa: number | null; salaryMaxLpa: number | null; techStack: string[]; roleCategory: string | null;
   jobUrl: string | null; notes: string | null; recruiterName: string | null; recruiterEmail: string | null;
+  jobLevel?: string | null; updatedAt?: string; resumeName?: string | null;
 };
 
 export type Round = {
@@ -194,12 +197,23 @@ export type Portal = {
 // ---- Phase 3
 export type NotificationItem = {
   key: string;
-  kind: "follow_up" | "interview" | "assessment" | "no_response" | "daily_goal";
+  kind: "follow_up" | "interview" | "assessment" | "no_response" | "daily_goal" | "contact" | "referral";
   title: string; body: string; dueAt: string | null;
   group: "overdue" | "today" | "upcoming";
   applicationId: string | null; read: boolean;
 };
 export type Notifications = { unread: number; items: NotificationItem[] };
+
+/** A person in the job search (referrer, recruiter, ...). Dates are YYYY-MM-DD. */
+export type Contact = {
+  id: string; name: string; company: string | null; role: string | null;
+  relation: "referrer" | "recruiter" | "hiring_manager" | "peer" | "other";
+  email: string | null; phone: string | null; linkedinUrl: string | null;
+  referralStatus: "none" | "to_ask" | "asked" | "referred" | "declined";
+  askedOn: string | null; lastContacted: string | null; nextFollowUp: string | null;
+  applicationId: string | null; applicationCompany: string | null; applicationTitle: string | null;
+  notes: string | null; updatedAt: string;
+};
 
 export type CalendarEvent = {
   id: string; kind: "interview" | "assessment" | "follow_up" | "applied";
@@ -212,7 +226,26 @@ export type ReminderSettings = {
   dailyGoal: boolean; dailyGoalCount: number; dailyReminderTime: string; defaultFollowUpDays: number;
 };
 
-export type ProfileAnswer = { q: string; a: string };
+/** GET /achievements (the web app's src/lib/achievements.ts). Locked (free plan): no values, every badge unearned. */
+export type AchievementBadge = {
+  id: string; threshold: number; tier: "bronze" | "silver" | "gold" | "platinum" | "diamond";
+  title: string; label: string; earned: boolean; earnedAt: string | null;
+};
+export type AchievementSeries = {
+  key: string; group: string; name: string; description: string; icon: string; shape: "hex" | "shield" | "round";
+  value: number | null; display: string | null; percentHint?: boolean; badges: AchievementBadge[];
+  next: { threshold: number; title: string; progress: number; remaining: number } | null;
+};
+export type Achievements = {
+  locked: boolean;
+  series: AchievementSeries[];
+  summary: {
+    earned: number; total: number; byTier: Record<AchievementBadge["tier"], number>;
+    latest: (AchievementBadge & { series: string; icon: string; shape: AchievementSeries["shape"] })[];
+  };
+  access: { premium: boolean; plan: "free" | "premium"; requested: boolean };
+};
+export type ProfileAnswer = { key?: string; q: string; a: string };
 export type SearchStatus = "active" | "open" | "not_looking";
 export type CandidateProfile = {
   headline: string | null; currentTitle: string | null; currentCompany: string | null;

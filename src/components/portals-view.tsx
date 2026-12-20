@@ -22,12 +22,23 @@ import {
 import { PORTAL_CATEGORIES } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { safe } from "@/lib/safe-call";
+import { LoadMore, useIncremental } from "@/components/load-more";
 
 type Portal = {
   id: string; name: string; url: string | null; category: string; first_explored: string | null;
   last_visited: string | null; visits: number; jobs_discovered: number; is_favorite: boolean; is_preset: boolean;
   notes: string | null; applications: number; callbacks: number; interviews: number; offers: number;
   login_email: string | null; login_username: string | null; sign_in_method: string | null; has_password: boolean;
+  login_origin: string | null;
+};
+
+const hasLogin = (p: Portal) => !!(p.login_email || p.login_username || p.has_password || p.sign_in_method);
+const hostOf = (u: string | null) => {
+  try {
+    return u ? new URL(u).host.replace(/^www\./, "") : null;
+  } catch {
+    return null;
+  }
 };
 
 const fmt = (d: string | null) =>
@@ -46,14 +57,17 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
   const { openActivity } = useQuickActions();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
+  const [withLogin, setWithLogin] = useState(false);
   const [editing, setEditing] = useState<Portal | null | "new">(null);
   const [creds, setCreds] = useState<Portal | null>(null);
   const [, start] = useTransition();
 
   const list = useMemo(
-    () => portals.filter((p) => (!cat || p.category === cat) && (!q || p.name.toLowerCase().includes(q.toLowerCase()))),
-    [portals, q, cat],
+    () => portals.filter((p) => (!cat || p.category === cat) && (!withLogin || p.has_password) && (!q || p.name.toLowerCase().includes(q.toLowerCase()))),
+    [portals, q, cat, withLogin],
   );
+  const savedLogins = portals.filter((p) => p.has_password).length;
+  const paged = useIncremental(list);
 
   const open = (p: Portal) => {
     // Opening a portal from here is an explicit action, so record the visit.
@@ -109,11 +123,24 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
               {c || "All"}
             </button>
           ))}
+          {savedLogins > 0 && (
+            <button
+              onClick={() => setWithLogin((v) => !v)}
+              aria-pressed={withLogin}
+              title="Portals with a saved password. The JobTracker Chrome extension can fill these on the portal's sign-in page."
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs transition-colors",
+                withLogin ? "border-transparent bg-foreground text-background" : "border-border text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <KeyRound className="size-3" /> Saved login · {savedLogins}
+            </button>
+          )}
         </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {list.map((p) => {
+        {paged.visible.map((p) => {
           const icon = favicon(p.url);
           const rate = p.applications ? Math.round((p.callbacks / p.applications) * 100) : null;
           return (
@@ -130,6 +157,11 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <p className="truncate font-medium">{p.name}</p>
+                    {p.has_password && (
+                      <span title="Saved login: the Chrome extension can fill it on this portal's sign-in page" aria-label="Saved login">
+                        <KeyRound className="size-3.5 text-emerald-500" />
+                      </span>
+                    )}
                     <button
                       onClick={() => start(async () => { await safe(togglePortalFavorite(p.id)); })}
                       aria-label={p.is_favorite ? "Unfavourite" : "Favourite"}
@@ -181,7 +213,7 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
                 ))}
               </div>
 
-              {(p.login_email || p.login_username || p.has_password || p.sign_in_method) && <LoginRow portal={p} onEdit={() => setCreds(p)} />}
+              {hasLogin(p) && <LoginRow portal={p} onEdit={() => setCreds(p)} />}
               {p.notes && <p className="mt-3 line-clamp-2 text-xs text-muted-foreground">{p.notes}</p>}
 
               <div className="mt-auto flex items-center justify-between pt-4">
@@ -199,6 +231,7 @@ export function PortalsView({ portals, today }: { portals: Portal[]; today: stri
           );
         })}
       </div>
+      <LoadMore hasMore={paged.hasMore} onMore={paged.more} label="Loading more portals" />
       {!list.length && <p className="py-12 text-center text-sm text-muted-foreground">No portals match.</p>}
 
       <PortalDialog portal={editing} onClose={() => setEditing(null)} today={today} />
@@ -271,7 +304,11 @@ function LoginRow({ portal, onEdit }: { portal: Portal; onEdit: () => void }) {
   return (
     <div className="mt-3 flex items-center gap-2 rounded-md border border-border bg-secondary/30 px-2.5 py-1.5 text-xs">
       <KeyRound className="size-3.5 shrink-0 text-muted-foreground" />
-      <button onClick={onEdit} className="min-w-0 flex-1 truncate text-left" title="Edit saved login">
+      <button
+        onClick={onEdit}
+        className="min-w-0 flex-1 truncate text-left"
+        title={portal.has_password ? `Edit saved login. The Chrome extension fills it on ${hostOf(portal.login_origin) ?? hostOf(portal.url) ?? "this portal"}.` : "Edit saved login"}
+      >
         {portal.login_email || portal.login_username || portal.sign_in_method || "Saved login"}
         {portal.sign_in_method && (portal.login_email || portal.login_username) ? <span className="text-muted-foreground"> · {portal.sign_in_method}</span> : null}
       </button>
@@ -306,7 +343,8 @@ function CredentialsDialog({ portal, onClose }: { portal: Portal; onClose: () =>
         <DialogHeader>
           <DialogTitle>Saved login · {portal.name}</DialogTitle>
           <DialogDescription>
-            Passwords are encrypted before they are stored and only shown to you. A password manager is still the safest place for them.
+            Passwords are encrypted before they are stored and only shown to you. The JobTracker Chrome extension can fill this login on the
+            portal&apos;s sign-in page; AI agents connected to JobTracker never see it.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -338,6 +376,13 @@ function CredentialsDialog({ portal, onClose }: { portal: Portal; onClose: () =>
               Password {portal.has_password ? "(leave blank to keep the saved one)" : ""}
             </Label>
             <PasswordInput id="cpw" name="password" autoComplete="new-password" required={false} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="loginUrl" className="text-xs text-muted-foreground">Sign-in page (optional)</Label>
+            <Input id="loginUrl" name="loginUrl" type="url" autoComplete="off" defaultValue={portal.login_origin ?? ""} placeholder="https://company.wd5.myworkdayjobs.com" />
+            <p className="text-[11px] text-muted-foreground">
+              Only if you sign in on another site than {hostOf(portal.url) ?? "the portal link"}. The extension fills this login only on that site.
+            </p>
           </div>
           {portal.has_password && (
             <label className="flex items-center gap-2 text-xs text-muted-foreground">

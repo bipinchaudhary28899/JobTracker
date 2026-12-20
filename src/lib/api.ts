@@ -8,6 +8,10 @@ import { hasCurrentConsent } from "@/lib/privacy";
 
 export const json = (data: unknown, status = 200) => NextResponse.json(data, { status });
 
+/** JSON that no browser, proxy or CDN may keep (for responses carrying a secret). */
+export const noStoreJson = (data: unknown, status = 200) =>
+  NextResponse.json(data, { status, headers: { "Cache-Control": "no-store, max-age=0", Pragma: "no-cache" } });
+
 export const unauthorized = () => json({ error: "Not signed in" }, 401);
 
 export const CONSENT_REQUIRED = "Review and agree to JobTracker's privacy notice to keep using the app. Update the app, or sign in on the website.";

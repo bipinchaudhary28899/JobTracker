@@ -6,19 +6,38 @@ export type TabParams = {
   Applications: undefined;
   Activity: undefined;
   Portals: undefined;
-  Profile: undefined;
+  /** Every other section, like the web sidebar. */
+  More: undefined;
 };
 
 export type RootStackParams = {
   Main: NavigatorScreenParams<TabParams> | undefined;
   ApplicationDetail: { id: string };
-  AddApplication: undefined;
+  /** Add, or edit when `id` is given (the full form, same fields as the web). */
+  AddApplication: { id?: string } | undefined;
   LogActivity: { day?: string } | undefined;
   Inbox: undefined;
   Calendar: undefined;
   Reminders: undefined;
   EditProfile: { name: string; profile: import("./api").CandidateProfile };
   AIConnections: undefined;
+  Achievements: undefined;
+  Profile: undefined;
+  Openings: undefined;
+  Analytics: undefined;
+  Resumes: undefined;
+  Settings: undefined;
+  Privacy: undefined;
+  Data: undefined;
+  Admin: undefined;
+  ShareJourney: undefined;
+  Contacts: undefined;
+  Referrals: undefined;
+  ApplicationQuestions: undefined;
+  /** Add a contact, or edit one when `id` is given. */
+  ContactEdit: { id?: string } | undefined;
+  /** Add a portal, or edit (and its saved login) when `id` is given. */
+  PortalEdit: { id?: string } | undefined;
 };
 
 /** Typed navigation for any screen (tab screens can reach the root stack). */

@@ -16,23 +16,23 @@ export function AnimatedLogo({ tagline = false, className }: { tagline?: boolean
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox={tagline ? "0 0 727.735 178" : "26 26 676 126"}
-      className={cn("jt-logo", className)}
+      className={cn("jt-logo text-foreground", className)}
       role="img"
       aria-label={label}
     >
       <g transform="translate(30.00 30.00) scale(1.8153846153846154) translate(-13 -19)">
-        <path className="jt-bar" d="M24 28H78" pathLength={1} fill="none" stroke="#FFFFFF" strokeWidth={12} />
-        <path className="jt-curl" d="M56 28V58A17 17 0 0 1 22 58" pathLength={1} fill="none" stroke="#FFFFFF" strokeWidth={12} />
-        <circle className="jt-ring jt-ring-1" cx="77" cy="73" r="8" fill="none" stroke="#2BFF88" strokeWidth={1.6} />
-        <circle className="jt-ring jt-ring-2" cx="77" cy="73" r="8" fill="none" stroke="#2BFF88" strokeWidth={1.2} />
-        <circle className="jt-dot" cx="77" cy="73" r="8" fill="#2BFF88" />
+        <path className="jt-bar" d="M24 28H78" pathLength={1} fill="none" stroke="currentColor" strokeWidth={12} />
+        <path className="jt-curl" d="M56 28V58A17 17 0 0 1 22 58" pathLength={1} fill="none" stroke="currentColor" strokeWidth={12} />
+        <circle className="jt-ring jt-ring-1" cx="77" cy="73" r="8" fill="none" stroke="var(--signal)" strokeWidth={1.6} />
+        <circle className="jt-ring jt-ring-2" cx="77" cy="73" r="8" fill="none" stroke="var(--signal)" strokeWidth={1.2} />
+        <circle className="jt-dot" cx="77" cy="73" r="8" fill="var(--signal)" />
       </g>
-      <path className="jt-word" transform={tagline ? "translate(196.15 109.75) scale(0.1)" : "translate(196.15 125.38) scale(0.1)"} d={WORD} fill="#FFFFFF" />
-      <rect className="jt-caret" x="197.5" y={tagline ? 37 : 52.6} width="4" height="74" rx="2" fill="#2BFF88" />
+      <path className="jt-word" transform={tagline ? "translate(196.15 109.75) scale(0.1)" : "translate(196.15 125.38) scale(0.1)"} d={WORD} fill="currentColor" />
+      <rect className="jt-caret" x="197.5" y={tagline ? 37 : 52.6} width="4" height="74" rx="2" fill="var(--signal)" />
       {/* Animate wrapper groups, never the paths: a CSS transform would replace their transform attribute. */}
       {tagline ? (
         <g className="jt-tag">
-          <path transform="translate(199.47 141.00) scale(0.023)" d={TAG} fill="#B4B4B8" />
+          <path transform="translate(199.47 141.00) scale(0.023)" d={TAG} fill="currentColor" fillOpacity={0.62} />
         </g>
       ) : null}
     </svg>

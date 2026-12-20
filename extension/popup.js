@@ -1,7 +1,9 @@
 /*
  * JobTracker popup.
  * Reads the current tab only, and only now (activeTab is granted because you clicked the icon).
- * Nothing is sent anywhere until you press "Save" or "Log a visit".
+ * Nothing is sent anywhere until you press "Save" or "Log a visit". On a sign-in or create-account
+ * page it also asks your JobTracker server whether you have a saved login for this site (the page's
+ * origin and path only). Saved passwords never reach the popup: the background worker fills them.
  */
 "use strict";
 
@@ -52,9 +54,12 @@ const state = {
   matchedPortal: null,
   apps: null, // null until GET /applications answers
   appsPromise: null,
+  badgesBefore: null, // GET /achievements before this save, to spot newly earned badges
   duplicate: null,
   duplicateShown: false,
   signingOut: false,
+  loginForm: null, // { kind, origin, url } from lib/login-form.js detect()
+  loginInfo: null, // POST /portals/autofill { check: true }: no password
 };
 
 // ---------------------------------------------------------------- helpers
@@ -230,12 +235,16 @@ async function showMain(opts = {}) {
       return apps;
     });
 
+  // Achievement badges before any save (optional: never blocks the form).
+  JT.api("/achievements").then((r) => (state.badgesBefore = r)).catch(() => {});
+
   const [read, list] = await Promise.all([tabRead, portals]);
   state.tab = read.tab;
   state.job = read.job;
   state.portals = list || [];
   fillForm(read);
   renderPortalCard();
+  renderLoginCard().catch(() => {});
 }
 
 /** Injects lib/extract.js into the current tab and runs it there. */
@@ -348,6 +357,161 @@ async function onLogVisit() {
     setBusy(btn, false);
     if (!handleApiError(err)) $("portal-status").textContent = err.message || "Couldn't log the visit.";
   }
+}
+
+// ---------------------------------------------------------------- saved login
+
+/** What kind of sign-in form the tab shows (never reads what's typed in it). */
+async function detectLoginForm(tab) {
+  if (!tab || !/^https?:\/\//i.test(tab.url || "")) return null;
+  try {
+    return await withTimeout(
+      (async () => {
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["lib/login-form.js"] });
+        const [res] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => globalThis.JobTrackerLogin.detect(document),
+        });
+        return res && res.result;
+      })(),
+      3000,
+    );
+  } catch {
+    return null;
+  }
+}
+
+function loginStatus(message, kind) {
+  notice($("login-status"), message || "", kind);
+}
+
+async function renderLoginCard() {
+  const card = $("login-card");
+  card.hidden = true;
+  const form = await detectLoginForm(state.tab);
+  state.loginForm = form;
+  if (!form || !form.kind) return;
+  let info;
+  try {
+    info = await JT.api("/portals/autofill", { method: "POST", body: { url: form.url, check: true } });
+  } catch (err) {
+    handleApiError(err);
+    return; // e.g. a plain-http page: nothing to offer
+  }
+  state.loginInfo = info;
+  loginStatus("");
+  $("login-fill-row").hidden = true;
+  $("login-gen-row").hidden = true;
+
+  if (form.kind === "signup") {
+    $("login-eyebrow").textContent = "Create an account";
+    $("login-title").textContent = info.found ? info.portal.name : new URL(form.origin).host;
+    $("login-text").textContent =
+      "Type your email first. JobTracker makes a strong password, fills it in the password boxes and saves it, encrypted, to this portal.";
+    $("gen-name-field").hidden = !!info.found;
+    $("gen-name").value = info.found ? "" : info.suggestedName || "";
+    const btn = $("gen-password");
+    btn.disabled = false;
+    btn.textContent = info.found && info.hasPassword ? "Generate and replace saved password" : "Generate and save password";
+    if (info.found && info.hasPassword) loginStatus(info.portal.name + " already has a saved password. Generating a new one replaces it.", "warn");
+    $("login-gen-row").hidden = false;
+  } else {
+    $("login-eyebrow").textContent = "Saved login";
+    if (!info.found) {
+      $("login-title").textContent = "No saved login for this site";
+      $("login-text").textContent = "Add one in JobTracker under Portals, Saved login. The extension can then fill it here.";
+    } else {
+      const who = info.loginEmail || info.loginUsername;
+      $("login-title").textContent = info.portal.name;
+      $("login-text").textContent = info.hasPassword
+        ? (who ? who + ". " : "") + "Fills this sign-in form; you press Sign in."
+        : (who || "Username") + " only: no password saved.";
+      const box = $("autofill-site");
+      box.checked = (await JT.autofillOn(form.origin)) && (await chrome.permissions.contains({ origins: [form.origin + "/*"] }).catch(() => false));
+      $("login-fill-row").hidden = false;
+      const fill = $("fill-login");
+      fill.disabled = false;
+      fill.classList.remove("done");
+      fill.textContent = "Fill saved login";
+    }
+  }
+  card.hidden = false;
+}
+
+/** Sends a request to the background worker, which talks to the server and the tab. */
+function askWorker(msg) {
+  return chrome.runtime.sendMessage(msg).catch((err) => ({ ok: false, error: (err && err.message) || "JobTracker didn't answer." }));
+}
+
+async function onFillLogin() {
+  const btn = $("fill-login");
+  loginStatus("");
+  setBusy(btn, true, "Filling…");
+  const r = (await askWorker({ type: "jt:fill-login", tabId: state.tab.id, url: state.tab.url })) || {};
+  setBusy(btn, false);
+  if (r.status === 401) return handleApiError(r);
+  if (!r.ok) return loginStatus(r.error || "Couldn't fill the form.", "error");
+  const what = [r.username && "username", r.password && "password"].filter(Boolean).join(" and ");
+  btn.textContent = "Filled";
+  btn.classList.add("done");
+  loginStatus("Filled your " + what + ". Check the page, then press Sign in.", "ok");
+}
+
+async function onAutofillToggle(e) {
+  const box = e.target;
+  const origin = state.loginForm && state.loginForm.origin;
+  if (!origin) return;
+  if (box.checked) {
+    // Saved first: Chrome may close the popup to show its permission prompt.
+    await JT.setAutofill(origin, true);
+    const granted = await chrome.permissions.request({ origins: [origin + "/*"] }).catch(() => false);
+    if (!granted) {
+      await JT.setAutofill(origin, false);
+      box.checked = false;
+      return loginStatus("Chrome didn't give JobTracker access to this site, so auto-fill stays off.", "warn");
+    }
+    loginStatus("JobTracker will fill your saved login when this site shows its sign-in form. It never presses Sign in.", "ok");
+  } else {
+    await JT.setAutofill(origin, false);
+    if (origin + "/*" !== JT.originPattern(state.session.server)) chrome.permissions.remove({ origins: [origin + "/*"] }).catch(() => {});
+    loginStatus("Auto-fill is off for this site.");
+  }
+}
+
+async function onGeneratePassword() {
+  const info = state.loginInfo || {};
+  const btn = $("gen-password");
+  loginStatus("");
+  const replace = !!(info.found && info.hasPassword);
+  setBusy(btn, true, "Saving…");
+  const r =
+    (await askWorker({
+      type: "jt:generate-password",
+      tabId: state.tab.id,
+      url: state.tab.url,
+      name: info.found ? undefined : clean($("gen-name").value) || undefined,
+      portalId: info.found ? info.portal.id : undefined,
+      replace,
+    })) || {};
+  setBusy(btn, false);
+  if (r.status === 401) return handleApiError(r);
+  if (r.code === "has_password") {
+    // Saved meanwhile (another tab or the web app): ask again before replacing.
+    state.loginInfo = Object.assign({}, info, { hasPassword: true });
+    btn.textContent = "Generate and replace saved password";
+    return loginStatus((r.error || "This portal already has a saved password.") + " Press again to replace it.", "warn");
+  }
+  if (!r.ok) return loginStatus(r.error || "Couldn't save a password.", "error");
+  btn.disabled = true;
+  btn.textContent = "Saved";
+  state.loginInfo = { found: true, portal: r.portal, hasPassword: true };
+  const boxes = r.count === 1 ? "the password box" : "both password boxes";
+  loginStatus(
+    "Filled " + boxes + " and saved the password to " + r.portal.name + (r.created ? " (a new portal)" : "") + ". " +
+      (r.usernameSaved ? "" : "Your email wasn't typed yet, so add it in JobTracker. ") +
+      "Finish the form and create the account.",
+    "ok",
+  );
 }
 
 // ---------------------------------------------------------------- duplicates
@@ -506,6 +670,86 @@ function showSaved(body) {
   $("saved-detail").textContent = [STATUS_LABELS[body.status], portal && "via " + portal.name].filter(Boolean).join(" · ");
   show("saved");
   $("saved-open").focus();
+  renderSavedBadges().catch(() => {});
+}
+
+// ---------------------------------------------------------------- achievements
+
+const TIER_LABELS = { bronze: "Bronze", silver: "Silver", gold: "Gold", platinum: "Platinum", diamond: "Diamond" };
+
+/** A small 3D coin for one badge (the web app draws the full badge). */
+function coin(badge) {
+  const el = document.createElement("span");
+  el.className = "coin tier-" + badge.tier;
+  el.textContent = badge.label;
+  el.title = badge.title + " · " + TIER_LABELS[badge.tier];
+  return el;
+}
+
+/** After a save: a newly earned badge, else progress to the next application badge, else the Premium note. */
+async function renderSavedBadges() {
+  const box = $("saved-badges");
+  box.replaceChildren();
+  box.hidden = true;
+  const now = await JT.api("/achievements");
+  if (now.locked) {
+    const p = document.createElement("p");
+    p.className = "small muted";
+    p.append("Earn 3D achievement badges for applications, interviews and streaks with ");
+    const a = document.createElement("a");
+    a.href = "#";
+    a.textContent = "Premium";
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      openTab(appUrl("/achievements"));
+    });
+    p.append(a, ".");
+    box.append(p);
+    box.hidden = false;
+    return;
+  }
+  const before = new Set();
+  for (const s of (state.badgesBefore && !state.badgesBefore.locked ? state.badgesBefore.series : [])) {
+    for (const b of s.badges) if (b.earned) before.add(b.id);
+  }
+  const fresh = state.badgesBefore && !state.badgesBefore.locked
+    ? now.series.flatMap((s) => s.badges.filter((b) => b.earned && !before.has(b.id)))
+    : [];
+  state.badgesBefore = now;
+
+  if (fresh.length) {
+    const head = document.createElement("div");
+    head.className = "badge-head";
+    head.textContent = fresh.length === 1 ? "Badge unlocked" : fresh.length + " badges unlocked";
+    const row = document.createElement("div");
+    row.className = "coin-row";
+    for (const b of fresh.slice(0, 4)) row.append(coin(b));
+    const names = document.createElement("p");
+    names.className = "small";
+    names.textContent = fresh.map((b) => b.title).join(", ");
+    box.append(head, row, names);
+  } else {
+    const apps = now.series.find((s) => s.key === "applications");
+    if (!apps || !apps.next) return;
+    const nextBadge = apps.badges.find((b) => b.threshold === apps.next.threshold);
+    const line = document.createElement("div");
+    line.className = "badge-next";
+    const text = document.createElement("span");
+    text.className = "small";
+    text.textContent = apps.next.remaining + " more " + (apps.next.remaining === 1 ? "application" : "applications") + " to " + apps.next.title;
+    const bar = document.createElement("span");
+    bar.className = "badge-bar";
+    const fill = document.createElement("span");
+    fill.className = "tier-" + nextBadge.tier;
+    fill.style.width = Math.round(apps.next.progress * 100) + "%";
+    bar.append(fill);
+    const info = document.createElement("span");
+    info.className = "badge-next-text";
+    info.append(text, bar);
+    line.append(coin(Object.assign({}, nextBadge, { tier: "locked" })), info);
+    box.append(line);
+  }
+  box.hidden = false;
 }
 
 // ---------------------------------------------------------------- wiring
@@ -514,6 +758,9 @@ function wire() {
   $("signin-form").addEventListener("submit", onSignIn);
   $("job-form").addEventListener("submit", onSave);
   $("log-visit").addEventListener("click", onLogVisit);
+  $("fill-login").addEventListener("click", onFillLogin);
+  $("autofill-site").addEventListener("change", onAutofillToggle);
+  $("gen-password").addEventListener("click", onGeneratePassword);
   $("open-app").addEventListener("click", () => openTab(appUrl("/")));
   $("open-options").addEventListener("click", () => chrome.runtime.openOptionsPage());
   $("foot-options").addEventListener("click", (e) => {

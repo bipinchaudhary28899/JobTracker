@@ -15,7 +15,8 @@ type AuthCtx = {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (body: SignUpBody) => Promise<void>;
   signOut: () => Promise<void>;
-  deleteAccount: (password: string) => Promise<void>;
+  /** `confirm` is the registered email, typed by the user (Google accounts have no password). */
+  deleteAccount: (confirm: string) => Promise<void>;
   /** "I agree" on the privacy screen. */
   acceptPrivacy: () => Promise<void>;
   refreshMe: () => Promise<void>;
@@ -93,8 +94,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await api("/me/consent", { method: "POST", body: { agree: true } });
     await refreshMe();
   };
-  const deleteAccount = async (password: string) => {
-    await api("/me", { method: "DELETE", body: { password } });
+  const deleteAccount = async (confirm: string) => {
+    await api("/me", { method: "DELETE", body: { confirm: confirm.trim() } });
     await cancelAllReminders();
     await clearToken();
     setMe(null);

@@ -5,6 +5,7 @@ import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { api, type CalendarEvent, type ReminderSettings } from "./api";
+import { parseTs } from "./theme";
 
 const OPT_IN_KEY = "jt_phone_reminders";
 const CHANNEL = "reminders";
@@ -92,11 +93,11 @@ export async function syncReminders() {
 
   for (const e of cal.events) {
     if (e.kind === "interview" && r.interviews && e.at) {
-      const at = new Date(e.at);
+      const at = parseTs(e.at);
       await schedule(`Interview in 1 hour: ${e.title}`, e.subtitle ?? "Good luck, you've got this.", new Date(at.getTime() - 60 * 60_000), e.applicationId);
       await schedule(`Interview tomorrow: ${e.title}`, e.subtitle ?? "Time for a final prep session.", new Date(at.getTime() - 24 * 60 * 60_000), e.applicationId);
     } else if (e.kind === "assessment" && r.assessments) {
-      const at = e.at ? new Date(new Date(e.at).getTime() - 2 * 60 * 60_000) : new Date(`${e.date}T09:00:00`);
+      const at = e.at ? new Date(parseTs(e.at).getTime() - 2 * 60 * 60_000) : new Date(`${e.date}T09:00:00`);
       await schedule(`Assessment: ${e.title}`, e.subtitle ?? "Don't forget your online assessment.", at, e.applicationId);
     } else if (e.kind === "follow_up" && r.followUps) {
       await schedule(`Follow up with ${e.title}`, e.subtitle ?? "A short, polite nudge keeps you on their radar.", new Date(`${e.date}T09:30:00`), e.applicationId);

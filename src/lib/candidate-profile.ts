@@ -50,9 +50,14 @@ const list = (maxItems: number, maxLen: number) =>
   );
 
 export const AnswerSchema = z.object({
+  /** Set when this answers one of the standard application questions (see application-questions.ts). */
+  key: z.string().regex(/^[a-z0-9_:-]{1,80}$/).optional(),
   q: z.string().trim().min(1, "Add the question.").max(300),
   a: z.string().trim().max(2000),
 });
+
+/** Room for every standard application question plus the student's own. */
+export const MAX_ANSWERS = 150;
 
 export const CandidateProfileSchema = z.object({
   headline: text(160),
@@ -72,7 +77,7 @@ export const CandidateProfileSchema = z.object({
   githubUrl: link,
   portfolioUrl: link,
   resumeUrl: link,
-  answers: z.array(AnswerSchema).max(50, "Keep it to 50 saved answers."),
+  answers: z.array(AnswerSchema).max(MAX_ANSWERS, `Keep it to ${MAX_ANSWERS} saved answers.`),
 });
 
 export type CandidateProfile = z.infer<typeof CandidateProfileSchema>;

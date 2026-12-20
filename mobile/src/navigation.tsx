@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import { DarkTheme, NavigationContainer, createNavigationContainerRef } from "@react-navigation/native";
+import { DarkTheme, DefaultTheme, NavigationContainer, createNavigationContainerRef, type NavigationState } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import * as Notifications from "expo-notifications";
-import { AppState, View } from "react-native";
+import { AppState, Dimensions, Easing, View } from "react-native";
 import { errorMessage } from "./api";
+import { useTheme } from "./appearance";
 import { useAuth } from "./auth";
 import type { RootStackParams, TabParams } from "./nav";
 import { BrandIcon } from "./components/BrandIcon";
+import { swipeable } from "./components/SwipeTabs";
 import { TabBar } from "./components/TabBar";
 import { Text } from "./components/Typography";
 import { Button, Loading, Muted } from "./components/ui";
@@ -21,30 +23,67 @@ import { CalendarScreen } from "./screens/CalendarScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { EditProfileScreen } from "./screens/EditProfileScreen";
 import { AIConnectionsScreen } from "./screens/AIConnectionsScreen";
+import { AchievementsScreen } from "./screens/AchievementsScreen";
 import { InboxScreen } from "./screens/InboxScreen";
 import { LogActivityScreen } from "./screens/LogActivityScreen";
 import { PortalsScreen } from "./screens/PortalsScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { RemindersScreen } from "./screens/RemindersScreen";
+import { AdminScreen } from "./screens/AdminScreen";
+import { AnalyticsScreen } from "./screens/AnalyticsScreen";
+import { DataScreen } from "./screens/DataScreen";
+import { MoreScreen } from "./screens/MoreScreen";
+import { OpeningsScreen } from "./screens/OpeningsScreen";
+import { PortalEditScreen } from "./screens/PortalEditScreen";
+import { PrivacyScreen } from "./screens/PrivacyScreen";
+import { ResumesScreen } from "./screens/ResumesScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
+import { ShareJourneyScreen } from "./screens/ShareJourneyScreen";
+import { ContactEditScreen, ContactsScreen } from "./screens/ContactsScreen";
+import { ReferralsScreen } from "./screens/ReferralsScreen";
+import { ApplicationQuestionsScreen } from "./screens/ApplicationQuestionsScreen";
 import { C, F } from "./theme";
 
 const Tab = createBottomTabNavigator<TabParams>();
+const SCREEN_W = Dimensions.get("window").width;
+// Swipe sideways on a tab to move to the next or previous one (see SwipeTabs).
+const HomeTab = swipeable(DashboardScreen);
+const ApplicationsTab = swipeable(ApplicationsScreen);
+const ActivityTab = swipeable(ActivityScreen);
+const PortalsTab = swipeable(PortalsScreen);
+const MoreTab = swipeable(MoreScreen);
 const Stack = createNativeStackNavigator<RootStackParams>();
 export const navRef = createNavigationContainerRef<RootStackParams>();
 
-const theme = {
-  ...DarkTheme,
-  colors: { ...DarkTheme.colors, background: C.bg, card: C.bg, border: C.border, primary: C.primary, text: C.text },
+// Navigation colours come from the live palette, so they follow the light/dark switch.
+const navTheme = (scheme: "light" | "dark") => {
+  const base = scheme === "light" ? DefaultTheme : DarkTheme;
+  return { ...base, colors: { ...base.colors, background: C.bg, card: C.bg, border: C.border, primary: C.primary, text: C.text } };
 };
+// Kept across a theme switch (the tree remounts with the new colours, on the same screen).
+let savedNavState: NavigationState | undefined;
 
 function Tabs() {
   return (
-    <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: C.bg } }}>
-      <Tab.Screen name="Home" component={DashboardScreen} />
-      <Tab.Screen name="Applications" component={ApplicationsScreen} />
-      <Tab.Screen name="Activity" component={ActivityScreen} />
-      <Tab.Screen name="Portals" component={PortalsScreen} />
-      <Tab.Screen name="Profile" component={ProfileScreen} />
+    <Tab.Navigator
+      tabBar={(props) => <TabBar {...props} />}
+      screenOptions={{
+        headerShown: false,
+        // Tabs slide like pages (the old one out, the new one in from the side you swiped to).
+        // Transform only, no fade: fading a whole screen makes Android redraw it off-screen every
+        // frame, which is what made the default "shift" animation stutter.
+        transitionSpec: { animation: "timing", config: { duration: 240, easing: Easing.out(Easing.cubic) } },
+        sceneStyleInterpolator: ({ current }) => ({
+          sceneStyle: { transform: [{ translateX: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-SCREEN_W, 0, SCREEN_W] }) }] },
+        }),
+        sceneStyle: { backgroundColor: C.bg },
+      }}
+    >
+      <Tab.Screen name="Home" component={HomeTab} />
+      <Tab.Screen name="Applications" component={ApplicationsTab} />
+      <Tab.Screen name="Activity" component={ActivityTab} />
+      <Tab.Screen name="Portals" component={PortalsTab} />
+      <Tab.Screen name="More" component={MoreTab} />
     </Tab.Navigator>
   );
 }
@@ -72,6 +111,7 @@ function OfflineScreen() {
 
 export function RootNavigator() {
   const { ready, me, offline } = useAuth();
+  const { scheme, version } = useTheme();
   const [mode, setMode] = useState<"login" | "signup">("login");
 
   // Rebuild phone reminders when signed in and whenever the app comes back to the foreground.
@@ -96,7 +136,13 @@ export function RootNavigator() {
   if (!me) return mode === "login" ? <LoginScreen onSignup={() => setMode("signup")} /> : <SignupScreen onLogin={() => setMode("login")} />;
   if (me.privacy?.consentRequired) return <ConsentScreen />;
   return (
-    <NavigationContainer theme={theme} ref={navRef}>
+    <NavigationContainer
+      key={`theme-${version}`}
+      theme={navTheme(scheme)}
+      ref={navRef}
+      initialState={savedNavState}
+      onStateChange={(st) => { savedNavState = st; }}
+    >
       <Stack.Navigator
         screenOptions={{
           headerStyle: { backgroundColor: C.bg },
@@ -109,12 +155,27 @@ export function RootNavigator() {
       >
         <Stack.Screen name="Main" component={Tabs} options={{ headerShown: false }} />
         <Stack.Screen name="ApplicationDetail" component={ApplicationDetailScreen} options={{ title: "" }} />
-        <Stack.Screen name="AddApplication" component={AddApplicationScreen} options={{ title: "Add application", animation: "slide_from_bottom" }} />
+        <Stack.Screen name="AddApplication" component={AddApplicationScreen} options={({ route }) => ({ title: route.params?.id ? "Edit application" : "Add application", animation: "slide_from_bottom" })} />
         <Stack.Screen name="LogActivity" component={LogActivityScreen} options={{ title: "Log activity", animation: "slide_from_bottom" }} />
         <Stack.Screen name="Inbox" component={InboxScreen} options={{ title: "Inbox" }} />
         <Stack.Screen name="Calendar" component={CalendarScreen} options={{ title: "Calendar" }} />
         <Stack.Screen name="Reminders" component={RemindersScreen} options={{ title: "Reminders" }} />
         <Stack.Screen name="AIConnections" component={AIConnectionsScreen} options={{ title: "AI connections" }} />
+        <Stack.Screen name="Achievements" component={AchievementsScreen} options={{ title: "Achievements" }} />
+        <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: "Profile" }} />
+        <Stack.Screen name="Openings" component={OpeningsScreen} options={{ title: "Openings" }} />
+        <Stack.Screen name="Analytics" component={AnalyticsScreen} options={{ title: "Analytics" }} />
+        <Stack.Screen name="Resumes" component={ResumesScreen} options={{ title: "Resumes" }} />
+        <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: "Settings" }} />
+        <Stack.Screen name="Privacy" component={PrivacyScreen} options={{ title: "Privacy" }} />
+        <Stack.Screen name="Data" component={DataScreen} options={{ title: "Your data" }} />
+        <Stack.Screen name="Admin" component={AdminScreen} options={{ title: "Admin" }} />
+        <Stack.Screen name="ShareJourney" component={ShareJourneyScreen} options={{ title: "Share my journey" }} />
+        <Stack.Screen name="Contacts" component={ContactsScreen} options={{ title: "Contacts" }} />
+        <Stack.Screen name="Referrals" component={ReferralsScreen} options={{ title: "Referrals" }} />
+        <Stack.Screen name="ApplicationQuestions" component={ApplicationQuestionsScreen} options={{ title: "Application questions" }} />
+        <Stack.Screen name="ContactEdit" component={ContactEditScreen} options={({ route }) => ({ title: route.params?.id ? "Contact" : "Add contact", animation: "slide_from_bottom" })} />
+        <Stack.Screen name="PortalEdit" component={PortalEditScreen} options={{ title: "Portal", animation: "slide_from_bottom" }} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} options={{ title: "Edit job profile", animation: "slide_from_bottom" }} />
       </Stack.Navigator>
     </NavigationContainer>

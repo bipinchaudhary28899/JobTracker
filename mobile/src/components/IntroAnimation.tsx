@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Circle, G, Path } from "react-native-svg";
-import { C } from "../theme";
+import { C, themed } from "../theme";
 import { Text } from "./Typography";
 
 // Cold-start brand intro: the J mark draws itself like a pen stroke, the Signal dot lands
@@ -131,7 +131,7 @@ export function IntroAnimation({ onDone }: { onDone: () => void }) {
   );
 }
 
-const st = StyleSheet.create({
+const st = themed(() => ({
   root: { backgroundColor: C.bg, zIndex: 100, elevation: 100 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", paddingBottom: 40 },
   wordmark: { marginTop: -8, overflow: "hidden", paddingRight: 6 },
@@ -139,4 +139,4 @@ const st = StyleSheet.create({
   cover: { position: "absolute", top: 0, bottom: 0, left: 0, width: 400, backgroundColor: C.bg },
   caret: { position: "absolute", left: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, backgroundColor: C.primary },
   tagline: { marginTop: 10, color: C.muted, fontSize: 13, fontFamily: "InterTight_500Medium", letterSpacing: 0.4 },
-});
+}));

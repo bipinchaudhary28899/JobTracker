@@ -28,6 +28,7 @@ import { filterApps, filtersToParams, SORTS, type AppSort } from "@/lib/app-filt
 import { JOB_LEVELS, STATUSES, WORK_MODES, statusMeta } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { safe } from "@/lib/safe-call";
+import { LoadMore, useIncremental } from "@/components/load-more";
 
 type App = Application & { portalName: string | null; resumeName: string | null };
 type Sort = AppSort;
@@ -275,8 +276,10 @@ function FollowUp({ date, today }: { date: string | null; today: string }) {
 function Table({ apps, today, onStatus, onOpen, onEdit, onDelete }: {
   apps: App[]; today: string; onStatus: (a: App, s: string) => void; onOpen: (a: App) => void; onEdit: (a: App) => void; onDelete: (a: App) => void;
 }) {
+  const paged = useIncremental(apps, 40);
   if (!apps.length) return <p className="py-16 text-center text-sm text-muted-foreground">No applications match these filters.</p>;
   return (
+    <>
     <div className="surface overflow-x-auto rounded-xl border border-border scrollbar-thin">
       <table className="w-full min-w-[960px] text-sm">
         <thead>
@@ -292,7 +295,7 @@ function Table({ apps, today, onStatus, onOpen, onEdit, onDelete }: {
           </tr>
         </thead>
         <tbody>
-          {apps.map((a) => (
+          {paged.visible.map((a) => (
             <tr key={a.id} className="group border-b border-border/60 last:border-0 hover:bg-accent/40">
               <td className="max-w-80 px-4 py-2.5">
                 <button onClick={() => onOpen(a)} className="block max-w-full text-left">
@@ -320,6 +323,8 @@ function Table({ apps, today, onStatus, onOpen, onEdit, onDelete }: {
         </tbody>
       </table>
     </div>
+    <LoadMore hasMore={paged.hasMore} onMore={paged.more} label="Loading more applications" />
+    </>
   );
 }
 

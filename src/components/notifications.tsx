@@ -32,6 +32,8 @@ const KIND_ICON: Record<ReminderKind, BrandIconName> = {
   assessment: "assessment",
   no_response: "hourglass",
   daily_goal: "target",
+  contact: "profile",
+  referral: "target",
 };
 
 const GROUPS: { key: ReminderGroup; label: string; className: string }[] = [
@@ -40,7 +42,7 @@ const GROUPS: { key: ReminderGroup; label: string; className: string }[] = [
   { key: "upcoming", label: "Upcoming", className: "text-muted-foreground" },
 ];
 
-type Change = { action: "read" | "dismiss" | "snooze"; keys: string[] } | { action: "read_all" };
+type Change = { action: "read" | "dismiss" | "snooze" | "close_quiet"; keys: string[] } | { action: "read_all" };
 
 /** Inbox items with optimistic read / dismiss / snooze. The server action revalidates the layout. */
 function useInbox(items: InboxItem[]) {
@@ -85,7 +87,9 @@ function ItemRow({ item, onAct, onNavigate }: {
       >
         <BrandIcon name={KIND_ICON[item.kind]} className="size-[18px]" dot={false} />
       </span>
-      {item.applicationId ? (
+      {(item.kind === "contact" || item.kind === "referral") && !item.applicationId ? (
+        <Link href={item.kind === "referral" ? "/referrals" : "/contacts"} onClick={open} className="min-w-0 flex-1 text-left">{content}</Link>
+      ) : item.applicationId ? (
         <Link href={`/applications?open=${item.applicationId}`} onClick={open} className="min-w-0 flex-1 text-left">{content}</Link>
       ) : item.kind === "daily_goal" ? (
         <button type="button" onClick={() => { open(); openActivity(); }} className="min-w-0 flex-1 text-left">{content}</button>
@@ -93,6 +97,12 @@ function ItemRow({ item, onAct, onNavigate }: {
         <div className="min-w-0 flex-1">{content}</div>
       )}
       <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/item:opacity-100 sm:group-focus-within/item:opacity-100">
+        {item.kind === "no_response" && (
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => onAct({ action: "close_quiet", keys: [item.key] }, "Marked No Response")}>
+            Mark No Response
+          </Button>
+        )}
         {!item.read && (
           <IconAction label="Mark as read" onClick={() => onAct({ action: "read", keys: [item.key] })}><Check /></IconAction>
         )}
@@ -218,6 +228,7 @@ export function InboxView({ inbox }: { inbox: InboxData }) {
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const shown = filter === "unread" ? items.filter((i) => !i.read) : items;
   const counts = GROUPS.map((g) => ({ ...g, n: items.filter((i) => i.group === g.key).length }));
+  const quiet = items.filter((i) => i.kind === "no_response");
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -242,6 +253,11 @@ export function InboxView({ inbox }: { inbox: InboxData }) {
               </button>
             ))}
           </div>
+          {quiet.length > 1 && (
+            <Button variant="outline" size="sm" onClick={() => act({ action: "close_quiet", keys: quiet.map((i) => i.key) }, `${quiet.length} marked No Response`)}>
+              Mark {quiet.length} quiet as No Response
+            </Button>
+          )}
           <Button variant="outline" size="sm" disabled={!unread} onClick={() => act({ action: "read_all" }, "All marked as read")}>
             <CheckCheck /> Mark all read
           </Button>

@@ -4,14 +4,22 @@ import { z } from "zod";
 import { withUser } from "@/db";
 import { applications, portals } from "@/db/schema";
 import { logAgentEvent, recentWrites, type AgentAuth, type Scope } from "@/lib/agent-auth";
-import { CandidateProfileSchema, ProfilePatchSchema, kitFacts, type ProfileAnswer } from "@/lib/candidate-profile";
-import { ACTIVITY_KEYS, STATUS_KEYS, STATUSES } from "@/lib/constants";
+import { questionChecklist, standardQuestionFor } from "@/lib/application-questions";
+import { CandidateProfileSchema, MAX_ANSWERS, ProfilePatchSchema, kitFacts, type CandidateProfile, type ProfileAnswer } from "@/lib/candidate-profile";
+import { ACTIVITY_KEYS, OUTCOME_KEYS, ROUND_KEYS, STATUS_KEYS, STATUSES } from "@/lib/constants";
+import { CONTACT_RELATIONS, REFERRAL_STATUSES } from "@/lib/contact-types";
+import { appendContactNote, getContact, listContacts, saveContact } from "@/lib/contacts";
 import { getApplicationDetail, listApplications } from "@/lib/data";
 import { applicationPortalName, matchPortal } from "@/lib/import-map";
-import { logActivityFor, saveApplicationFor, setApplicationStatusFor } from "@/lib/mutations";
+import { logActivityFor, saveApplicationFor, saveRoundFor, setApplicationStatusFor } from "@/lib/mutations";
 import { linkOpeningToApplication, listOpenings, refreshOpenings, setOpeningStatus } from "@/lib/openings";
 import { getCandidateProfile, getProfileOverview, updateCandidateProfile } from "@/lib/profile";
 import { findResume, getResumeSource, listResumes, saveResume } from "@/lib/resumes";
+import { ROUND_LIBRARY } from "@/lib/tracks";
+import { upcoming } from "@/lib/upcoming";
+import { askMessage, nudgeMessage, thankMessage } from "@/lib/referral-types";
+import { applyViaReferral, askReferral, createReferPage, listReferOffers, readReferPage, listReferralJobs, markThanked, referralMe, referralOpportunities, saveReferralMe, updateReferral } from "@/lib/referrals";
+import { groupMessage, linkedinPost } from "@/lib/referral-types";
 
 // The tools the JobTracker MCP connector offers. Input schemas are plain (no transforms) so
 // they convert to JSON Schema for the client; the existing validators then check the values
@@ -87,9 +95,9 @@ async function brief(userId: string) {
 // The portal an application is filed under: the job board it came through, or, for a
 // careers-site apply, the company's own portal (matched loosely, so "Atlassian Careers" and the
 // watchlist's "Atlassian" are the same one).
-async function portalFor(userId: string, platform: string | undefined, company: string) {
+async function portalFor(userId: string, platform: string | undefined, company: string, jobUrl?: string | null) {
   if (!platform?.trim()) return null;
-  const name = applicationPortalName(platform, company).slice(0, 120);
+  const name = applicationPortalName(platform, company, jobUrl).slice(0, 120);
   return withUser(userId, async (tx) => {
     const all = await tx.select({ id: portals.id, name: portals.name, ats: portals.ats }).from(portals);
     const found = matchPortal(all, name);
@@ -122,6 +130,44 @@ const ProfileFields = z.object({
   resumeUrl: z.string().max(2000).nullable().optional(),
 });
 
+// Email senders that don't say which company the mail is about (job boards, applicant tracking
+// systems, mail providers). For these, find_application relies on the company / role given.
+const GENERIC_SENDERS = new Set([
+  "gmail", "googlemail", "yahoo", "outlook", "hotmail", "icloud", "proton", "protonmail", "zoho",
+  "greenhouse", "greenhouse-mail", "lever", "hire", "workday", "myworkday", "myworkdayjobs", "ashbyhq", "ashby",
+  "smartrecruiters", "icims", "jobvite", "successfactors", "taleo", "oraclecloud", "recruitee", "workable",
+  "breezy", "freshteam", "keka", "darwinbox", "zohorecruit", "naukri", "linkedin", "instahyre", "indeed",
+  "hirist", "iimjobs", "wellfound", "angellist", "cutshort", "foundit", "monster", "glassdoor", "hackerrank",
+  "hackerearth", "codility", "mettl", "codesignal", "testgorilla", "imocha", "sendgrid", "mailgun", "amazonses",
+]);
+const PUBLIC_SUFFIX = /\.(co|com|org|net|ac|gov)\.[a-z]{2}$|\.[a-z]{2,}$/;
+
+/** The company a sender's domain names, e.g. careers@mail.razorpay.com → "razorpay" (null for generic senders). */
+function senderCompany(email: string | undefined) {
+  const domain = email?.split("@")[1]?.toLowerCase().trim();
+  if (!domain) return null;
+  const parts = domain.replace(PUBLIC_SUFFIX, "").split(".");
+  const name = parts[parts.length - 1];
+  return name && !GENERIC_SENDERS.has(name) && !parts.some((p) => GENERIC_SENDERS.has(p)) ? name : null;
+}
+const compact = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const ROUND_LIST = ROUND_KEYS.map((k) => `${k} (${ROUND_LIBRARY[k].label})`).join(", ");
+const LOCAL_TIME = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).describe("Local date and time in the user's timezone, YYYY-MM-DDTHH:MM");
+const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/** The standard application questions still unanswered, so an agent can ask them all up front. */
+function questionStatus(p: CandidateProfile) {
+  const c = questionChecklist(p);
+  return {
+    answered: c.answered,
+    total: c.total,
+    missing: c.missing.map((m) => ({ question: m.q, ...(m.options ? { options: m.options } : {}), ...(m.unit ? { unit: m.unit } : {}), ...(m.field ? { profileField: m.field } : {}) })),
+    ...(c.missing.length
+      ? { hint: "Before applying, ask the user all the missing questions together in one message, then save them (update_profile for profileField ones, save_answer with the question as written for the rest), so you never have to stop mid-form." }
+      : {}),
+  };
+}
+
 export const TOOLS: Tool[] = [
   {
     name: "get_candidate_profile",
@@ -145,6 +191,7 @@ export const TOOLS: Tool[] = [
           links: { linkedin: p.linkedinUrl, github: p.githubUrl, portfolio: p.portfolioUrl, resume: p.resumeUrl },
           applicationKit: kitFacts(p),
           savedAnswers: p.answers.map((a) => ({ question: a.q, answer: a.a })),
+          applicationQuestions: questionStatus(p),
           stats: { applications: o.stats.applications, interviews: o.stats.interviews, offers: o.stats.offers },
           units: "CTC values are in LPA (lakh rupees per year). noticeDays 0 means an immediate joiner.",
         },
@@ -279,7 +326,7 @@ export const TOOLS: Tool[] = [
         );
         if (dup) return { data: { logged: false, duplicate: true, existing: dup, hint: "Already tracked. Pass allowDuplicate: true only if this really is a different application." } };
       }
-      const portalId = await portalFor(agent.userId, platform, company);
+      const portalId = await portalFor(agent.userId, platform, company, typeof v.jobUrl === "string" ? v.jobUrl : null);
       const id = await saveApplicationFor(agent.userId, null, { status: "applied", ...v, ...(portalId ? { portalId } : {}) }, { via: agent.name });
       const st = (v.status as string | undefined) ?? "applied";
       if (st === "applied" || st === "saved") await linkOpeningToApplication(agent.userId, v.jobUrl as string | undefined, id, st);
@@ -290,7 +337,7 @@ export const TOOLS: Tool[] = [
     name: "update_application",
     title: "Update an application",
     description:
-      "Moves an application to a new status (e.g. resume_viewed, recruiter_contacted, online_assessment, interview_scheduled, rejected, offer), adds a dated note, or sets the next follow-up date. Nothing is deleted.",
+      "Moves an application to a new status (e.g. resume_viewed, recruiter_contacted, online_assessment, interview_scheduled, rejected, offer, no_response for one that went quiet), adds a dated note, or sets the next follow-up date. Nothing is deleted.",
     scope: "write",
     input: z.object({
       id: z.uuid().describe("Application id (find it with list_applications or check_already_applied)"),
@@ -318,6 +365,348 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "find_application",
+    title: "Find an application",
+    description:
+      "Finds which tracked application an email or message is about, so its status can be updated. Give the sender's address (e.g. careers@razorpay.com) and/or the company and role mentioned. Returns the best matches with their current status. Use it when reading the user's job emails (e.g. with a Gmail connector): 'thanks for applying' → applied, assessment invite → online_assessment, interview invite → interview_scheduled (and log_round), rejection → rejected, offer → offer. Then call update_application. If nothing matches and it's a real application, log it with log_application.",
+    scope: "read",
+    input: z.object({
+      fromEmail: optionalText(320, "Sender's email address"),
+      company: optionalText(200, "Company named in the email"),
+      title: optionalText(200, "Role named in the email"),
+      jobUrl: optionalText(2000, "A job link in the email"),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const { fromEmail, company, title, jobUrl } = args as { fromEmail?: string; company?: string; title?: string; jobUrl?: string };
+      if (!fromEmail && !company && !jobUrl) throw new Error("Give fromEmail, company or jobUrl.");
+      const fromCompany = senderCompany(fromEmail);
+      const url = cleanUrl(jobUrl);
+      const addr = fromEmail?.toLowerCase().trim();
+      const apps = await listApplications(agent.userId);
+      const scored = apps.map((a) => {
+        let score = 0;
+        const why: string[] = [];
+        if (url && cleanUrl(a.jobUrl) === url) { score += 1; why.push("same job link"); }
+        if (addr && a.recruiterEmail?.toLowerCase() === addr) { score += 0.9; why.push("recruiter's email"); }
+        const c = compact(a.company);
+        const site = compact(a.companyWebsite?.replace(/^https?:\/\/(www\.)?/, "").split(/[./]/)[0]);
+        if (fromCompany && (c.includes(fromCompany) || fromCompany.includes(c) || site === fromCompany)) { score += 0.6; why.push(`sender domain (${fromCompany})`); }
+        if (company && (norm(a.company) === norm(company) || compact(a.company).includes(compact(company)) || compact(company).includes(c))) { score += 0.6; why.push("company name"); }
+        if (title && score > 0) { const t = similarity(title, a.title); if (t >= 0.7) { score += t * 0.4; why.push("role"); } }
+        return { a, score, why };
+      }).filter((x) => x.score >= 0.5).sort((x, y) => y.score - x.score || (y.a.dateApplied ?? "").localeCompare(x.a.dateApplied ?? "")).slice(0, 5);
+      return {
+        data: {
+          matches: scored.map(({ a, score, why }) => ({
+            id: a.id, company: a.company, title: a.title, status: a.status, statusLabel: statusLabel(a.status),
+            dateApplied: a.dateApplied, platform: a.portalName, score: Math.min(1, Math.round(score * 100) / 100), matchedOn: why,
+          })),
+          ...(scored.length ? {} : { hint: fromEmail && !fromCompany && !company ? "The sender is a job board or hiring system, so give the company named in the email." : "No tracked application matches. If the user did apply, log it with log_application." }),
+          ...(scored.length > 1 && scored[0].score - scored[1].score < 0.2 ? { hint: "Several applications at this company match. Use the role in the email to pick one, or ask the user." } : {}),
+        },
+      };
+    },
+  },
+  {
+    name: "list_upcoming",
+    title: "What's coming up",
+    description:
+      "What needs the user's attention: interview rounds and assessments coming up (with topics, questions and notes recorded so far, to help them prepare), application follow-ups due, contacts to follow up with (referral asks), and applications that went quiet (no reply for a while; suggestion 'follow_up', or 'mark_no_response' once it's been twice the user's no-response days). Good for 'what should I do today?' or 'prep me for tomorrow's interview'.",
+    scope: "read",
+    input: z.object({ days: z.number().int().min(1).max(60).optional().describe("Look this many days ahead (default 7)") }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent, args) => ({ data: await upcoming(agent.userId, (args.days as number | undefined) ?? 7) }),
+  },
+  {
+    name: "log_round",
+    title: "Add an interview round",
+    description:
+      `Adds an interview round or assessment to an application, e.g. when an interview or OA invite arrives, or after one happened. It moves the application along (an OA → Online Assessment, an interview → Interview Scheduled) and a finished round counts on the heatmap. roundType is one of: ${ROUND_LIST}. outcome is scheduled (default), completed, passed, failed or cancelled.`,
+    scope: "write",
+    input: z.object({
+      applicationId: z.uuid(),
+      roundType: z.enum(ROUND_KEYS),
+      title: optionalText(200, "Name if it's more specific, e.g. 'Bar raiser'"),
+      scheduledAt: LOCAL_TIME.optional(),
+      outcome: z.enum(OUTCOME_KEYS).optional(),
+      difficulty: z.number().int().min(1).max(5).optional().describe("1 easy – 5 very hard"),
+      topics: z.array(z.string().max(60)).max(30).optional(),
+      questions: optionalText(5000, "Questions asked"),
+      performanceNotes: optionalText(5000, "How it went"),
+      feedback: optionalText(5000, "Feedback received"),
+      nextSteps: optionalText(5000, "What happens next"),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (agent, args) => {
+      const { applicationId, ...v } = args as Record<string, unknown> & { applicationId: string };
+      const app = (await listApplications(agent.userId)).find((a) => a.id === applicationId);
+      if (!app) throw new Error("No application with that id.");
+      const id = await saveRoundFor(agent.userId, null, applicationId, { outcome: "scheduled", ...v });
+      const label = (v.title as string | undefined) || ROUND_LIBRARY[v.roundType as keyof typeof ROUND_LIBRARY].label;
+      return { data: { logged: true, roundId: id }, log: `Added ${label} for ${app.title} at ${app.company}` };
+    },
+  },
+  {
+    name: "update_round",
+    title: "Update an interview round",
+    description:
+      "Changes an interview round (ids come from get_application or list_upcoming): reschedule it, record the outcome after it happened, and the questions asked, topics, how it went, feedback and next steps. Send only the fields to change. Text fields replace what's there, so to add to them include the earlier text.",
+    scope: "write",
+    input: z.object({
+      roundId: z.uuid(),
+      roundType: z.enum(ROUND_KEYS).optional(),
+      title: z.string().max(200).nullable().optional(),
+      scheduledAt: LOCAL_TIME.nullable().optional(),
+      outcome: z.enum(OUTCOME_KEYS).optional(),
+      difficulty: z.number().int().min(1).max(5).nullable().optional(),
+      topics: z.array(z.string().max(60)).max(30).optional(),
+      questions: z.string().max(5000).nullable().optional(),
+      performanceNotes: z.string().max(5000).nullable().optional(),
+      feedback: z.string().max(5000).nullable().optional(),
+      nextSteps: z.string().max(5000).nullable().optional(),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const { roundId, ...patch } = args as Record<string, unknown> & { roundId: string };
+      const cur = await withUser(agent.userId, async (tx) => (await tx.execute<Record<string, unknown> & { application_id: string; company: string }>(sql`
+        select r.application_id, a.company, r.round_type "roundType", r.title, r.outcome, r.difficulty, r.topics, r.questions,
+          r.performance_notes "performanceNotes", r.feedback, r.next_steps "nextSteps",
+          to_char(r.scheduled_at at time zone u.timezone, 'YYYY-MM-DD"T"HH24:MI') "scheduledAt"
+        from interview_rounds r join applications a on a.id = r.application_id join users u on u.id = r.user_id
+        where r.id = ${roundId}`)).rows[0]);
+      if (!cur) throw new Error("No interview round with that id.");
+      const fields = Object.keys(patch);
+      if (!fields.length) throw new Error("Nothing to change.");
+      const { application_id: appId, company, ...base } = cur;
+      const merged = Object.fromEntries(Object.entries({ ...base, ...patch }).map(([k, v]) => [k, v ?? undefined]));
+      await saveRoundFor(agent.userId, roundId, appId, merged);
+      return { data: { updated: true, roundId, fields }, log: `Updated round at ${company}: ${fields.join(", ")}` };
+    },
+  },
+  {
+    name: "prepare_application",
+    title: "Prepare to apply",
+    description:
+      "Everything for applying to one job in a single call: whether the user already applied (same link, or same role at that company), the tracked application and job description if it's already saved, the user's application details (profile, CTC, notice period, links), the resume to use (one made for this company, else their base resume), saved answers (best matches for the form questions you pass), and the user's contacts at that company (someone could refer them: suggest asking before applying). Use it before filling a form, then log_application after submitting.",
+    scope: "read",
+    input: z.object({
+      company: z.string().min(1).max(200),
+      title: optionalText(200, "Job title"),
+      jobUrl: optionalText(2000, "Link to the job posting"),
+      questions: z.array(z.string().min(2).max(500)).max(30).optional().describe("Questions on the form, to find saved answers for"),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const { company, title, jobUrl, questions } = args as { company: string; title?: string; jobUrl?: string; questions?: string[] };
+      const url = cleanUrl(jobUrl);
+      const [apps, o, resumes, people] = await Promise.all([
+        listApplications(agent.userId), getProfileOverview(agent.userId), listResumes(agent.userId), listContacts(agent.userId, { company }),
+      ]);
+      const same = apps.filter((a) => (url && cleanUrl(a.jobUrl) === url) || (norm(a.company) === norm(company) && (!title || similarity(title, a.title) >= 0.6)));
+      const tracked = same[0];
+      const c = compact(company);
+      const resume = resumes.find((r) => r.company && compact(r.company) === c)
+        ?? resumes.find((r) => compact(r.name).endsWith(c))
+        ?? resumes.find((r) => /base/i.test(r.name)) ?? resumes[0] ?? null;
+      const p = o.profile;
+      const answers = questions?.length
+        ? questions.map((q) => {
+            const best = p.answers.map((a) => ({ question: a.q, answer: a.a, score: Math.round(similarity(q, a.q) * 100) / 100 })).sort((x, y) => y.score - x.score)[0];
+            return { asked: q, ...(best && best.score >= 0.5 ? { savedQuestion: best.question, answer: best.answer, score: best.score } : { answer: null, hint: "No saved answer fits. Ask the user, then save_answer." }) };
+          })
+        : p.answers.map((a) => ({ question: a.q, answer: a.a }));
+      return {
+        data: {
+          alreadyApplied: same.some((a) => a.status !== "saved" && a.status !== "interested"),
+          trackedApplications: same.slice(0, 5).map((a) => ({ id: a.id, title: a.title, status: a.status, statusLabel: statusLabel(a.status), dateApplied: a.dateApplied, jobUrl: a.jobUrl })),
+          jobDescription: tracked?.description ?? null,
+          candidate: {
+            name: o.user.name, email: o.user.email, headline: p.headline, currentTitle: p.currentTitle, currentCompany: p.currentCompany,
+            experienceYears: p.experienceYears, currentCtcLpa: p.currentCtcLpa, expectedCtcLpa: p.expectedCtcLpa, noticeDays: p.noticeDays,
+            location: p.location, preferredLocations: p.preferredLocations, workModes: p.workModes, skills: p.skills,
+            links: { linkedin: p.linkedinUrl, github: p.githubUrl, portfolio: p.portfolioUrl, resume: p.resumeUrl },
+            applicationKit: kitFacts(p),
+          },
+          resume: resume ? { id: resume.id, name: resume.name, company: resume.company, madeForThisCompany: !!resume.company && compact(resume.company) === c, overleafUrl: resume.overleafUrl, hasPdf: !!resume.pdfSize } : null,
+          savedAnswers: answers,
+          ...(() => { const s = questionStatus(p); return s.missing.length ? { unansweredStandardQuestions: s.missing.length, unansweredHint: "Some common application questions have no answer yet (see get_candidate_profile.applicationQuestions). If this form asks one, ask the user, then save it." } : {}; })(),
+          contactsAtCompany: people.map((x) => ({ id: x.id, name: x.name, role: x.role, relation: x.relation, referralStatus: x.referralStatus, email: x.email, linkedinUrl: x.linkedinUrl })),
+          units: "CTC values are in LPA (lakh rupees per year). noticeDays 0 means an immediate joiner.",
+        },
+      };
+    },
+  },
+  {
+    name: "list_contacts",
+    title: "List contacts",
+    description: "The user's contacts: referrers, recruiters, hiring managers and peers, with where each referral ask stands (none, to_ask, asked, referred, declined), follow-up dates and notes.",
+    scope: "read",
+    input: z.object({
+      company: optionalText(200, "Only people at this company"),
+      referralStatus: z.enum(REFERRAL_STATUSES.map((r) => r.key) as [string, ...string[]]).optional(),
+      search: optionalText(200, "Name, company or role contains"),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const rows = await listContacts(agent.userId, { company: args.company as string | undefined, referralStatus: args.referralStatus as string | undefined, q: args.search as string | undefined });
+      return { data: { count: rows.length, contacts: rows } };
+    },
+  },
+  {
+    name: "save_contact",
+    title: "Save a contact",
+    description:
+      "Adds a contact (no id) or updates one (with id; send only what changes), e.g. a recruiter who emailed, or a friend at Google to ask for a referral. referralStatus: none, to_ask, asked (stamps today as the ask date), referred, declined. nextFollowUp (YYYY-MM-DD) puts them in the user's inbox that day. 'note' adds a dated line to their notes. Only save people the user knows or who contacted them.",
+    scope: "write",
+    input: z.object({
+      id: z.uuid().optional(),
+      name: z.string().min(1).max(120).optional().describe("Required when adding"),
+      company: z.string().max(200).nullable().optional(),
+      role: z.string().max(200).nullable().optional(),
+      relation: z.enum(CONTACT_RELATIONS.map((r) => r.key) as [string, ...string[]]).optional(),
+      email: z.string().max(320).nullable().optional(),
+      phone: z.string().max(40).nullable().optional(),
+      linkedinUrl: z.string().max(2000).nullable().optional(),
+      referralStatus: z.enum(REFERRAL_STATUSES.map((r) => r.key) as [string, ...string[]]).optional(),
+      lastContacted: DAY.nullable().optional(),
+      nextFollowUp: DAY.nullable().optional(),
+      applicationId: z.uuid().nullable().optional().describe("The application this contact is about"),
+      note: optionalText(1000, "Added to their notes with today's date"),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (agent, args) => {
+      const { id, note, ...fields } = args as Record<string, unknown> & { id?: string; note?: string };
+      if (!id && !fields.name) throw new Error("Give the contact's name to add them.");
+      if (id && !(await getContact(agent.userId, id))) throw new Error("No contact with that id.");
+      const saved = Object.keys(fields).length || !id ? await saveContact(agent.userId, id ?? null, fields) : id;
+      if (note) await appendContactNote(agent.userId, saved, `[${new Date().toISOString().slice(0, 10)}, ${agent.name}] ${note}`);
+      const c = await getContact(agent.userId, saved);
+      return { data: { saved: true, contact: c }, log: `${id ? "Updated" : "Added"} contact ${c?.name ?? ""}` };
+    },
+  },
+  {
+    name: "list_referrals",
+    title: "List referral asks",
+    description:
+      "Referrals per job: for each job, everyone asked, where each stands (asked, referred, declined, no_reply, thanked), the referral link if one came, and what to do now: apply with a referral link you got, thank the others once someone referred you, apply directly when no referral came in 5 days, nudge people who haven't replied in 3 days, or ask more people (aim for 2+ per job). Also opportunities: open applications where the user knows someone at the company but hasn't asked yet (warm leads first).",
+    scope: "read",
+    input: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent) => {
+      const [{ today, jobs }, opportunities] = await Promise.all([listReferralJobs(agent.userId), referralOpportunities(agent.userId, 25)]);
+      return { data: { today, jobs, opportunities } };
+    },
+  },
+  {
+    name: "ask_referral",
+    title: "Ask for a referral",
+    description:
+      "Records referral asks for one job and returns the message to send each person (the user sends it on LinkedIn, WhatsApp or email; never send it yourself unless they ask). Give applicationId for a job already in the tracker, or company + role + jobRef (job id or link) for one not applied to yet. The message says 'I have already applied… could you refer me for this job?' when applied, and gives the job id and asks for a referral first when not. Ask 2+ people per job.",
+    scope: "write",
+    input: z.object({
+      contactIds: z.array(z.uuid()).min(1).max(10).describe("From list_contacts"),
+      applicationId: z.uuid().optional(),
+      company: optionalText(200, "When not using applicationId"),
+      role: optionalText(200, "Job title"),
+      jobRef: optionalText(2000, "Job id or link"),
+      channel: z.enum(["linkedin", "whatsapp", "email", "other"]).optional(),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const ids = await askReferral(agent.userId, args);
+      const [{ jobs }, me] = await Promise.all([listReferralJobs(agent.userId), referralMe(agent.userId)]);
+      const job = jobs.find((j) => j.referees.some((r) => ids.includes(r.referralId)));
+      const messages = job ? job.referees.filter((r) => ids.includes(r.referralId)).map((r) => ({
+        referralId: r.referralId, to: r.name, linkedinUrl: r.linkedinUrl, email: r.email, phone: r.phone,
+        message: askMessage({ to: r.name, me, company: job.company, role: job.role, jobRef: job.jobRef, applied: job.applied }),
+      })) : [];
+      return { data: { asked: ids.length, skippedAlreadyAsked: (args.contactIds as string[]).length - ids.length, messages }, log: `Referral asks: ${ids.length} for ${job?.company ?? String(args.company ?? "")}` };
+    },
+  },
+  {
+    name: "update_referral",
+    title: "Update a referral",
+    description:
+      "Records what happened with one ask (ids from list_referrals): 'referred' (they referred the user; pass referralLink from the company's referral email if there is one), 'declined', 'no_reply', or 'thanked'. When someone refers, list_referrals then shows thank-you messages for the others asked for that job; thank them and mark each 'thanked'. Returns the follow-up or thank-you message to send when relevant.",
+    scope: "write",
+    input: z.object({
+      referralId: z.uuid(),
+      status: z.enum(["asked", "referred", "declined", "no_reply", "thanked"]).optional(),
+      referralLink: z.string().max(2000).nullable().optional(),
+      notes: z.string().max(3000).nullable().optional(),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const { referralId, ...patch } = args as { referralId: string } & Record<string, unknown>;
+      if (patch.status === "thanked") await markThanked(agent.userId, [referralId]);
+      else await updateReferral(agent.userId, referralId, patch);
+      const [{ jobs }, me] = await Promise.all([listReferralJobs(agent.userId), referralMe(agent.userId)]);
+      const job = jobs.find((j) => j.referees.some((r) => r.referralId === referralId));
+      const others = job?.referredBy ? job.referees.filter((r) => r.status === "asked" || r.status === "no_reply") : [];
+      const thankYous = job ? others.map((r) => ({ referralId: r.referralId, to: r.name, message: thankMessage({ to: r.name, me, company: job.company, role: job.role }) })) : [];
+      const self = job?.referees.find((r) => r.referralId === referralId);
+      const nudge = job && self && patch.status === "no_reply" ? nudgeMessage({ to: self.name, me, company: job.company, role: job.role, jobRef: job.jobRef, applied: job.applied }) : undefined;
+      return { data: { updated: true, job: job ? { company: job.company, role: job.role, applied: job.applied, todo: job.todo } : null, thankYous, ...(nudge ? { nudgeMessage: nudge } : {}) }, log: `Referral ${String(patch.status ?? "updated")}${job ? ` (${job.company})` : ""}` };
+    },
+  },
+  {
+    name: "apply_via_referral",
+    title: "Log applying with a referral",
+    description: "After the user applied through the referral link someone gave them: logs the application (or moves a saved one to Applied) with 'Referred by …' and the link, and ties every ask for that job to it.",
+    scope: "write",
+    input: z.object({ referralId: z.uuid().describe("The ask that was referred") }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (agent, args) => {
+      const id = await applyViaReferral(agent.userId, String(args.referralId), agent.name);
+      return { data: { applied: true, applicationId: id }, log: "Applied with a referral" };
+    },
+  },
+  {
+    name: "set_referral_message",
+    title: "Set my referral message",
+    description:
+      "Sets the two paragraphs used in every referral ask: intro (who the user is, e.g. 'I am <name>, a master's graduate from NIT Allahabad with 4+ years of industry experience as a full-stack engineer…') and pitch (why they fit and that they're keen). Each ask adds 'Hi <first name>,' before and the job and the ask after. Returns both sample messages (already applied / not applied). Only use wording the user gave or approved.",
+    scope: "write",
+    input: z.object({ intro: optionalText(600, "First paragraph"), pitch: optionalText(600, "Second paragraph") }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      await saveReferralMe(agent.userId, { intro: args.intro as string | undefined, pitch: args.pitch as string | undefined });
+      const me = await referralMe(agent.userId);
+      const sample = { to: "Aman Shroff", me, company: "Adobe", role: "Software Development Engineer 3", jobRef: "R173717" };
+      return { data: { saved: true, intro: me.intro, pitch: me.pitch, whenApplied: askMessage({ ...sample, applied: true }), whenNotApplied: askMessage({ ...sample, applied: false }) }, log: "Updated referral message" };
+    },
+  },
+  {
+    name: "make_refer_link",
+    title: "Make a 'Refer me' link for a group",
+    description:
+      "Creates a public 'Refer me' page listing the user's open applications and every company they target, where anyone (e.g. an alumni WhatsApp group) can offer to refer: pick their company and role, leave their name and contact. Returns the link, its banner image (LinkedIn's preview), a ready WhatsApp group message and a LinkedIn post. Offers show up on the Referrals page and in list_refer_offers. The user posts the message themselves unless they ask you to.",
+    scope: "write",
+    input: z.object({}),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (agent) => {
+      const id = await createReferPage(agent.userId);
+      const page = await readReferPage(id);
+      const site = (process.env.APP_URL || "").replace(/\/+$/, "");
+      const url = `${site}/r/${id}`;
+      const me = await referralMe(agent.userId);
+      const { jobs } = await listReferralJobs(agent.userId);
+      const opps = await referralOpportunities(agent.userId, 60);
+      const companies = page?.featured?.length ? page.featured : [...new Set([...opps.map((o) => o.company), ...jobs.map((j) => j.company)])];
+      return { data: { url, banner: `${url}/opengraph-image`, groupMessage: groupMessage({ me, url, companies }), linkedinPost: linkedinPost({ me, url, companies }) }, log: "Made a Refer me link" };
+    },
+  },
+  {
+    name: "list_refer_offers",
+    title: "List referral offers",
+    description: "Offers people left on the user's 'Refer me' pages (name, company, contact, the job they picked, their note), newest first.",
+    scope: "read",
+    input: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent) => ({ data: { offers: await listReferOffers(agent.userId) } }),
+  },
+  {
     name: "save_answer",
     title: "Save an answer",
     description:
@@ -331,9 +720,14 @@ export const TOOLS: Tool[] = [
     run: async (agent, args) => {
       const { question, answer } = args as { question: string; answer: string };
       const p = await getCandidateProfile(agent.userId);
-      const i = p.answers.findIndex((a) => norm(a.q) === norm(question));
-      const next: ProfileAnswer[] = i >= 0 ? p.answers.map((a, j) => (j === i ? { q: a.q, a: answer.trim() } : a)) : [...p.answers, { q: question.trim(), a: answer.trim() }];
-      if (next.length > 50) throw new Error("The user already has 50 saved answers (the limit). Ask them which one to replace.");
+      // An answer to one of the standard application questions is tagged with its key, so the
+      // app counts it (and replaces the earlier answer to the same question).
+      const std = standardQuestionFor(question, p.skills);
+      let i = std ? p.answers.findIndex((a) => a.key === std.key) : -1;
+      if (i < 0) i = p.answers.findIndex((a) => norm(a.q) === norm(question));
+      const item: ProfileAnswer = { ...(std ? { key: std.key } : {}), q: question.trim(), a: answer.trim() };
+      const next: ProfileAnswer[] = i >= 0 ? p.answers.map((a, j) => (j === i ? { ...item, q: a.q } : a)) : [...p.answers, item];
+      if (next.length > MAX_ANSWERS) throw new Error(`The user already has ${MAX_ANSWERS} saved answers (the limit). Ask them which one to replace.`);
       await updateCandidateProfile(agent.userId, ProfilePatchSchema.parse({ answers: next }));
       return { data: { saved: true, replaced: i >= 0, totalSavedAnswers: next.length }, log: `${i >= 0 ? "Updated" : "Saved"} answer: ${question}` };
     },

@@ -8,7 +8,7 @@ import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { Text } from "../components/Typography";
 import { Card, ErrorBox, Muted, StatusBadge } from "../components/ui";
 import { useNav } from "../nav";
-import { addDays, C, fmtTime, relDay } from "../theme";
+import { addDays, C, fmtTime, relDay, themed } from "../theme";
 
 const KIND: Record<CalendarEvent["kind"], { color: string; icon: IconName; label: string }> = {
   interview: { color: "#FFB020", icon: "interview", label: "Interview" },
@@ -53,16 +53,22 @@ export function CalendarScreen() {
   }, [grid]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
+  // Tap a legend item to hide or show that kind of event (same as the web calendar).
+  const [hidden, setHidden] = useState<Set<CalendarEvent["kind"]>>(new Set());
+  const visible = useMemo(() => (events ?? []).filter((e) => !hidden.has(e.kind)), [events, hidden]);
+  const toggleKind = (k: CalendarEvent["kind"]) =>
+    setHidden((h) => { const n = new Set(h); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+
   const byDay = useMemo(() => {
     const m = new Map<string, CalendarEvent[]>();
-    for (const e of events ?? []) m.set(e.date, [...(m.get(e.date) ?? []), e]);
+    for (const e of visible) m.set(e.date, [...(m.get(e.date) ?? []), e]);
     for (const list of m.values()) list.sort((a, b) => (a.at ?? "~").localeCompare(b.at ?? "~"));
     return m;
-  }, [events]);
+  }, [visible]);
 
   const upcoming = useMemo(
-    () => (events ?? []).filter((e) => e.date >= today && e.kind !== "applied").sort((a, b) => (a.at ?? a.date).localeCompare(b.at ?? b.date)).slice(0, 6),
-    [events, today],
+    () => visible.filter((e) => e.date >= today && e.kind !== "applied").sort((a, b) => (a.at ?? a.date).localeCompare(b.at ?? b.date)).slice(0, 6),
+    [visible, today],
   );
   const dayEvents = byDay.get(selected) ?? [];
   const label = new Date(month + "T00:00:00Z").toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -109,12 +115,21 @@ export function CalendarScreen() {
           })}
         </View>
         <View style={st.legend}>
-          {Object.values(KIND).map((k) => (
-            <View key={k.label} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-              <View style={[st.evDot, { backgroundColor: k.color }]} />
-              <Muted style={{ fontSize: 11 }}>{k.label}</Muted>
-            </View>
-          ))}
+          {(Object.keys(KIND) as CalendarEvent["kind"][]).map((key) => {
+            const k = KIND[key];
+            const off = hidden.has(key);
+            const n = (events ?? []).filter((e) => e.kind === key && e.date.slice(0, 7) === month.slice(0, 7)).length;
+            return (
+              <Pressable
+                key={key} onPress={() => toggleKind(key)} hitSlop={6}
+                accessibilityRole="button" accessibilityState={{ selected: !off }} accessibilityLabel={`${off ? "Show" : "Hide"} ${k.label}`}
+                style={{ flexDirection: "row", alignItems: "center", gap: 5, opacity: off ? 0.4 : 1 }}
+              >
+                <View style={[st.evDot, { backgroundColor: k.color }]} />
+                <Muted style={{ fontSize: 11, textDecorationLine: off ? "line-through" : "none" }}>{k.label} {n}</Muted>
+              </Pressable>
+            );
+          })}
         </View>
       </Card>
 
@@ -151,7 +166,7 @@ function EventRow({ e, onPress, showDate, today }: { e: CalendarEvent; onPress: 
   );
 }
 
-const st = StyleSheet.create({
+const st = themed(() => ({
   monthRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   navBtn: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: C.surface2 },
   week: { flexDirection: "row" },
@@ -170,4 +185,4 @@ const st = StyleSheet.create({
     borderColor: C.border, padding: 12, overflow: "hidden",
   },
   bar: { width: 4, alignSelf: "stretch", borderRadius: 2 },
-});
+}));

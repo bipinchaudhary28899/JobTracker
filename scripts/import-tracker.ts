@@ -114,7 +114,7 @@ async function main() {
         continue;
       }
 
-      const portalName = applicationPortalName(r["Platform"], company);
+      const portalName = applicationPortalName(r["Platform"], company, link);
       const pid = await portalId(portalName, link ? urlHost(link) : null);
       const status = mapStatus(r["Status"]) ?? "applied";
       const [smin, smax] = range(r["CTC Range"], /lpa/i);

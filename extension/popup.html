@@ -79,6 +79,30 @@
           <button type="button" class="btn" id="log-visit">Log a visit</button>
         </div>
 
+        <!-- Shown when this tab has a sign-in or create-account form -->
+        <div id="login-card" class="card login-card stack" hidden>
+          <div>
+            <div class="eyebrow" id="login-eyebrow">Saved login</div>
+            <div class="portal-name" id="login-title"></div>
+            <div class="small muted" id="login-text"></div>
+          </div>
+          <div id="login-fill-row" class="stack" hidden>
+            <button type="button" class="btn primary block" id="fill-login">Fill saved login</button>
+            <label class="check">
+              <input type="checkbox" id="autofill-site" />
+              <span>Auto-fill on this site</span>
+            </label>
+          </div>
+          <div id="login-gen-row" class="stack" hidden>
+            <label class="field" id="gen-name-field">
+              <span>Save to portal</span>
+              <input type="text" id="gen-name" maxlength="120" autocomplete="off" spellcheck="false" />
+            </label>
+            <button type="button" class="btn primary block" id="gen-password">Generate and save password</button>
+          </div>
+          <div id="login-status" class="notice" role="status" hidden></div>
+        </div>
+
         <form id="job-form" class="card stack" novalidate>
           <div class="card-head">
             <h2>Track this job</h2>
@@ -187,6 +211,7 @@
         <h2>Saved to JobTracker</h2>
         <p class="saved-summary" id="saved-summary"></p>
         <p class="small muted" id="saved-detail"></p>
+        <div id="saved-badges" class="saved-badges" aria-live="polite" hidden></div>
         <div class="stack">
           <button type="button" class="btn primary block" id="saved-open">Open in JobTracker</button>
           <button type="button" class="btn block" id="saved-done">Done</button>

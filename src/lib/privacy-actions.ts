@@ -6,7 +6,6 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db, withUser } from "@/db";
 import { privacyRequests, users } from "@/db/schema";
-import { checkCredentials } from "@/lib/auth/core";
 import {
   afterSignInPath, clearPendingGoogle, createSession, deleteSession, getPendingGoogle, getSession, requireSignedIn, requireUser,
 } from "@/lib/auth/session";
@@ -46,22 +45,14 @@ export async function cancelGoogleSignup() {
 
 /**
  * Deletes the account and everything in it (DPDP Act s.6(4) withdrawal and s.12 erasure).
- * Password accounts re-enter their password; Google-only accounts type their email.
+ * Everyone confirms by typing their registered email (Google accounts have no password).
  */
 export async function deleteMyAccount(_: PrivacyState, fd: FormData): Promise<PrivacyState> {
   const { userId } = await requireSignedIn();
   const [u] = await withUser(userId, (tx) => tx.select({ email: users.email }).from(users).where(eq(users.id, userId)));
-  const found = await db.execute<{ has_password: boolean }>(
-    sql`select password_hash is not null as has_password from auth_find_user_by_email(${u.email})`,
-  );
-  if (found.rows[0]?.has_password ?? true) {
-    const password = String(fd.get("password") ?? "");
-    if (!password) return { fieldErrors: { password: ["Enter your password to confirm."] } };
-    if (!(await rateLimit("delete-account", userId, 10, 15 * 60))) return { error: TOO_MANY };
-    const check = await checkCredentials(u.email, password);
-    if (!check.ok || check.id !== userId) return { fieldErrors: { password: ["That password isn't right."] } };
-  } else if (String(fd.get("confirm") ?? "").trim().toLowerCase() !== u.email) {
-    return { fieldErrors: { confirm: ["Type your email exactly as shown."] } };
+  if (!(await rateLimit("delete-account", userId, 10, 15 * 60))) return { error: TOO_MANY };
+  if (String(fd.get("confirm") ?? "").trim().toLowerCase() !== u.email.toLowerCase()) {
+    return { fieldErrors: { confirm: ["That isn't the email this account is registered with."] } };
   }
   await withUser(userId, (tx) => tx.execute(sql`select delete_my_account()`));
   await logAccess(userId, "account_deleted");

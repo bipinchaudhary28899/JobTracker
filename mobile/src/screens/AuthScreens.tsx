@@ -156,7 +156,7 @@ export function ConsentScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [password, setPassword] = useState("");
+  const [confirmEmail, setConfirmEmail] = useState("");
   const agree = async () => {
     setBusy(true);
     setError(null);
@@ -172,7 +172,7 @@ export function ConsentScreen() {
     setBusy(true);
     setError(null);
     try {
-      await deleteAccount(password);
+      await deleteAccount(confirmEmail);
     } catch (e) {
       setError(errorMessage(e, "Couldn't delete the account."));
       setBusy(false);
@@ -200,14 +200,21 @@ export function ConsentScreen() {
       {deleting ? (
         <View style={{ gap: 10 }}>
           <Muted>Deleting erases your account and everything in it, right away.</Muted>
-          <PasswordField label="Your password" value={password} onChangeText={setPassword} autoComplete="current-password" />
-          <Button title="Delete account permanently" variant="danger" onPress={remove} loading={busy} disabled={!password || busy} />
+          <Field
+            label="Type your registered email to confirm"
+            value={confirmEmail} onChangeText={setConfirmEmail} placeholder="you@example.com"
+            autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="off"
+          />
+          <Button
+            title="Delete account permanently" variant="danger" onPress={remove} loading={busy}
+            disabled={busy || !confirmEmail.trim()}
+          />
           <Button title="Cancel" variant="ghost" onPress={() => setDeleting(false)} disabled={busy} />
         </View>
       ) : (
         <View style={{ flexDirection: "row", justifyContent: "center", gap: 8 }}>
           <Button title="Sign out" variant="ghost" onPress={signOut} disabled={busy} />
-          <Button title="Delete account instead" variant="ghost" onPress={() => { setPassword(""); setDeleting(true); }} disabled={busy} />
+          <Button title="Delete account instead" variant="ghost" onPress={() => { setConfirmEmail(""); setDeleting(true); }} disabled={busy} />
         </View>
       )}
     </Shell>

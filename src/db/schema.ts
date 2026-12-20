@@ -71,6 +71,8 @@ export const portals = pgTable("portals", {
   loginEmail: text("login_email"),
   loginUsername: text("login_username"),
   signInMethod: text("sign_in_method"),
+  // Sign-in page origin when it differs from the portal link (migration 019), for extension autofill.
+  loginOrigin: text("login_origin"),
   // Watchlist (migration 014): the company's own job board, checked for new openings.
   ats: text("ats"),
   atsSlug: text("ats_slug"),

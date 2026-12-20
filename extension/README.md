@@ -7,7 +7,7 @@ JobTracker icon, check the details it read from the page, and save the job to yo
 It can also log a visit to one of your career portals.
 
 It doesn't track your browsing. It reads a page only when you click its icon, and only
-that tab. Portal detection is a separate opt-in setting and is off by default.
+that tab. Portal detection and saved-login auto-fill are separate opt-in settings, off by default.
 
 Plain HTML, CSS and JavaScript. There's no build step and nothing to install at runtime.
 
@@ -91,6 +91,53 @@ Portals are matched on this computer against your own list (`GET /api/v1/portals
 - a portal saved with a path only matches pages under that path, or pages that look like
   job pages. For example, Google Careers matches `/about/careers/...` but not Google Search.
 
+## Saved logins: fill and save portal passwords
+
+JobTracker can keep a login for each portal (Portals, then **Saved login** on the web). The
+password is encrypted on your server. The extension fills it into the portal's own sign-in page,
+so neither you nor an AI agent filling applications for you has to type it, and the agent never
+sees it. You (or the agent) still press **Sign in**. CAPTCHAs and SMS codes stay with you.
+
+When the tab shows a sign-in or create-account form, the popup shows a **Saved login** card.
+
+- **Fill saved login** (sign-in page): fills the saved username or email and the password. It
+  never submits the form. Two-step sign-ins that ask for the email first get the email, then you
+  open the popup again on the password step.
+- **Auto-fill on this site** (off by default, per site): fills empty username and password boxes
+  whenever this site shows its sign-in form, once per page load, without submitting. Turning it on
+  asks Chrome for access to this one site; turning it off gives that access back. Removing the
+  site's access in `chrome://extensions` also turns it off.
+- **Generate and save password** (create-account page): type your email first, then press it. It
+  makes a 20-character random password with `crypto.getRandomValues` (shorter if the form's
+  `maxlength` demands), saves it encrypted to the portal for this site, then fills the password
+  and confirmation boxes. If the site has no portal yet, it creates one (you can name it); if the
+  portal already has a saved password, it asks before replacing it.
+
+Which login is used: the server returns only the portal whose link, or whose **Sign-in page**
+(set in the web dialog, or recorded when the extension saves a password there), is on the tab's
+site. `www.` is ignored; other subdomains and ports must match. On hiring sites many companies
+share (Lever, Greenhouse, iCIMS…) the company part of the path must match too. Logins are filled
+only on https pages (and http on this computer, for testing).
+
+How the password travels:
+
+1. When the popup opens on a sign-in form it asks `POST /api/v1/portals/autofill` with
+   `{ url, check: true }` (the page's origin and path, never the query). The answer says whether
+   there is a login, with no password.
+2. **Fill saved login** sends the popup's request to the background worker, which asks the same
+   endpoint without `check` and gets the password.
+3. The worker injects `lib/login-form.js` into the tab and calls it with the login: one
+   `chrome.scripting` call into the extension's isolated world, where the page's scripts can't
+   reach it. The code checks the tab is still on the same site, then sets each value with the
+   native setter and fires `input` and `change`, so React, Workday and similar forms register it.
+4. The worker drops the password. It is never written to `chrome.storage`, logged, or sent to the
+   popup; the popup only hears "filled".
+
+Generating works the same way the other direction: the worker reads the typed email and the
+password rules from the page, generates the password, saves it with
+`POST /api/v1/portals/autofill/save`, and then fills it. Only the top frame is read, so a sign-in
+form inside an iframe isn't found.
+
 ## Optional: portal detection (off by default)
 
 Open Settings from the gear icon, or right-click the icon and choose **Options**.
@@ -111,9 +158,10 @@ How it works:
 
 | | |
 |---|---|
-| **Read** | The current tab, only when you click the icon (`activeTab`), only to fill the form. With portal detection on, the active tab's address, which is compared with your portals and then discarded. |
-| **Sent** | Only to your JobTracker server: your email and password at sign-in, the job you save, and portal visits you log (or the once-a-day automatic visit, if you turned it on). |
-| **Stored in this browser** (`chrome.storage.local`) | The server address and sign-in token. Your name, email and time zone. Your portal list (id, name, URL). The two settings. Today's list of portal IDs already logged. Signing out deletes everything except the server address and settings. |
+| **Read** | The current tab, only when you click the icon (`activeTab`), only to fill the form. With portal detection on, the active tab's address, which is compared with your portals and then discarded. On sites where you turned on auto-fill, whether the page shows a sign-in form. |
+| **Sent** | Only to your JobTracker server: your email and password at sign-in, the job you save, and portal visits you log (or the once-a-day automatic visit, if you turned it on). On a sign-in or create-account page, that page's origin and path (to find its saved login), and a password you chose to generate and save. |
+| **Received** | A saved portal password, only to fill that portal's own sign-in page, held in the background worker's memory for that one fill. |
+| **Stored in this browser** (`chrome.storage.local`) | The server address and sign-in token. Your name, email and time zone. Your portal list (id, name, URL). The two settings. Today's list of portal IDs already logged. The sites where you turned on auto-fill (origins only). Never a portal password. Signing out deletes everything except the server address and settings. |
 | **Never** | Browsing history, analytics, third-party services, remote code or web fonts. The Inter Tight font is bundled. |
 
 ## Permissions
@@ -122,10 +170,10 @@ How it works:
 |---|---|---|
 | `storage` | Keep the token, settings and portal list. | Always |
 | `activeTab` | Read the current tab after you click the icon. | Always (granted per click) |
-| `scripting` | Run `lib/extract.js` in that tab at that moment. | Always |
+| `scripting` | Run `lib/extract.js` (job reader) or `lib/login-form.js` (sign-in form) in that tab at that moment. | Always |
 | `http://localhost:3100/*` (host) | Reach a JobTracker server on this computer. | Always |
 | `tabs` (optional) | See the active tab's address for portal highlighting. | Only after you turn on detection |
-| `http://*/*`, `https://*/*` (optional host) | Declared so the extension can ask for your self-hosted server's one origin at runtime. Nothing is granted until you enter a server and approve Chrome's prompt. | Only for the server you enter |
+| `http://*/*`, `https://*/*` (optional host) | Declared so the extension can ask for one origin at a time at runtime: your self-hosted server, or a portal where you turn on **Auto-fill on this site**. Nothing is granted until you approve Chrome's prompt. | Only for the server you enter and the sites you turn auto-fill on for |
 
 There are no content scripts and no `<all_urls>` access.
 
@@ -135,8 +183,9 @@ There are no content scripts and no `<all_urls>` access.
 manifest.json        MV3 manifest
 popup.html/.js       sign in, track this job, log a visit
 options.html/.js     server, portal detection, privacy, permissions
-background.js        service worker: portal detection (does nothing while it is off)
+background.js        service worker: portal detection (does nothing while it is off), saved-login fill
 lib/extract.js       job reader: a pure function extractJob(document, url)
+lib/login-form.js    finds and fills sign-in / create-account forms, generates passwords
 lib/portals.js       matches a URL against your portals
 lib/common.js        REST client, storage, settings, daily visit log
 styles/, fonts/, icons/
@@ -149,7 +198,17 @@ scripts/package.sh   builds the zip
 ```bash
 cd extension
 npm install        # dev only: installs jsdom for the tests
-npm test           # unit tests: job reader, portal matching, background worker, manifest
+npm test           # unit tests: job reader, portal matching, background worker, manifest, saved-login fill
+```
+
+End-to-end check of saved-login autofill: the real background worker against a running server and
+the fixture pages in `test/fixtures/login` (sign-in, create-account, two-step and a late-rendering
+page; `framework.js` makes their inputs behave like React-controlled ones). It creates a "Fixture
+Careers" portal on the account and deletes it at the end. Passwords are compared, never printed.
+
+```bash
+python3 -m http.server 8765 --bind 127.0.0.1 --directory test/fixtures/login
+JT_EMAIL=you@example.com JT_PASSWORD='…' node test/e2e/autofill.e2e.js
 ```
 
 End-to-end check of the real popup against a running server, in jsdom with a stubbed `chrome`.

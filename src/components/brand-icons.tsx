@@ -26,6 +26,7 @@ const PATHS = {
   activity: <path d="M2 10H6L8 4.5L11 15.5L13 10H17" />,
   streak: <path d="M9.5 2.5C10 6 13.5 7 13.5 11A4 4 0 0 1 5.5 11C5.5 9 6.5 8 7.5 7C7.5 9 8.5 10 9.5 10C9.5 7 8 5.5 9.5 2.5Z" />,
   target: <><circle cx="9.5" cy="9.5" r="6.5" /><circle cx="9.5" cy="9.5" r="2.5" /></>,
+  trophy: <path d="M5.5 2.5H13.5V7.5A4 4 0 0 1 5.5 7.5ZM5.5 4H3V6A2.6 2.6 0 0 0 5.6 8.6M13.5 4H16V6A2.6 2.6 0 0 1 13.4 8.6M9.5 11.5V14.5M6 16.5H13" />,
   inbox: <path d="M3 3.5H16V15.5H3ZM3 10H7L8 12H11L12 10H16" />,
   assessment: <path d="M4.5 4H14.5V16.5H4.5ZM7.5 2.5H11.5V5.5H7.5ZM7 11L9 13L12.5 9" />,
   hourglass: <path d="M4.5 3H14.5M4.5 16.5H14.5M6 3L13 16.5M13 3L6 16.5" />,
@@ -57,13 +58,13 @@ export function BrandIcon({
   );
 }
 
-/** The JT mark on its own (for dark backgrounds). */
+/** The JT mark on its own (follows the text colour, so it works on light and dark). */
 export function JobTrackerMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 75 65" className={className} aria-hidden>
       <g transform="translate(-13 -19)">
-        <path d="M24 28H78" fill="none" stroke="#FFFFFF" strokeWidth={12} />
-        <path d="M56 28V58A17 17 0 0 1 22 58" fill="none" stroke="#FFFFFF" strokeWidth={12} />
+        <path d="M24 28H78" fill="none" stroke="currentColor" strokeWidth={12} />
+        <path d="M56 28V58A17 17 0 0 1 22 58" fill="none" stroke="currentColor" strokeWidth={12} />
         <circle cx="77" cy="73" r="8" fill="var(--signal)" />
       </g>
     </svg>

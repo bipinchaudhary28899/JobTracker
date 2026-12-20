@@ -73,6 +73,10 @@ export const PLATFORM_PORTAL: Record<string, string> = {
 const GENERAL_BOARDS = new Set(
   Object.values(PLATFORM_PORTAL).filter((n) => n !== "Amazon Jobs").map((n) => n.toLowerCase()),
 );
+/** Job board names reduced the same way as portalKey ("linkedin jobs" → "linkedin"). */
+const BOARD_BRANDS = new Set(
+  [...GENERAL_BOARDS].map((n) => n.replace(/\(.*?\)/g, " ").replace(/\b(careers?|jobs)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim()).filter(Boolean),
+);
 
 export const portalNameFor = (platform: string) => PLATFORM_PORTAL[platform.trim().toLowerCase()] ?? platform.trim();
 
@@ -82,13 +86,43 @@ export const portalNameFor = (platform: string) => PLATFORM_PORTAL[platform.trim
  */
 export function isCompanySite(platform: string) {
   const p = platform.trim().toLowerCase();
-  return /\bcompany\s+(careers?|site|page|portal|website)\b|^careers?\s*(site|page|portal)?$|^direct$/.test(p)
+  return /\bcompany\s+(careers?|site|page|portal|website)\b|\bcareers?\s+(site|page|portal|website)\b|^careers?\s*(site|page|portal)?$|^direct$/.test(p)
     || /\b(icims|workday|greenhouse|lever|ashby|smartrecruiters|successfactors|taleo|eightfold)\b/.test(p);
 }
 
-/** The portal an application belongs to: the board it came through, or the company itself for careers-site applies. */
-export function applicationPortalName(platform: string, company: string) {
-  return isCompanySite(platform) && company.trim() ? company.trim() : portalNameFor(platform);
+// Job boards by link host. A job link on one of these came through the board, whatever the
+// platform cell says, so it is never filed under a new company portal pointing at the board.
+const BOARD_HOSTS: [RegExp, string][] = [
+  [/(^|\.)naukri\.com$/, "Naukri"],
+  [/(^|\.)instahyre\.com$/, "Instahyre"],
+  [/(^|\.)linkedin\.com$/, "LinkedIn Jobs"],
+  [/(^|\.)indeed\.(com|co\.in)$/, "Indeed"],
+  [/(^|\.)glassdoor\.(com|co\.in)$/, "Glassdoor"],
+  [/(^|\.)(wellfound\.com|angel\.co)$/, "Wellfound"],
+  [/(^|\.)(foundit\.in|monsterindia\.com)$/, "Foundit"],
+  [/(^|\.)cutshort\.io$/, "Cutshort"],
+  [/(^|\.)hirist\.(com|tech)$/, "Hirist"],
+];
+
+/** The job board a link belongs to ("Naukri" for a naukri.com listing), or null for anything else. */
+export function boardFromUrl(url: string | null | undefined) {
+  if (!url) return null;
+  let host: string;
+  try { host = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.toLowerCase(); } catch { return null; }
+  return BOARD_HOSTS.find(([re]) => re.test(host))?.[1] ?? null;
+}
+
+/**
+ * The portal an application belongs to: the board it came through, or the company itself for
+ * careers-site applies. A job link on a job board wins over a "company site" platform label.
+ */
+export function applicationPortalName(platform: string, company: string, jobUrl?: string | null) {
+  if (isCompanySite(platform)) {
+    const board = boardFromUrl(jobUrl);
+    if (board) return board;
+    if (company.trim()) return company.trim();
+  }
+  return portalNameFor(platform);
 }
 
 /**
@@ -96,9 +130,10 @@ export function applicationPortalName(platform: string, company: string) {
  * portal: lower case, without brackets, "careers"/"jobs" and punctuation.
  */
 export function portalKey(name: string) {
-  // General job boards keep their own identity: "LinkedIn Jobs" (the board) is not "LinkedIn" (the employer).
-  if (GENERAL_BOARDS.has(name.trim().toLowerCase())) return `board:${name.trim().toLowerCase()}`;
   const k = name.toLowerCase().replace(/\(.*?\)/g, " ").replace(/\b(careers?|jobs)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+  // A job board and its company page are one portal: "LinkedIn", "LinkedIn Jobs" and "LinkedIn
+  // Careers" all match the LinkedIn Jobs board (same for Naukri, Instahyre, Indeed…).
+  if (BOARD_BRANDS.has(k)) return `board:${k}`;
   return k || name.trim().toLowerCase();
 }
 
@@ -106,6 +141,40 @@ export function portalKey(name: string) {
  * The existing portal a name refers to: the exact name first, then the same company under another
  * label. Among several, the watchlist portal (with a job feed) wins, then the oldest.
  */
+// Hiring sites many companies share: the company is the first path segment, not the host.
+export const SHARED_ATS_HOST = /(^|\.)(lever\.co|greenhouse\.io|ashbyhq\.com|workable\.com|smartrecruiters\.com|recruitee\.com|bamboohr\.com|freshteam\.com|keka\.com|darwinbox\.in|zohorecruit\.(com|in)|breezy\.hr|jobvite\.com|icims\.com)$/;
+
+/**
+ * Identity of a company's job board from its link: the host ("hpe.wd5.myworkdayjobs.com"), plus
+ * the company path on shared hiring sites ("jobs.lever.co/atlassian"). Null for job boards
+ * (Naukri, LinkedIn…), which are matched by name only, and for missing or broken links.
+ */
+export function portalUrlKey(url: string | null | undefined) {
+  if (!url || boardFromUrl(url)) return null;
+  try {
+    const u = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`);
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (!host.includes(".")) return null;
+    if (SHARED_ATS_HOST.test(host)) {
+      const first = u.pathname.split("/").filter(Boolean)[0]?.toLowerCase();
+      return first ? `${host}/${first}` : null;
+    }
+    return host;
+  } catch {
+    return null;
+  }
+}
+
+/** An existing portal for the same company: by name (loosely), else by the same company job board link. */
+export function findSamePortal<T extends { name: string; url?: string | null; ats?: string | null }>(portals: T[], name: string, url?: string | null): T | undefined {
+  const byName = matchPortal(portals, name);
+  if (byName) return byName;
+  const key = portalUrlKey(url);
+  if (!key) return undefined;
+  const same = portals.filter((p) => portalUrlKey(p.url) === key);
+  return same.find((p) => p.ats) ?? same[0];
+}
+
 export function matchPortal<T extends { name: string; ats?: string | null }>(portals: T[], name: string): T | undefined {
   const exact = portals.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
   if (exact) return exact;
@@ -435,7 +504,7 @@ export function normalizeRow(raw: Record<string, string>, mapping: ColumnMapping
     title: title.slice(0, 200),
     status,
     dateApplied,
-    platform: platform ? applicationPortalName(platform, company).slice(0, 120) : null,
+    platform: platform ? applicationPortalName(platform, company, jobUrl).slice(0, 120) : null,
     jobUrl,
     location,
     workMode,

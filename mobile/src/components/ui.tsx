@@ -5,7 +5,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
-import { addDays, C, relDay, statusMeta } from "../theme";
+import { addDays, C, ink, relDay, statusMeta, themed } from "../theme";
 import { BrandIcon, type IconName } from "./BrandIcon";
 import { Text, TextInput } from "./Typography";
 
@@ -184,7 +184,7 @@ export function StatusBadge({ status }: { status: string }) {
   return (
     <View style={[s.badge, { borderColor: m.color + "55", backgroundColor: m.color + "1f" }]}>
       <View style={[s.dot, { backgroundColor: m.color }]} />
-      <Text style={{ color: m.color, fontSize: 11, fontWeight: "600" }} numberOfLines={1}>{m.label}</Text>
+      <Text style={{ color: ink(m.color), fontSize: 11, fontWeight: "600" }} numberOfLines={1}>{m.label}</Text>
     </View>
   );
 }
@@ -259,12 +259,10 @@ export function DateStepper({
 }
 
 export function Loading({ label }: { label?: string }) {
-  return (
-    <View style={s.center}>
-      <ActivityIndicator color={C.primary} size="large" />
-      {label ? <Muted style={{ marginTop: 12 }}>{label}</Muted> : null}
-    </View>
-  );
+  // The animated JobTracker mark (components/JtLoader), centred like the web loader.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { JtLoader } = require("./JtLoader") as typeof import("./JtLoader");
+  return <View style={s.center}><JtLoader size={56} label={label ?? null} /></View>;
 }
 
 /** Full-area error with a retry button (first load failed). */
@@ -383,7 +381,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-export const s = StyleSheet.create({
+export const s = themed(() => ({
   card: { backgroundColor: C.surface, borderColor: C.border, borderWidth: 1, borderRadius: 16, padding: 14 },
   h1: { color: C.text, fontSize: 26, fontWeight: "700" },
   muted: { color: C.muted, fontSize: 13 },
@@ -447,11 +445,11 @@ export const s = StyleSheet.create({
     backgroundColor: "#18181A", borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, paddingTop: 10,
     borderColor: C.border, borderWidth: 1,
   },
-  handle: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: "rgba(238,238,238,0.2)", marginBottom: 14 },
+  handle: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: C.inputBorder, marginBottom: 14 },
   toast: {
     position: "absolute", left: 16, right: 16, flexDirection: "row", alignItems: "center", gap: 10,
     backgroundColor: "#1E1E21", borderColor: C.border, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14,
     paddingVertical: 12, elevation: 12, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 12, shadowOffset: { width: 0, height: 6 },
   },
   toastDot: { width: 8, height: 8, borderRadius: 4 },
-});
+}));

@@ -1,14 +1,14 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/native-select";
-import { addResumeVersion, addTrackPortals, deleteResumeVersion, saveSettings } from "@/lib/actions";
+import { addTrackPortals, saveSettings } from "@/lib/actions";
 import { TRACKS } from "@/lib/tracks";
 import { ACTIVITY_TYPES } from "@/lib/constants";
 import { safe } from "@/lib/safe-call";
@@ -19,9 +19,7 @@ type Profile = {
   weeklyAssessmentGoal: number; weeklyPrepGoal: number; counted: string[]; track: string;
 };
 
-export function SettingsForm({ profile, resumes, children }: {
-  profile: Profile; resumes: { id: string; name: string; focus: string | null }[]; children?: React.ReactNode;
-}) {
+export function SettingsForm({ profile, children }: { profile: Profile; children?: React.ReactNode }) {
   const [pending, start] = useTransition();
   const [counted, setCounted] = useState(new Set(profile.counted));
   const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [profile.timezone];
@@ -30,7 +28,7 @@ export function SettingsForm({ profile, resumes, children }: {
     <div className="mx-auto max-w-3xl space-y-8">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="text-sm text-muted-foreground">Goals, streak rules, reminders, resume versions and your data. Only you can see these.</p>
+        <p className="text-sm text-muted-foreground">Goals, streak rules, reminders and your data. Only you can see these.</p>
       </div>
 
       <form
@@ -122,37 +120,6 @@ export function SettingsForm({ profile, resumes, children }: {
         <Button type="submit" disabled={pending}>{pending && <Loader2 className="animate-spin" />}Save settings</Button>
       </form>
 
-      <Section title="Resume versions" description="Pick which one you sent when you add an application.">
-        <ul className="divide-y divide-border rounded-lg border border-border">
-          {resumes.map((r) => (
-            <li key={r.id} className="flex items-center gap-3 px-3 py-2.5">
-              <div className="flex-1">
-                <p className="text-sm">{r.name}</p>
-                {r.focus && <p className="text-xs text-muted-foreground">{r.focus}</p>}
-              </div>
-              <Button
-                variant="ghost" size="icon" className="size-7" aria-label={`Delete ${r.name}`}
-                onClick={() => start(async () => { const x = await safe(deleteResumeVersion(r.id)); if (!x.ok) toast.error(x.error); })}
-              >
-                <Trash2 className="size-3.5" />
-              </Button>
-            </li>
-          ))}
-          {!resumes.length && <li className="px-3 py-4 text-sm text-muted-foreground">No resume versions yet.</li>}
-        </ul>
-        <form
-          action={(fd) => start(async () => {
-            const r = await safe(addResumeVersion(fd));
-            if (r.ok) toast.success("Resume version added");
-            else toast.error(r.error);
-          })}
-          className="mt-3 flex flex-wrap gap-2"
-        >
-          <Input name="name" placeholder="e.g. AI/ML-focused resume" className="min-w-48 flex-1" required />
-          <Input name="focus" placeholder="Focus (optional)" className="w-48" />
-          <Button type="submit" variant="outline"><Plus /> Add</Button>
-        </form>
-      </Section>
       {children}
     </div>
   );

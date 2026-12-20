@@ -5,6 +5,7 @@ import { useRef, useState, useTransition } from "react";
 import { AlertTriangle, FileJson, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { BrandIcon } from "@/components/brand-icons";
+import { ANDROID_APK_URL } from "@/lib/app-links";
 import { Row, Section } from "@/components/settings-form";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -323,8 +324,6 @@ export function ExtensionCard() {
 
 // ---------------------------------------------------------------- android app
 
-/** The signed APK is published as a GitHub release asset named jobtracker.apk. */
-const ANDROID_APK_URL = "https://github.com/bipinchaudhary28899/JobTracker/releases/latest/download/jobtracker.apk";
 
 export function AndroidCard() {
   return (

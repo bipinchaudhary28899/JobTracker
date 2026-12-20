@@ -4,16 +4,18 @@ import * as Sharing from "expo-sharing";
 import { useState } from "react";
 import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, apiUrl, errorMessage, getServerUrl, privacyNoticeUrl, getToken, type ProfileAnswer, type ProfileOverview } from "../api";
+import { api, apiUrl, errorMessage, getServerUrl, privacyNoticeUrl, getToken, type Achievements, type ProfileAnswer, type ProfileOverview } from "../api";
 import { useAuth } from "../auth";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { useTabBarSpace } from "../components/TabBar";
+import { TopBadges } from "../components/TopBadges";
 import { Text } from "../components/Typography";
-import { Button, Chip, ErrorBox, Field, H1, Muted, PasswordField, Sheet, useToast } from "../components/ui";
+import { Button, Chip, ErrorBox, Field, Muted, Sheet, useToast } from "../components/ui";
 import { useNav } from "../nav";
+import { questionChecklist } from "../application-questions";
 import { COMMON_QUESTIONS, completeness, copyText, kitFacts, searchStatusMeta } from "../profile";
 import { useLoad } from "../useLoad";
-import { C, initials, trackLabel } from "../theme";
+import { C, initials, trackLabel, themed } from "../theme";
 
 // `chevron={false}` for rows that act in place (copy) rather than open something.
 function Row({ icon, label, value, onPress, danger, chevron = true }: { icon: IconName; label: string; value?: string; onPress?: () => void; danger?: boolean; chevron?: boolean }) {
@@ -48,10 +50,12 @@ export function ProfileScreen() {
   const { me, signOut, deleteAccount } = useAuth();
   const [exporting, setExporting] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [password, setPassword] = useState("");
+  const [confirmEmail, setConfirmEmail] = useState("");
   const [deleteErr, setDeleteErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { data: o, setData, onRefresh, refreshing } = useLoad(() => api<ProfileOverview>("/profile"), "Couldn't load your profile.");
+  // Optional: the profile still shows if badges can't load.
+  const { data: badges } = useLoad(() => api<Achievements>("/achievements").catch(() => null), "");
   const [answerIdx, setAnswerIdx] = useState<number | "new" | null>(null);
   const [draft, setDraft] = useState<ProfileAnswer>({ q: "", a: "" });
   const [savingAnswer, setSavingAnswer] = useState(false);
@@ -63,6 +67,7 @@ export function ProfileScreen() {
   const facts = p ? kitFacts(p) : [];
   const done = p ? completeness(p) : null;
   const answers = p?.answers ?? [];
+  const checklist = p ? questionChecklist(p) : null;
 
   const copy = async (value: string, label: string) => {
     const ok = await copyText(value);
@@ -117,7 +122,7 @@ export function ProfileScreen() {
     setBusy(true);
     setDeleteErr(null);
     try {
-      await deleteAccount(password);
+      await deleteAccount(confirmEmail);
     } catch (e) {
       setDeleteErr(errorMessage(e, "Couldn't delete the account."));
       setBusy(false);
@@ -125,12 +130,11 @@ export function ProfileScreen() {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={[]}>
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 20, paddingBottom: bottom }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.primary} colors={[C.primary]} />}
       >
-        <H1>Profile</H1>
         <View style={st.heroCard}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
             <View style={st.avatar}><Text style={{ color: C.primaryText, fontSize: 22, fontWeight: "700" }}>{initials(o?.user.name ?? me.user.name)}</Text></View>
@@ -138,7 +142,7 @@ export function ProfileScreen() {
               <Text style={{ color: C.text, fontSize: 18, fontWeight: "700" }} numberOfLines={1}>{o?.user.name ?? me.user.name}</Text>
               <Muted numberOfLines={2}>{headline || me.user.email}</Muted>
               <View style={{ flexDirection: "row", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
-                <View style={[st.pill, { backgroundColor: "rgba(238,238,238,0.06)" }]}>
+                <View style={[st.pill, { backgroundColor: C.surface2 }]}>
                   <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: status.color }} />
                   <Text style={{ color: C.text, fontSize: 11, fontWeight: "600" }}>{status.label}</Text>
                 </View>
@@ -154,6 +158,7 @@ export function ProfileScreen() {
               <Muted style={{ fontSize: 12 }}>{done.percent}% complete{done.next ? ` · Next: ${done.next.toLowerCase()}` : ""}</Muted>
             </View>
           ) : null}
+          <Button title="Share my journey" icon="upload" small onPress={() => nav.navigate("ShareJourney")} />
           <Button
             title="Edit job profile" icon="notes" variant="outline" small disabled={!o}
             onPress={() => o && nav.navigate("EditProfile", { name: o.user.name, profile: o.profile })}
@@ -175,6 +180,8 @@ export function ProfileScreen() {
             ))}
           </View>
         ) : null}
+
+        {badges ? <TopBadges data={badges} onOpen={() => nav.navigate("Achievements")} /> : null}
 
         {p ? (
           <Group title="Application kit · tap to copy">
@@ -202,7 +209,12 @@ export function ProfileScreen() {
           <View style={{ gap: 8 }}>
             <Text style={st.groupTitle}>Saved answers</Text>
             <View style={st.group}>
-              {answers.map((a, i) => (
+              <Row
+                icon="notes" label="Application questions"
+                value={checklist ? `${checklist.answered} of ${checklist.total}` : undefined}
+                onPress={() => nav.navigate("ApplicationQuestions")}
+              />
+              {answers.map((a, i) => checklist?.usedAnswers.has(i) ? null : (
                 <Pressable
                   key={i}
                   onPress={() => (a.a ? copy(a.a, "Answer") : openAnswer(i, a))}
@@ -220,13 +232,14 @@ export function ProfileScreen() {
                   </Pressable>
                 </Pressable>
               ))}
-              {answers.length < 50 ? <Row icon="plus" label="Add an answer" onPress={() => openAnswer("new")} /> : null}
+              {answers.length < 150 ? <Row icon="plus" label="Add your own answer" onPress={() => openAnswer("new")} /> : null}
             </View>
             <Muted style={{ fontSize: 12 }}>Tap an answer to copy it. Long-press to edit.</Muted>
           </View>
         ) : null}
 
         <Group title="Plan">
+          <Row icon="trophy" label="Achievements" onPress={() => nav.navigate("Achievements")} />
           <Row icon="calendar" label="Calendar" onPress={() => nav.navigate("Calendar")} />
           <Row icon="inbox" label="Inbox" onPress={() => nav.navigate("Inbox")} />
           <Row icon="reminder" label="Reminders" onPress={() => nav.navigate("Reminders")} />
@@ -247,7 +260,7 @@ export function ProfileScreen() {
           <Row icon="location" label="Time zone" value={me.user.timezone} />
           <Row icon="globe" label="Server" value={getServerUrl().replace(/^https?:\/\//, "")} />
           <Row icon="logout" label="Sign out" onPress={confirmSignOut} />
-          <Row icon="trash" label="Delete account" danger onPress={() => { setPassword(""); setDeleteErr(null); setDeleting(true); }} />
+          <Row icon="trash" label="Delete account" danger onPress={() => { setConfirmEmail(""); setDeleteErr(null); setDeleting(true); }} />
         </Group>
 
         <View style={{ alignItems: "center", gap: 2, marginTop: 4 }}>
@@ -289,9 +302,16 @@ export function ProfileScreen() {
             This permanently deletes your account and everything in it: applications, interview rounds, activity, portals and saved logins. It can't be undone.
             Export your applications first if you want a copy.
           </Muted>
-          <PasswordField label="Enter your password to confirm" value={password} onChangeText={setPassword} autoComplete="current-password" />
+          <Field
+            label="Type your registered email to confirm"
+            value={confirmEmail} onChangeText={setConfirmEmail} placeholder="you@example.com"
+            autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="off"
+          />
           {deleteErr ? <ErrorBox message={deleteErr} /> : null}
-          <Button title="Delete account permanently" variant="danger" loading={busy} disabled={!password} onPress={doDelete} />
+          <Button
+            title="Delete account permanently" variant="danger" loading={busy}
+            disabled={!confirmEmail.trim()} onPress={doDelete}
+          />
           <Button title="Cancel" variant="ghost" onPress={() => setDeleting(false)} disabled={busy} />
         </View>
       </Sheet>
@@ -299,7 +319,7 @@ export function ProfileScreen() {
   );
 }
 
-const st = StyleSheet.create({
+const st = themed(() => ({
   heroCard: { gap: 14, backgroundColor: C.surface, borderRadius: 18, borderWidth: 1, borderColor: C.border, padding: 16 },
   pill: { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   track: { height: 5, borderRadius: 3, backgroundColor: C.surface2, overflow: "hidden" },
@@ -313,4 +333,4 @@ const st = StyleSheet.create({
   group: { backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.border, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border },
   rowIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: C.surface2, alignItems: "center", justifyContent: "center" },
-});
+}));

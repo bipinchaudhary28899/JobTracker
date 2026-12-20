@@ -10,11 +10,11 @@
 //     applications, activities and openings move to one portal (the watchlist one with a job
 //     feed, else the one with a saved password, else the busiest, else the oldest), saved logins
 //     and visit counts are carried over where the kept portal has none, and the others go.
-import { applicationPortalName, isCompanySite, matchPortal, portalKey, urlHost } from "../src/lib/import-map";
+import { applicationPortalName, isCompanySite, matchPortal, portalKey, portalUrlKey, urlHost } from "../src/lib/import-map";
 import { arg, openForStudent } from "./targets";
 
 type Portal = {
-  id: string; name: string; ats: string | null; is_product: boolean; has_pw: boolean; apps: number; created_at: Date;
+  id: string; name: string; url: string | null; category: string; ats: string | null; is_product: boolean; has_pw: boolean; apps: number; created_at: Date;
 };
 
 async function main() {
@@ -25,7 +25,7 @@ async function main() {
   const { c, uid } = await openForStudent(where, email);
   try {
     const load = async () => (await c.query<Portal>(
-      `select p.id, p.name, p.ats, p.is_product, p.password_ciphertext is not null as has_pw, p.created_at,
+      `select p.id, p.name, p.url, p.category, p.ats, p.is_product, p.password_ciphertext is not null as has_pw, p.created_at,
               (select count(*)::int from applications a where a.portal_id = p.id) as apps
          from portals p order by p.created_at`,
     )).rows;
@@ -38,14 +38,14 @@ async function main() {
         "select id, company, job_url from applications where portal_id = $1", [g.id],
       )).rows;
       for (const a of apps) {
-        const name = applicationPortalName("company site", a.company).slice(0, 120);
+        const name = applicationPortalName("company site", a.company, a.job_url).slice(0, 120);
         let target = matchPortal(portals.filter((p) => p.id !== g.id), name);
         if (!target) {
           const ins = await c.query<{ id: string }>(
             "insert into portals (user_id, name, url, category) values ($1, $2, $3, 'Company Careers') returning id",
             [uid, name, a.job_url ? urlHost(a.job_url) : null],
           );
-          target = { id: ins.rows[0].id, name, ats: null, is_product: false, has_pw: false, apps: 0, created_at: new Date() };
+          target = { id: ins.rows[0].id, name, url: a.job_url ? urlHost(a.job_url) : null, category: "Company Careers", ats: null, is_product: false, has_pw: false, apps: 0, created_at: new Date() };
           portals.push(target);
           plan.push(`  new portal "${name}"`);
         }
@@ -59,11 +59,26 @@ async function main() {
 
     // 2. Same company under several names → one portal.
     portals = await load();
+    // Same company = same loose name, or the same company job board link (HPE / Hewlett Packard
+    // Enterprise on hpe.wd5.myworkdayjobs.com). Union-find so both rules join one group.
+    const parent = new Map(portals.map((p) => [p.id, p.id]));
+    const root = (id: string): string => (parent.get(id) === id ? id : root(parent.get(id)!));
+    const join = (a: string, b: string) => parent.set(root(a), root(b));
+    const firstBy = new Map<string, string>();
+    for (const p of portals) {
+      for (const k of [`n:${portalKey(p.name)}`, portalUrlKey(p.url) ? `u:${portalUrlKey(p.url)}` : null]) {
+        if (!k) continue;
+        if (firstBy.has(k)) join(p.id, firstBy.get(k)!); else firstBy.set(k, p.id);
+      }
+    }
     const groups = new Map<string, Portal[]>();
-    for (const p of portals) groups.set(portalKey(p.name), [...(groups.get(portalKey(p.name)) ?? []), p]);
+    for (const p of portals) groups.set(root(p.id), [...(groups.get(root(p.id)) ?? []), p]);
     for (const group of groups.values()) {
       if (group.length < 2) continue;
+      // A job board group ("LinkedIn" + "LinkedIn Jobs") keeps the board itself and its settings.
+      const board = group.some((p) => portalKey(p.name).startsWith("board:"));
       const keep = [...group].sort((a, b) =>
+        (board ? Number(b.category === "Job Board") - Number(a.category === "Job Board") : 0) ||
         Number(!!b.ats) - Number(!!a.ats) || Number(b.is_product) - Number(a.is_product) || Number(b.has_pw) - Number(a.has_pw) || b.apps - a.apps
         || a.created_at.getTime() - b.created_at.getTime())[0];
       for (const p of group.filter((x) => x.id !== keep.id)) {
@@ -87,12 +102,12 @@ async function main() {
              is_favorite = k.is_favorite or d.is_favorite,
              ats = coalesce(k.ats, d.ats),
              ats_slug = coalesce(k.ats_slug, d.ats_slug),
-             is_product = k.is_product or d.is_product,
+             is_product = case when $3 then k.is_product else k.is_product or d.is_product end,
              priority = coalesce(k.priority, d.priority),
              company_group = coalesce(k.company_group, d.company_group),
-             category = case when d.is_product and not k.is_product then d.category else k.category end
+             category = case when $3 then k.category when d.is_product and not k.is_product then d.category else k.category end
            from portals d where k.id = $1 and d.id = $2`,
-          [keep.id, p.id],
+          [keep.id, p.id, board],
         );
         await c.query("delete from portals where id = $1", [p.id]);
         plan.push(`  merged "${p.name}" (${p.apps} apps) into "${keep.name}"`);

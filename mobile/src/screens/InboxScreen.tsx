@@ -6,8 +6,9 @@ import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { Text } from "../components/Typography";
 import { Button, EmptyState, ErrorState, Loading, Muted, Sheet, useToast } from "../components/ui";
 import { useNav } from "../nav";
-import { C } from "../theme";
+import { C, parseTs, themed } from "../theme";
 import { useLoad } from "../useLoad";
+import { LIST_PERF } from "../usePaged";
 
 const KIND: Record<NotificationItem["kind"], { icon: IconName; label: string }> = {
   follow_up: { icon: "reminder", label: "Follow-up" },
@@ -15,6 +16,8 @@ const KIND: Record<NotificationItem["kind"], { icon: IconName; label: string }> 
   assessment: { icon: "notes", label: "Assessment" },
   no_response: { icon: "inbox", label: "No response" },
   daily_goal: { icon: "target", label: "Daily goal" },
+  contact: { icon: "profile", label: "Contact" },
+  referral: { icon: "target", label: "Referral" },
 };
 const GROUPS: { key: NotificationItem["group"]; title: string; color: string }[] = [
   { key: "overdue", title: "Overdue", color: C.danger },
@@ -23,7 +26,7 @@ const GROUPS: { key: NotificationItem["group"]; title: string; color: string }[]
 ];
 
 const dueLabel = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", ...(iso.length > 10 ? { hour: "numeric", minute: "2-digit" } : {}) }) : null;
+  iso ? parseTs(iso).toLocaleString("en-US", { month: "short", day: "numeric", ...(iso.length > 10 ? { hour: "numeric", minute: "2-digit" } : {}) }) : null;
 
 export function InboxScreen() {
   const nav = useNav();
@@ -32,10 +35,10 @@ export function InboxScreen() {
   const { data, setData, error, reload, refreshing, onRefresh } = useLoad(() => api<Notifications>("/notifications"), "Couldn't load your inbox.");
   const [menu, setMenu] = useState<NotificationItem | null>(null);
 
-  const act = async (action: "read" | "dismiss" | "snooze" | "read_all", keys: string[] = []) => {
+  const act = async (action: "read" | "dismiss" | "snooze" | "read_all" | "close_quiet", keys: string[] = []) => {
     const prev = data;
     if (data) {
-      const items = action === "dismiss" || action === "snooze"
+      const items = action === "dismiss" || action === "snooze" || action === "close_quiet"
         ? data.items.filter((i) => !keys.includes(i.key))
         : data.items.map((i) => (action === "read_all" || keys.includes(i.key) ? { ...i, read: true } : i));
       setData({ items, unread: items.filter((i) => !i.read).length });
@@ -44,6 +47,7 @@ export function InboxScreen() {
       await api("/notifications", { method: "POST", body: action === "read_all" ? { action } : { action, keys } });
       if (action === "snooze") toast("Snoozed until tomorrow");
       if (action === "dismiss") toast("Dismissed");
+      if (action === "close_quiet") toast(keys.length > 1 ? `${keys.length} marked No Response` : "Marked No Response", "success");
     } catch (e) {
       setData(prev);
       toast(errorMessage(e, "Couldn't update the inbox."), "error");
@@ -70,6 +74,7 @@ export function InboxScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <SectionList
+        {...LIST_PERF}
         sections={sections}
         keyExtractor={(i) => i.key}
         contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: insets.bottom + 32, gap: 8 }}
@@ -86,7 +91,9 @@ export function InboxScreen() {
           <Pressable
             onPress={() => {
               if (!n.read) act("read", [n.key]);
-              if (n.applicationId) nav.navigate("ApplicationDetail", { id: n.applicationId });
+              if (n.kind === "referral") nav.navigate("Referrals");
+              else if (n.kind === "contact" && !n.applicationId) nav.navigate("Contacts");
+              else if (n.applicationId) nav.navigate("ApplicationDetail", { id: n.applicationId });
               else if (n.kind === "daily_goal") nav.navigate("LogActivity");
             }}
             onLongPress={() => setMenu(n)}
@@ -99,6 +106,11 @@ export function InboxScreen() {
               <Muted style={{ fontSize: 11, color: C.faint }}>
                 {KIND[n.kind].label}{dueLabel(n.dueAt) ? ` · ${dueLabel(n.dueAt)}` : ""}
               </Muted>
+              {n.kind === "no_response" ? (
+                <Pressable onPress={() => act("close_quiet", [n.key])} hitSlop={8} accessibilityRole="button" style={st.quietBtn}>
+                  <Text style={{ color: C.text, fontSize: 12, fontWeight: "600" }}>Mark No Response</Text>
+                </Pressable>
+              ) : null}
             </View>
             <Pressable onPress={() => setMenu(n)} hitSlop={10} accessibilityLabel="More actions" style={{ padding: 4 }}>
               <Text style={{ color: C.muted, fontSize: 18, lineHeight: 18 }}>⋯</Text>
@@ -110,6 +122,7 @@ export function InboxScreen() {
 
       <Sheet visible={menu !== null} onClose={() => setMenu(null)} title={menu?.title}>
         <View style={{ gap: 10 }}>
+          {menu?.kind === "no_response" ? <Button title="Mark No Response" onPress={() => { act("close_quiet", [menu.key]); setMenu(null); }} /> : null}
           {menu && !menu.read ? <Button title="Mark as read" variant="outline" onPress={() => { act("read", [menu.key]); setMenu(null); }} /> : null}
           <Button title="Snooze until tomorrow" variant="outline" onPress={() => { if (menu) act("snooze", [menu.key]); setMenu(null); }} />
           <Button title="Dismiss" variant="dangerOutline" onPress={() => { if (menu) act("dismiss", [menu.key]); setMenu(null); }} />
@@ -119,7 +132,7 @@ export function InboxScreen() {
   );
 }
 
-const st = StyleSheet.create({
+const st = themed(() => ({
   header: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 12, paddingBottom: 4 },
   groupDot: { width: 8, height: 8, borderRadius: 4 },
   item: {
@@ -128,4 +141,5 @@ const st = StyleSheet.create({
   },
   unread: { borderColor: "rgba(43,255,136,0.25)" },
   icon: { width: 40, height: 40, borderRadius: 12, backgroundColor: C.surface2, alignItems: "center", justifyContent: "center" },
-});
+  quietBtn: { alignSelf: "flex-start", marginTop: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: C.border },
+}));

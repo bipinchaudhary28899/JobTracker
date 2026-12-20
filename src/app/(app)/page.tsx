@@ -2,12 +2,15 @@ import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, Trophy } from "lucide-react";
 import { BrandIcon, type BrandIconName } from "@/components/brand-icons";
 import { Heatmap } from "@/components/heatmap";
+import { QuestionsNudge } from "@/components/questions-nudge";
 import { StatusBadge } from "@/components/status-badge";
 import { WeeklyReport } from "@/components/weekly-report";
 import { Progress } from "@/components/ui/progress";
+import { questionChecklist } from "@/lib/application-questions";
 import { requireUser } from "@/lib/auth/session";
 import { MOTIVATION, STATUSES, activityMeta } from "@/lib/constants";
 import { getDashboard } from "@/lib/data";
+import { getCandidateProfile } from "@/lib/profile";
 import { cn } from "@/lib/utils";
 
 // Per-student data: render on request.
@@ -19,7 +22,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   const thisYear = new Date().getFullYear();
   const requested = Number(sp.year);
   const year = Number.isInteger(requested) && requested >= 2000 && requested <= thisYear + 1 ? requested : thisYear;
-  const d = await getDashboard(userId, year);
+  const [d, candidate] = await Promise.all([getDashboard(userId, year), getCandidateProfile(userId)]);
+  const questions = questionChecklist(candidate);
   const m = d.metrics;
 
   const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
@@ -67,6 +71,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Hey {firstName}, {s.activeToday ? "nice work today." : "ready for today's square?"}</h1>
         </div>
       </div>
+
+      <QuestionsNudge answered={questions.answered} total={questions.total} />
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4 [&>*]:min-w-0">
         {cards.map((c) => {

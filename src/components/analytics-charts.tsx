@@ -37,7 +37,7 @@ const axis = { stroke: "var(--muted-foreground)", fontSize: 11, tickLine: false,
 const tooltipStyle = {
   contentStyle: { background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 },
   labelStyle: { color: "var(--foreground)" },
-  cursor: { fill: "oklch(1 0 0 / 4%)" },
+  cursor: { fill: "color-mix(in oklab, var(--foreground) 5%, transparent)" },
 };
 const pctNum = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 const pct = (a: number, b: number) => (b ? `${pctNum(a, b)}%` : "—");

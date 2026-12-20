@@ -1,7 +1,7 @@
 // Reminder preferences: one shape for the web form, the mobile API and backups. Client-safe.
 import { z } from "zod";
 
-export const REMINDER_KINDS = ["follow_up", "interview", "assessment", "no_response", "daily_goal"] as const;
+export const REMINDER_KINDS = ["follow_up", "interview", "assessment", "no_response", "daily_goal", "contact", "referral"] as const;
 export type ReminderKind = (typeof REMINDER_KINDS)[number];
 export type ReminderGroup = "overdue" | "today" | "upcoming";
 
@@ -11,6 +11,8 @@ export const REMINDER_META: Record<ReminderKind, { label: string; color: string 
   assessment: { label: "Assessment", color: "#FFD166" },
   no_response: { label: "No response", color: "#8CC4FF" },
   daily_goal: { label: "Daily goal", color: "#2BFF88" },
+  contact: { label: "Contact", color: "#C792EA" },
+  referral: { label: "Referral", color: "#2BFF88" },
 };
 
 export const ReminderSettingsSchema = z.object({
@@ -80,5 +82,10 @@ export const NotificationActionSchema = z.discriminatedUnion("action", [
     keys: z.array(z.string().min(1).max(200).regex(/^[a-z_]+:[A-Za-z0-9:._-]+$/)).min(1).max(500),
   }),
   z.object({ action: z.literal("read_all") }),
+  // "Mark No Response": closes the quiet applications behind these no_response reminders.
+  z.object({
+    action: z.literal("close_quiet"),
+    keys: z.array(z.string().regex(/^no_response:[0-9a-f-]{36}:[0-9-]+$/)).min(1).max(200),
+  }),
 ]);
 export type NotificationAction = z.infer<typeof NotificationActionSchema>;

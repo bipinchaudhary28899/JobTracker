@@ -8,8 +8,13 @@ export function Logo({ collapsed = false, href = "/" }: { collapsed?: boolean; h
       {collapsed ? (
         <JobTrackerMark className="h-6 w-auto" />
       ) : (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src="/brand/jobtracker-logo-horizontal-tight.svg" alt="JobTracker" className="h-7 w-auto" />
+        <>
+          {/* Ink lockup on the light theme, white on dark (both from the brand pack's geometry). */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/jobtracker-logo-horizontal-tight-on-light.svg" alt="JobTracker" className="h-7 w-auto dark:hidden" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/jobtracker-logo-horizontal-tight.svg" alt="JobTracker" className="hidden h-7 w-auto dark:block" />
+        </>
       )}
     </Link>
   );

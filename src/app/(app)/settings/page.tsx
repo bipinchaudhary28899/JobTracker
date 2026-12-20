@@ -1,12 +1,10 @@
-import { asc } from "drizzle-orm";
 import { headers } from "next/headers";
 import { AiConnections } from "@/components/ai-connections";
+import { AppearanceCard } from "@/components/appearance-card";
 import { PlanCard } from "@/components/premium";
 import { PrivacySettingsCard } from "@/components/privacy-settings";
 import { SettingsForm } from "@/components/settings-form";
 import { AndroidCard, DataSettingsCard, ExtensionCard, ReminderSettingsCard } from "@/components/settings-extras";
-import { withUser } from "@/db";
-import { resumeVersions } from "@/db/schema";
 import { agentConnectionsView } from "@/lib/agent-view";
 import { requireUser } from "@/lib/auth/session";
 import { featureAccess, planOverview } from "@/lib/billing";
@@ -20,13 +18,7 @@ export const instant = false;
 
 export default async function SettingsPage() {
   const { userId } = await requireUser();
-  const [profile, resumes] = await Promise.all([
-    getProfile(userId),
-    withUser(userId, (tx) =>
-      tx.select({ id: resumeVersions.id, name: resumeVersions.name, focus: resumeVersions.focus })
-        .from(resumeVersions).orderBy(asc(resumeVersions.name)),
-    ),
-  ]);
+  const profile = await getProfile(userId);
   const h = await headers();
   const site = (process.env.APP_URL || `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`).replace(/\/+$/, "");
   const [ai, aiAccess, privacy, plan] = await Promise.all([
@@ -51,8 +43,8 @@ export default async function SettingsPage() {
         counted: profile.countedActivityTypes,
         track: profile.track,
       }}
-      resumes={resumes}
     >
+      <AppearanceCard />
       <ReminderSettingsCard settings={reminderSettingsOf(profile)} />
       {(plan.paymentsEnabled || plan.admin) && <PlanCard plan={plan} />}
       <AiConnections connectorUrl={ai.connectorUrl} keys={ai.keys} events={ai.events} locked={!aiAccess.allowed} />

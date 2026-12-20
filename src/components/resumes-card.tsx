@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LoadMore, useIncremental } from "@/components/load-more";
 
 export type ResumeRow = {
   id: string; name: string; company: string | null; role: string | null; overleafUrl: string | null;
@@ -16,6 +17,7 @@ export type ResumeRow = {
 
 /** Company resumes: one per target company, each with its PDF, LaTeX source and Overleaf project. */
 export function ResumesCard({ resumes, namePrefix }: { resumes: ResumeRow[]; namePrefix: string }) {
+  const paged = useIncremental(resumes);
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -94,7 +96,7 @@ export function ResumesCard({ resumes, namePrefix }: { resumes: ResumeRow[]; nam
         <p className="mt-4 text-sm text-muted-foreground">No resumes yet.</p>
       ) : (
         <ul className="mt-4 divide-y divide-border rounded-lg border border-border">
-          {resumes.map((r) => (
+          {paged.visible.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
               <FileText className="size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0 flex-1">
@@ -119,6 +121,9 @@ export function ResumesCard({ resumes, namePrefix }: { resumes: ResumeRow[]; nam
             </li>
           ))}
         </ul>
+      )}
+      {resumes.length > 0 && (
+        <LoadMore hasMore={paged.hasMore} onMore={paged.more} label="Loading more resumes" />
       )}
     </section>
   );

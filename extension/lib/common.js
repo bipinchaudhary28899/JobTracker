@@ -9,6 +9,10 @@
  *   portals    { at, items: [{ id, name, url }] }: your own portal list, for local matching
  *   settings   { autoDetect, autoLog }: both off by default
  *   visitLog   { day, ids }: portals already logged today, reset each day
+ *   autofillSites  [origin]: sites where you turned on "Auto-fill on this site"
+ *
+ * Saved portal passwords are never stored here: the background worker fetches one when it fills
+ * a form and drops it straight after.
  */
 (function (root) {
   "use strict";
@@ -190,6 +194,27 @@
     return c ? c.items : [];
   }
 
+  // ---------------------------------------------------------------- auto-fill sites
+
+  async function autofillSites() {
+    var s = (await get("autofillSites")).autofillSites;
+    return Array.isArray(s) ? s : [];
+  }
+
+  async function autofillOn(origin) {
+    return (await autofillSites()).indexOf(origin) !== -1;
+  }
+
+  /** Turns "Auto-fill on this site" on or off for one origin ("https://example.com"). */
+  async function setAutofill(origin, on) {
+    var list = (await autofillSites()).filter(function (o) {
+      return o !== origin;
+    });
+    if (on) list.push(origin);
+    await set({ autofillSites: list });
+    return list;
+  }
+
   // ---------------------------------------------------------------- visits
 
   /** Today's date (YYYY-MM-DD) in the student's JobTracker time zone, else the browser's. */
@@ -259,5 +284,8 @@
     visitedToday: visitedToday,
     markVisited: markVisited,
     logVisit: logVisit,
+    autofillSites: autofillSites,
+    autofillOn: autofillOn,
+    setAutofill: setAutofill,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

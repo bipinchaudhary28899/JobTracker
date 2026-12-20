@@ -5,7 +5,7 @@ import { api, errorMessage, type ReminderSettings } from "../api";
 import { Text } from "../components/Typography";
 import { Chip, ErrorState, Loading, Muted, Toggle, useToast } from "../components/ui";
 import { disablePhoneReminders, enablePhoneReminders, phoneRemindersEnabled, syncReminders } from "../reminders";
-import { C } from "../theme";
+import { C, themed } from "../theme";
 import { useLoad } from "../useLoad";
 
 function Group({ title, children, note }: { title: string; children: React.ReactNode; note?: string }) {
@@ -113,10 +113,10 @@ export function RemindersScreen() {
   );
 }
 
-const st = StyleSheet.create({
+const st = themed(() => ({
   groupTitle: { color: C.muted, fontSize: 12, fontWeight: "600", textTransform: "uppercase", letterSpacing: 0.6, marginLeft: 4 },
   group: { backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.border, paddingHorizontal: 14 },
   sep: { height: StyleSheet.hairlineWidth, backgroundColor: C.border },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingBottom: 10 },
   subLabel: { fontSize: 12, paddingTop: 4, paddingBottom: 8 },
-});
+}));

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { setOpeningStatusAction } from "@/lib/openings-actions";
 import { safe } from "@/lib/safe-call";
 import { cn } from "@/lib/utils";
+import { LoadMore, useIncremental } from "@/components/load-more";
 
 type Row = { id: string; company: string; title: string; location: string; url: string; status: string; posted: string | null; seen: string; applicationId: string | null };
 
@@ -21,6 +22,7 @@ const TABS = [
 export function OpeningsView({ status, company, counts, companies, lastChecked, rows }: {
   status: string; company: string; counts: Record<string, number>; companies: string[]; lastChecked: string | null; rows: Row[];
 }) {
+  const paged = useIncremental(rows);
   const router = useRouter();
   const [checking, setChecking] = useState(false);
   const [pending, start] = useTransition();
@@ -90,7 +92,7 @@ export function OpeningsView({ status, company, counts, companies, lastChecked, 
         </div>
       ) : (
         <ul className="surface divide-y divide-border rounded-xl border border-border">
-          {rows.map((r) => (
+          {paged.visible.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
                 <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">{r.title}</a>
@@ -114,6 +116,9 @@ export function OpeningsView({ status, company, counts, companies, lastChecked, 
             </li>
           ))}
         </ul>
+      )}
+      {rows.length > 0 && (
+        <LoadMore hasMore={paged.hasMore} onMore={paged.more} label="Loading more openings" />
       )}
     </div>
   );

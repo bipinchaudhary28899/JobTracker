@@ -34,4 +34,6 @@ export const ACCESS_EVENT_LABELS: Record<string, string> = {
   nominee_changed: "Nominee changed",
   data_exported: "Downloaded a backup",
   account_deleted: "Account deleted",
+  portal_login_filled: "Saved portal login filled by the Chrome extension",
+  portal_password_saved: "Portal password generated and saved by the Chrome extension",
 };

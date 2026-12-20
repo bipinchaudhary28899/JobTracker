@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { LogOut, Menu, Plus, Settings, UserRound } from "lucide-react";
 import { BrandIcon, type BrandIconName } from "@/components/brand-icons";
+import { ThemeSwitcher } from "@/components/theme-switcher";
 import { Logo } from "@/components/logo";
 import { NotificationBell, type InboxData } from "@/components/notifications";
 import { useQuickActions } from "@/components/quick-actions";
@@ -19,11 +20,15 @@ import { cn } from "@/lib/utils";
 
 const NAV: { href: string | null; label: string; icon: BrandIconName; soon?: boolean }[] = [
   { href: "/", label: "Dashboard", icon: "dashboard" },
+  { href: "/tasks", label: "Daily Tasks", icon: "streak" },
   { href: "/applications", label: "Applications", icon: "applied" },
   { href: "/portals", label: "Career Portals", icon: "company" },
   { href: "/openings", label: "Openings", icon: "search" },
+  { href: "/referrals", label: "Referrals", icon: "target" },
+  { href: "/contacts", label: "Contacts", icon: "profile" },
   { href: "/activity", label: "Activity Log", icon: "activity" },
   { href: "/analytics", label: "Analytics", icon: "stats" },
+  { href: "/achievements", label: "Achievements", icon: "trophy" },
   { href: "/calendar", label: "Calendar", icon: "calendar" },
   { href: "/profile", label: "Profile", icon: "profile" },
   { href: "/settings", label: "Settings", icon: "settings" },
@@ -83,6 +88,12 @@ function UserMenu({ user }: { user: User }) {
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild><Link href="/profile"><UserRound /> Profile</Link></DropdownMenuItem>
         <DropdownMenuItem asChild><Link href="/settings"><Settings /> Settings</Link></DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <div className="px-2 py-1.5">
+          <p className="mb-1.5 text-xs text-muted-foreground">Theme</p>
+          <ThemeSwitcher className="w-full justify-between" compact />
+        </div>
+        <DropdownMenuSeparator />
         <form action={logout}>
           <DropdownMenuItem asChild>
             <button type="submit" className="w-full"><LogOut /> Sign out</button>

@@ -247,7 +247,7 @@ export async function listPortals(userId: string) {
       last_visited: string | null; visits: number; jobs_discovered: number; is_favorite: boolean;
       is_preset: boolean; notes: string | null; applications: number; callbacks: number;
       interviews: number; offers: number; login_email: string | null; login_username: string | null;
-      sign_in_method: string | null; has_password: boolean;
+      sign_in_method: string | null; has_password: boolean; login_origin: string | null;
     }>(sql`
       with ever as (
         select application_id,
@@ -270,7 +270,7 @@ export async function listPortals(userId: string) {
              greatest(p.visits, coalesce(u.days, 0)) as visits,
              (p.jobs_discovered + coalesce(f.n, 0)) as jobs_discovered,
              p.is_favorite, p.is_preset, p.notes,
-             p.login_email, p.login_username, p.sign_in_method, (p.password_ciphertext is not null) as has_password,
+             p.login_email, p.login_username, p.sign_in_method, (p.password_ciphertext is not null) as has_password, p.login_origin,
              count(a.id) filter (where a.status in (${inList(SUBMITTED)}))::int as applications,
              count(a.id) filter (where e.callback)::int as callbacks,
              count(a.id) filter (where e.interviewed)::int as interviews,
@@ -294,7 +294,9 @@ export async function listActivities(userId: string, limit = 200) {
       occurred_at: string; is_auto: boolean; day: string; portal_name: string | null;
       company: string | null;
     }>(sql`
-      select a.id, a.type, a.title, a.quantity, a.duration_minutes, a.occurred_at, a.is_auto,
+      select a.id, a.type, a.title, a.quantity, a.duration_minutes,
+             -- ISO 8601 in UTC: the Android app's JS engine can't parse Postgres's "2026-12-05 22:56:52.342657+05:30".
+             to_char(a.occurred_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as occurred_at, a.is_auto,
              to_char((a.occurred_at at time zone ${p.timezone})::date, 'YYYY-MM-DD') as day,
              p.name as portal_name, ap.company
       from activities a

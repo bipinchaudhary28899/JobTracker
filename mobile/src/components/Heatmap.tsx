@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { api, type Activity, type DayStat } from "../api";
-import { activityMeta, C, fmtTime, HEAT, heatLevel } from "../theme";
+import { activityMeta, C, fmtTime, HEAT, heatLevel, themed } from "../theme";
 import { Text } from "./Typography";
 import { Button, Muted, Sheet } from "./ui";
+import { JtLoader } from "./JtLoader";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const CELL = 14;
@@ -37,15 +38,22 @@ export function Heatmap({ days, year, today, onLogForDay }: { days: DayStat[]; y
   }, [year, today]);
 
   const scroller = useRef<ScrollViewInstance>(null);
-  const [viewport, setViewport] = useState(0);
   const [day, setDay] = useState<string | null>(null);
   const [items, setItems] = useState<Activity[] | null>(null);
 
-  // Put today near the right edge (with two weeks of breathing room) instead of the empty end of the year.
-  const scrollToToday = (w: number) => {
-    const target = todayCol < 0 ? weeks.length : todayCol + 2;
-    scroller.current?.scrollTo({ x: Math.max(0, target * COL - w), animated: false });
+  // Open on the current month at the right edge (like LeetCode), with two weeks of breathing room,
+  // instead of January. Layout and content size arrive in either order, so both trigger it and the
+  // scroll waits a frame for the content to be measured. Past years open at December.
+  const viewportW = useRef(0);
+  const contentW = useRef(0);
+  const scrollToToday = () => {
+    const w = viewportW.current;
+    if (!w || !contentW.current) return;
+    const target = todayCol < 0 ? weeks.length : Math.min(todayCol + 2, weeks.length);
+    const x = Math.max(0, Math.min(target * COL - w, contentW.current - w));
+    requestAnimationFrame(() => scroller.current?.scrollTo({ x, animated: false }));
   };
+  useEffect(() => { scrollToToday(); }, [year, todayCol]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = async (d: string) => {
     setDay(d);
@@ -70,8 +78,8 @@ export function Heatmap({ days, year, today, onLogForDay }: { days: DayStat[]; y
           horizontal
           ref={scroller}
           showsHorizontalScrollIndicator={false}
-          onLayout={(e) => { const w = e.nativeEvent.layout.width; setViewport(w); scrollToToday(w); }}
-          onContentSizeChange={() => viewport && scrollToToday(viewport)}
+          onLayout={(e) => { viewportW.current = e.nativeEvent.layout.width; scrollToToday(); }}
+          onContentSizeChange={(w) => { contentW.current = w; scrollToToday(); }}
         >
           <View>
             <View style={{ height: 18, width: weeks.length * COL }}>
@@ -119,7 +127,7 @@ export function Heatmap({ days, year, today, onLogForDay }: { days: DayStat[]; y
       >
         <Muted>{count} contribution{count === 1 ? "" : "s"}</Muted>
         {items === null ? (
-          <ActivityIndicator color={C.primary} style={{ marginVertical: 28 }} />
+          <JtLoader size={40} style={{ marginVertical: 28 }} />
         ) : items.length === 0 ? (
           <Muted style={{ marginVertical: 22, textAlign: "center" }}>Nothing logged on this day.</Muted>
         ) : (
@@ -143,12 +151,12 @@ export function Heatmap({ days, year, today, onLogForDay }: { days: DayStat[]; y
   );
 }
 
-const st = StyleSheet.create({
+const st = themed(() => ({
   cell: { width: CELL, height: CELL, borderRadius: 3.5 },
-  future: { borderWidth: 1, borderColor: "rgba(238,238,238,0.06)" },
+  future: { borderWidth: 1, borderColor: C.border },
   today: { borderWidth: 1.5, borderColor: C.text },
   month: { position: "absolute", top: 0, width: 32, color: C.muted, fontSize: 10.5 },
   dayLabel: { color: C.faint, fontSize: 9.5, lineHeight: CELL },
   legend: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 12 },
   legendCell: { width: 11, height: 11, borderRadius: 3 },
-});
+}));

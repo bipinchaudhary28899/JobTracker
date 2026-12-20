@@ -65,7 +65,7 @@ async function syncOne(where: string, email: string, base: ReturnType<typeof rea
         updated++;
       }
     }
-    if (answers.length > 50) throw new Error(`That would make ${answers.length} saved answers; the limit is 50.`);
+    if (answers.length > 150) throw new Error(`That would make ${answers.length} saved answers; the limit is 150.`);
     next.answers = answers;
 
     if (filled.length || added || updated) {

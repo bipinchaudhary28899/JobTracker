@@ -132,8 +132,25 @@ Signed-in students can download both from **Settings**. The APK is a GitHub rele
   - Each portal can store a login email or username, a sign-in method and a password.
   - Passwords are encrypted in the app with AES-256-GCM, using `CREDENTIALS_KEY`, before they are stored.
   - Each ciphertext is bound to its student and portal row.
-  - Passwords are only decrypted when the owner clicks reveal or copy, and are never sent to the mobile app.
+  - Passwords are decrypted only when the owner clicks reveal or copy, or when the Chrome extension
+    fills the portal's own sign-in page (below). They are never sent to the mobile app or to AI agents.
   - Losing `CREDENTIALS_KEY` makes stored passwords unreadable.
+  - **Fill from the extension** (`POST /api/v1/portals/autofill`, migration 019): the extension sends the
+    tab's address (origin and path, no query) and gets back the one login whose portal link or
+    sign-in page is on that same site. Nothing else is ever listed or returned. It needs a session
+    token (the extension's or the app's; AI agent keys are refused), allows https pages only (plain
+    http only on this computer), is rate-limited (60 fills and 240 checks an hour), answers with
+    `Cache-Control: no-store`, and records a `portal_login_filled` event in the security log.
+    `{ check: true }` answers whether there is a login without decrypting the password.
+  - **Sign-in page:** a portal whose account lives on another site (a careers page on the company
+    domain, the account on Workday) can store that site in the Saved login dialog. The extension
+    fills the login only there or on the portal link's site.
+  - **Save on sign-up** (`POST /api/v1/portals/autofill/save`): on a create-account form the extension
+    generates a password, saves it encrypted to the portal for that site and fills it in. The portal
+    is picked like everywhere else (one portal per company): the one on this site, else the same
+    company by name or job board link, else a new portal. A saved password is replaced only after
+    the student confirms. Recorded as `portal_password_saved`.
+  - The portals page marks portals with a saved password (key icon) and can filter to them.
 - **Mobile API (`/api/v1`):**
   - Bearer-token REST endpoints: auth, me (including account deletion), dashboard, applications
     (CRUD + status), interview rounds, activities, day detail, portals and portal visits, and since
@@ -269,6 +286,9 @@ Always migrate before deploying code that depends on the new schema.
 | `012_security.sql` | `rate_limits` + `rate_limit_hit()`, `users.sessions_valid_after` ("Sign out everywhere") |
 | `013_admin_billing.sql` | `users.role` / `users.plan` (guarded by a trigger), `app_settings` premium switch, `upgrade_requests`, `admin_log`, admin functions |
 | `014_openings_resumes.sql` | watchlist fields on `portals`, `openings`, resume company/role/Overleaf fields, `resume_files` (PDF + LaTeX) |
+| `015_achievements_premium.sql` | adds `achievements` to `app_settings.premium_features` (locked only while Payments is on) |
+| `019_portal_autofill.sql` | `portals.login_origin` (sign-in site for extension autofill), `portal_login_filled` / `portal_password_saved` security log events |
+| `020_daily_tasks.sql` | `daily_tasks` (a student's daily, weekly or one-off habits with a target) and `daily_task_logs` (count and note per task per day), with RLS; shown on the Daily Tasks screen (`/tasks`) |
 
 ### Import an existing spreadsheet tracker
 
@@ -352,10 +372,23 @@ npm run admin -- you@example.com --target live    # hosted
 ```
 
 **Payments** is a master switch, off by default: every feature is free. Turn it on and tick
-features (`src/lib/features.ts`: AI connections, Analytics, CSV import) to make them Premium.
+features (`src/lib/features.ts`: AI connections, Analytics, Achievements, CSV import) to make them Premium.
 There is no checkout yet: students press **Request Premium** and an admin grants it. Data export,
 deletion and privacy controls can never be premium. To add a premium feature, list it in
 `features.ts` and check `featureAccess()` / `lockedMessage()` (`src/lib/billing.ts`) where it runs.
+
+## Achievements (3D badges)
+
+`/achievements` (web), Profile › Achievements (Android) and the extension's saved screen show badges
+computed on the fly from tracker data: no badge table, nothing to backfill. `src/lib/achievements.ts`
+is the catalog (18 series, 100 badges in bronze, silver, gold, platinum and diamond tiers) and the pure
+maths; `src/lib/achievements-server.ts` gathers the facts (submitted applications, stages reached in
+`status_events`, `interview_rounds`, `activities`, explored `portals`). Each badge exists only if the
+data behind it is recorded: applications sent, companies, best day/week, daily/weekday/weekly streaks,
+active days, shortlists, resume views, response rate (25+ applications), interview calls, assessments,
+rounds cleared, prep sessions, offers, follow-ups and portals. `GET /api/v1/achievements` serves the
+app and extension. Achievements is a Premium feature (migration 015): while Payments is on, free plans
+see every badge locked with **Request Premium**, and their data isn't read for it.
 
 ## Openings: watching product companies' own career boards
 
@@ -441,7 +474,11 @@ fill job forms) and log what they applied to, through an MCP server at `/api/mcp
   expire (30/90/365 days for keys; refresh-based for connected apps), and can be revoked on the web
   or in the Android app.
 - A key only ever acts as its student: every query runs under row-level security.
-- No tool deletes anything, manages keys or reads saved portal passwords.
+- No tool deletes anything, manages keys or reads saved portal passwords. To sign in to a career
+  portal while filling an application, the agent (or the student) clicks **Fill saved login** in the
+  Chrome extension: the extension fills the password straight into the page, so it never passes
+  through the agent or this connector. The agent then only clicks Sign in. CAPTCHAs and SMS codes
+  stay with the student.
 - Agent keys are not accepted by the app's own API or server actions, and session tokens are not
   accepted by `/api/mcp`.
 - OAuth:
@@ -461,8 +498,17 @@ fill job forms) and log what they applied to, through an MCP server at `/api/mcp
 - **Log a visit:** when the tab is one of your portals.
 - **Opt-in auto-detect:** off by default. It needs the optional `tabs` permission, compares hostnames
   locally, and logs at most one visit per portal per day only if you turn that on too.
+- **Saved logins:** on a portal's sign-in page, **Fill saved login** puts your saved username and
+  password into the form (it never presses Sign in). **Auto-fill on this site** does it whenever that
+  site shows its sign-in form; it is per site and asks Chrome for access to that site only. On a
+  create-account form, **Generate and save password** makes a strong random password
+  (`crypto.getRandomValues`), fills both password boxes and saves it, encrypted, to that portal.
+  The password goes from the server to the background worker to the page and is never stored,
+  logged or shown to the popup.
 
 Tests: `cd extension && npm install && npm test` (jsdom fixtures). Build the download zip with `npm run package`.
+`node test/e2e/autofill.e2e.js` checks saved-login autofill end to end against a running server
+with local sign-in and create-account fixture pages (see [extension/README.md](extension/README.md)).
 It has its own toolchain and is excluded from the app's lint and type checks.
 
 ## Android app

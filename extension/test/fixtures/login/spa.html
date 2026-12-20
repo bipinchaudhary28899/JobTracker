@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture Careers</title>
+  </head>
+  <body>
+    <div id="root">Loading…</div>
+    <script>
+      // Renders the sign-in form late, like Workday and other single-page portals.
+      setTimeout(function () {
+        document.getElementById("root").innerHTML =
+          '<form action="/never"><label for="e">Email</label><input id="e" name="email" type="email" />' +
+          '<label for="p">Password</label><input id="p" name="password" type="password" />' +
+          '<button type="submit">Sign in</button></form><pre id="state"></pre>';
+        var s = document.createElement("script");
+        s.src = "framework.js";
+        document.body.appendChild(s);
+      }, 300);
+    </script>
+  </body>
+</html>

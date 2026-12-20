@@ -3,16 +3,18 @@
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { withUser, type Tx } from "@/db";
+import { withUser } from "@/db";
 import { activities, applications, portals, resumeVersions, users } from "@/db/schema";
 import { requireUser } from "@/lib/auth/session";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
-import { ACTIVITY_KEYS, OUTCOME_KEYS, PORTAL_CATEGORIES, ROUND_KEYS, roundMeta, type StatusKey } from "@/lib/constants";
+import { ACTIVITY_KEYS, PORTAL_CATEGORIES } from "@/lib/constants";
 import { getApplicationDetail, getDayActivities } from "@/lib/data";
-import { blank, logActivityFor, optText, optUrl, saveApplicationFor, setApplicationStatusFor, textArray, today } from "@/lib/mutations";
+import { blank, logActivityFor, optText, optUrl, saveApplicationFor, saveRoundFor, setApplicationStatusFor } from "@/lib/mutations";
 import { ProfilePatchSchema } from "@/lib/candidate-profile";
 import { updateCandidateProfile } from "@/lib/profile";
 import { TRACK_KEYS } from "@/lib/tracks";
+import { findSamePortal } from "@/lib/import-map";
+import { pageSite } from "@/lib/portal-autofill";
 
 export type ActionResult = { ok: true; id?: string } | { ok: false; error: string; fieldErrors?: Record<string, string[]> };
 
@@ -107,11 +109,16 @@ export async function savePortal(id: string | null, formData: FormData): Promise
   const { userId } = await requireUser();
   try {
     const v = PortalSchema.parse(Object.fromEntries(formData));
-    await withUser(userId, async (tx) => {
+    const dup = await withUser(userId, async (tx) => {
+      const others = (await tx.select({ id: portals.id, name: portals.name, url: portals.url, ats: portals.ats }).from(portals)).filter((p) => p.id !== id);
+      const same = findSamePortal(others, v.name, v.url ?? null);
+      if (same) return same.name;
       const row = { name: v.name, url: v.url ?? null, category: v.category, notes: v.notes ?? null };
       if (id) await tx.update(portals).set(row).where(eq(portals.id, id));
       else await tx.insert(portals).values(row);
+      return null;
     });
+    if (dup) return { ok: false, error: `You already have “${dup}” for this company. Edit that one instead.` };
     refresh();
     return { ok: true };
   } catch (err) {
@@ -222,97 +229,13 @@ export async function deleteResumeVersion(id: string): Promise<ActionResult> {
 
 // ---------------------------------------------------------------- interview rounds
 
-const PIPELINE: StatusKey[] = [
-  "applied", "resume_viewed", "recruiter_contacted", "online_assessment",
-  "interview_scheduled", "interview_completed",
-];
-
-/** Move an application forward (never backward, never out of a closed state). */
-async function advanceStatus(tx: Tx, applicationId: string, to: StatusKey) {
-  const [a] = await tx.select({ status: applications.status }).from(applications).where(eq(applications.id, applicationId));
-  if (!a) return;
-  const from = a.status as StatusKey;
-  const fromIdx = PIPELINE.indexOf(from);
-  const toIdx = PIPELINE.indexOf(to);
-  const preApply = from === "interested" || from === "saved";
-  if (toIdx < 0 || (!preApply && (fromIdx < 0 || fromIdx >= toIdx))) return;
-  await tx.update(applications).set({ status: to, dateApplied: sql`coalesce(${applications.dateApplied}, current_date)` })
-    .where(eq(applications.id, applicationId));
-}
-
-const RoundSchema = z.object({
-  roundType: z.enum(ROUND_KEYS),
-  title: optText,
-  scheduledAt: z.preprocess(blank, z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Pick a date and time.").optional()),
-  outcome: z.enum(OUTCOME_KEYS),
-  difficulty: z.preprocess(blank, z.coerce.number().int().min(1).max(5).optional()),
-  topics: z.preprocess(
-    (v) => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : v),
-    z.array(z.string().max(60)).max(30).default([]),
-  ),
-  questions: optText,
-  performanceNotes: optText,
-  feedback: optText,
-  nextSteps: optText,
-});
-
 export async function saveInterviewRound(
   id: string | null, applicationId: string, formData: FormData,
 ): Promise<ActionResult> {
   const { userId } = await requireUser();
   if (!z.uuid().safeParse(applicationId).success) return { ok: false, error: "Invalid application." };
   try {
-    const v = RoundSchema.parse(Object.fromEntries(formData));
-    await withUser(userId, async (tx) => {
-      const [app] = await tx.select({ company: applications.company }).from(applications).where(eq(applications.id, applicationId));
-      if (!app) throw new Error("Not found");
-      const tz = (await today(tx)).tz;
-      const at = v.scheduledAt ? sql`(${v.scheduledAt}::timestamp at time zone ${tz})` : sql`null`;
-      const values = sql`
-        round_type = ${v.roundType}, title = ${v.title ?? null}, scheduled_at = ${at}, outcome = ${v.outcome},
-        difficulty = ${v.difficulty ?? null}, topics = ${textArray(v.topics)}, questions = ${v.questions ?? null},
-        performance_notes = ${v.performanceNotes ?? null}, feedback = ${v.feedback ?? null}, next_steps = ${v.nextSteps ?? null}`;
-
-      let roundId = id;
-      let wasDone = false;
-      if (id) {
-        const prev = await tx.execute<{ outcome: string }>(sql`select outcome from interview_rounds where id = ${id} and application_id = ${applicationId}`);
-        if (!prev.rows[0]) throw new Error("Not found");
-        wasDone = ["completed", "passed", "failed"].includes(prev.rows[0].outcome);
-        await tx.execute(sql`update interview_rounds set ${values} where id = ${id}`);
-      } else {
-        const r = await tx.execute<{ id: string }>(sql`
-          insert into interview_rounds (application_id, round_type) values (${applicationId}, ${v.roundType}) returning id`);
-        roundId = r.rows[0].id;
-        await tx.execute(sql`update interview_rounds set ${values} where id = ${roundId}`);
-      }
-
-      // Pipeline: the round implies how far the application has progressed.
-      const cat = roundMeta(v.roundType).category;
-      const stage: StatusKey =
-        cat === "screen" ? "recruiter_contacted" : cat === "assessment" ? "online_assessment" : "interview_scheduled";
-      if (v.outcome !== "cancelled") await advanceStatus(tx, applicationId, stage);
-
-      const done = ["completed", "passed", "failed"].includes(v.outcome);
-      if (done && (cat === "core" || cat === "final"))
-        await advanceStatus(tx, applicationId, "interview_completed");
-
-      // Completing a round counts on the heatmap (once per round).
-      if (done && !wasDone) {
-        const exists = await tx.execute(sql`select 1 from activities where interview_round_id = ${roundId}`);
-        if (!exists.rows.length) {
-          const isOa = roundMeta(v.roundType).category === "assessment";
-          const label = roundMeta(v.roundType).label;
-          const when = v.scheduledAt
-            ? sql`least(now(), (${v.scheduledAt}::timestamp at time zone ${tz}))`
-            : sql`now()`;
-          await tx.execute(sql`
-            insert into activities (type, title, occurred_at, application_id, interview_round_id, is_auto)
-            values (${isOa ? "assessment" : "interview"}, ${`${isOa ? "Completed" : "Attended"} ${label} at ${app.company}`},
-                    ${when}, ${applicationId}, ${roundId}, true)`);
-        }
-      }
-    });
+    await saveRoundFor(userId, id, applicationId, Object.fromEntries(formData));
     refresh();
     return { ok: true };
   } catch (err) {
@@ -342,14 +265,20 @@ export async function fetchApplicationDetail(applicationId: string) {
 export async function addTrackPortals(): Promise<ActionResult> {
   const { userId } = await requireUser();
   try {
-    await withUser(userId, (tx) =>
-      tx.execute(sql`
-        insert into portals (name, url, category, is_preset)
-        select distinct on (t.name) t.name, t.url, t.category, true
-        from users u cross join lateral track_portal_presets(u.track) t
-        where u.id = app_user_id()
-        on conflict (user_id, name) do nothing`),
-    );
+    await withUser(userId, async (tx) => {
+      const presets = (await tx.execute<{ name: string; url: string | null; category: string }>(sql`
+        select distinct on (t.name) t.name, t.url, t.category
+        from users u cross join lateral track_portal_presets(u.track) t where u.id = app_user_id()`)).rows;
+      const existing = await tx.select({ name: portals.name, url: portals.url, ats: portals.ats }).from(portals);
+      // Skip suggestions the student already has, even under another name ("Netflix" vs "Netflix Jobs")
+      // or with the same company job board link.
+      const fresh = presets.filter((p) => !findSamePortal(existing, p.name, p.url));
+      for (const p of fresh) {
+        await tx.execute(sql`insert into portals (name, url, category, is_preset) values (${p.name}, ${p.url}, ${p.category}, true)
+                             on conflict (user_id, name) do nothing`);
+        existing.push({ name: p.name, url: p.url, ats: null });
+      }
+    });
     refresh();
     return { ok: true };
   } catch (err) {
@@ -364,6 +293,8 @@ const CredentialSchema = z.object({
   loginUsername: z.preprocess(blank, z.string().trim().max(200).optional()),
   signInMethod: z.preprocess(blank, z.string().trim().max(60).optional()),
   password: z.preprocess(blank, z.string().max(500).optional()),
+  /** Sign-in page, when the account lives on another site than the portal link (Workday, iCIMS…). */
+  loginUrl: z.preprocess(blank, z.string().trim().max(2000).optional()),
   clearPassword: z.preprocess((v) => v === "on" || v === "true", z.boolean()).default(false),
 });
 
@@ -372,6 +303,11 @@ export async function savePortalCredentials(portalId: string, formData: FormData
   if (!z.uuid().safeParse(portalId).success) return { ok: false, error: "Invalid portal." };
   try {
     const v = CredentialSchema.parse(Object.fromEntries(formData));
+    // Older clients (the Android app) don't send loginUrl: leave the saved sign-in page alone.
+    const loginOrigin = v.loginUrl ? pageSite(v.loginUrl)?.origin : null;
+    if (v.loginUrl && !loginOrigin)
+      return { ok: false, error: "Enter the sign-in page's full https:// address.", fieldErrors: { loginUrl: ["Enter the sign-in page's full https:// address."] } };
+    const originSql = formData.has("loginUrl") ? sql`${loginOrigin}` : sql`login_origin`;
     await withUser(userId, async (tx) => {
       const [p] = await tx.select({ id: portals.id }).from(portals).where(eq(portals.id, portalId));
       if (!p) throw new Error("Not found");
@@ -383,7 +319,7 @@ export async function savePortalCredentials(portalId: string, formData: FormData
       await tx.execute(sql`
         update portals set login_email = ${v.loginEmail ?? null}, login_username = ${v.loginUsername ?? null},
           sign_in_method = ${v.signInMethod ?? null}, password_ciphertext = ${passwordSql},
-          credentials_updated_at = now()
+          login_origin = ${originSql}, credentials_updated_at = now()
         where id = ${portalId}`);
     });
     refresh();

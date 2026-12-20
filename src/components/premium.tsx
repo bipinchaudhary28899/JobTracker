@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { requestUpgrade } from "@/lib/billing-actions";
 import type { PlanOverview } from "@/lib/billing";
 
-function RequestButton({ feature, requested, note = "" }: { feature: string | null; requested: boolean; note?: string }) {
+export function RequestButton({ feature, requested, note = "" }: { feature: string | null; requested: boolean; note?: string }) {
   const router = useRouter();
   const [done, setDone] = useState(requested);
   const [pending, start] = useTransition();

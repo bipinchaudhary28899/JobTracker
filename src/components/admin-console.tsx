@@ -80,7 +80,7 @@ export function AdminConsole({ data, features, responseDays }: { data: AdminData
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
         {stats.map((s) => (
           <div key={s.label} className={cn("surface rounded-xl border border-border p-3", s.warn && "border-destructive/50")}>
-            <p className="text-xs text-muted-foreground">{s.label}</p>
+            <p className="line-clamp-2 min-h-8 text-xs leading-4 text-muted-foreground">{s.label}</p>
             <p className={cn("mt-1 text-2xl font-semibold tabular-nums", s.warn && "text-destructive")}>{Number(s.value).toLocaleString("en-IN")}</p>
             {s.note && <p className="text-[11px] text-destructive">{s.note}</p>}
           </div>
