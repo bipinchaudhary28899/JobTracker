@@ -526,6 +526,14 @@ Release builds are signed with an upload key kept outside the repo and minified 
 as a GitHub release with the asset named `jobtracker.apk` (bump the version in `app.json` first), e.g.
 `gh release create v1.3.0 path/to/jobtracker.apk`. Settings always links to the latest release.
 
+## iPhone and iPad
+
+Apple only allows installable files through the App Store or TestFlight (a paid developer account), so iPhones
+install the website: Safari › Share › Add to Home Screen. It opens full screen with its own icon. The steps are in
+Settings › iPhone and iPad app and in the "Get the app" pop-up (`src/components/iphone-install.tsx`). The manifest is
+`src/app/manifest.ts`; `src/proxy.ts` must leave `/manifest.webmanifest` public, because browsers fetch it without cookies.
+There are no push notifications or offline mode on iPhone.
+
 ## Not done yet
 
 - **Hosting:** the app runs on this Mac. Deploying it (any Node host plus managed Postgres), with HTTPS, is what

@@ -14,13 +14,13 @@ export const metadata: Metadata = {
   title: { default: "JobTracker — Manifest Your Next Job.", template: "%s · JobTracker" },
   description: "Every application, interview and offer in one place. Keep your job-search streak alive.",
   applicationName: "JobTracker",
+  // Added to an iPhone's Home Screen, the site opens full screen under this name.
+  appleWebApp: { capable: true, title: "JobTracker", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0A0A0A" },
-    { media: "(prefers-color-scheme: light)", color: "#F7F6F2" },
-  ],
+  // The bar above the page. Dark is the default theme; ThemeProvider updates it when the theme is light.
+  themeColor: "#0A0A0A",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

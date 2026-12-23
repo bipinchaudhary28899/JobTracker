@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { AiConnections } from "@/components/ai-connections";
 import { AppearanceCard } from "@/components/appearance-card";
+import { IphoneCard } from "@/components/iphone-install";
 import { PlanCard } from "@/components/premium";
 import { PrivacySettingsCard } from "@/components/privacy-settings";
 import { SettingsForm } from "@/components/settings-form";
@@ -51,6 +52,7 @@ export default async function SettingsPage() {
       <DataSettingsCard />
       <PrivacySettingsCard overview={privacy} contactEmail={privacyContact().email} />
       <AndroidCard />
+      <IphoneCard />
       <ExtensionCard />
     </SettingsForm>
   );
