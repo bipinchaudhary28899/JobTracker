@@ -400,45 +400,19 @@ fieldset.field legend {
 }
 .saved-badges .small { margin: 6px 0 0; }
 .badge-head { font-weight: 700; font-size: 13px; color: var(--signal); }
-.coin-row { display: flex; justify-content: center; gap: 10px; margin-top: 8px; perspective: 300px; }
+.badge-row { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+.badge-img { flex: none; width: 72px; height: 72px; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45)); }
+.badge-img.off { width: 52px; height: 52px; opacity: 0.42; filter: grayscale(1) contrast(0.85) brightness(0.62); }
 .badge-next { display: flex; align-items: center; gap: 10px; text-align: left; }
 .badge-next .small { margin: 0; }
 .badge-next-text { display: grid; gap: 6px; flex: 1; }
 .badge-bar { height: 5px; border-radius: 3px; background: var(--graphite-2); overflow: hidden; }
 .badge-bar > span { display: block; height: 100%; border-radius: 3px; }
-
-/* A coin: metallic face lit from the top left, bevelled rim, thickness and a cast shadow. */
-.coin {
-  --hi: #ffd9b3; --mid: #c47a3f; --lo: #55290d; --ink: #3f1c07;
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--ink);
-  background:
-    radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.85), transparent 32%),
-    radial-gradient(circle at 40% 35%, var(--hi), var(--mid) 55%, var(--lo) 100%);
-  box-shadow:
-    inset 0 0 0 3px var(--mid),
-    inset 2px 2px 0 3px rgba(255, 255, 255, 0.45),
-    inset -2px -3px 0 3px rgba(0, 0, 0, 0.35),
-    0 3px 0 var(--lo),
-    0 6px 10px rgba(0, 0, 0, 0.5);
-  transform: rotateX(14deg);
-  animation: coin-in 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-}
-.coin.tier-silver, .badge-bar > .tier-silver { --hi: #ffffff; --mid: #b9c2cc; --lo: #4b545e; --ink: #323a43; }
-.coin.tier-gold, .badge-bar > .tier-gold { --hi: #fff7c7; --mid: #e8b422; --lo: #6a4500; --ink: #553600; }
-.coin.tier-platinum, .badge-bar > .tier-platinum { --hi: #ffffff; --mid: #aac3dc; --lo: #2f455c; --ink: #1e3249; }
-.coin.tier-diamond, .badge-bar > .tier-diamond { --hi: #f2fdff; --mid: #5ccfff; --lo: #0b3a73; --ink: #062650; }
-.coin.tier-locked { --hi: #5d636b; --mid: #34383e; --lo: #141619; --ink: #b5bbc3; animation: none; }
-.badge-bar > span { --mid: #c47a3f; background: var(--mid); }
-@keyframes coin-in { from { transform: rotateX(14deg) rotateY(-180deg) scale(0.5); opacity: 0; } to { transform: rotateX(14deg); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .coin { animation: none; } }
+.badge-bar > .tier-bronze { background: #d08a4f; }
+.badge-bar > .tier-silver { background: #c7d0da; }
+.badge-bar > .tier-gold { background: #f2c230; }
+.badge-bar > .tier-platinum { background: #b9d3ec; }
+.badge-bar > .tier-diamond { background: #62d4ff; }
 
 /* ------------------------------------------------------------ footer */
 

@@ -18,7 +18,7 @@ export const PREMIUM_CANDIDATES = [
   {
     key: "achievements",
     label: "Achievements",
-    description: "3D badges for applications sent, interviews, offers, streaks and more.",
+    description: "Badges that level up with applications sent, interviews, offers, streaks and more.",
   },
   {
     key: "csv_import",

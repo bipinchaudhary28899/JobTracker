@@ -377,18 +377,24 @@ There is no checkout yet: students press **Request Premium** and an admin grants
 deletion and privacy controls can never be premium. To add a premium feature, list it in
 `features.ts` and check `featureAccess()` / `lockedMessage()` (`src/lib/billing.ts`) where it runs.
 
-## Achievements (3D badges)
+## Achievements (badges that level up)
 
 `/achievements` (web), Profile › Achievements (Android) and the extension's saved screen show badges
-computed on the fly from tracker data: no badge table, nothing to backfill. `src/lib/achievements.ts`
-is the catalog (18 series, 100 badges in bronze, silver, gold, platinum and diamond tiers) and the pure
-maths; `src/lib/achievements-server.ts` gathers the facts (submitted applications, stages reached in
+computed on the fly from tracker data: no badge table, nothing to backfill. There is one badge for each
+thing worth tracking, 18 in all, and it levels up: Bronze, Silver, Gold, Platinum, Diamond (offers start
+at Gold). `src/lib/achievements.ts` holds the badges, their levels and the pure maths;
+`src/lib/achievements-server.ts` gathers the facts (submitted applications, stages reached in
 `status_events`, `interview_rounds`, `activities`, explored `portals`). Each badge exists only if the
 data behind it is recorded: applications sent, companies, best day/week, daily/weekday/weekly streaks,
-active days, shortlists, resume views, response rate (25+ applications), interview calls, assessments,
+active days, shortlists, resume views, response rate (50+ applications), interviews, assessments,
 rounds cleared, prep sessions, offers, follow-ups and portals. `GET /api/v1/achievements` serves the
 app and extension. Achievements is a Premium feature (migration 015): while Payments is on, free plans
 see every badge locked with **Request Premium**, and their data isn't read for it.
+
+The artwork in `public/badges` is 3D renders made by `npm run badges` (see
+[scripts/badges](scripts/badges/README.md)). A level's number is part of its picture, so **changing a
+level means rendering that badge again**. Shared cards keep badge ids like `applications:250`; an id
+whose level no longer exists shows the highest current level that number reaches.
 
 ## Openings: watching product companies' own career boards
 

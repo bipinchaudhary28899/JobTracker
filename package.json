@@ -14,7 +14,8 @@
     "sync:answers": "tsx scripts/sync-answers.ts",
     "admin": "tsx scripts/make-admin.ts",
     "import:watchlist": "tsx scripts/import-watchlist.ts",
-    "merge:portals": "tsx scripts/merge-portals.ts"
+    "merge:portals": "tsx scripts/merge-portals.ts",
+    "badges": "tsx scripts/badges/render.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

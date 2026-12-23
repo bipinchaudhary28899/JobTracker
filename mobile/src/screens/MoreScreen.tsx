@@ -69,7 +69,7 @@ export function MoreScreen() {
           { icon: "target", label: "Referrals", hint: "Asks per job, thank-yous, Refer me link", to: "Referrals" },
           { icon: "profile", label: "Contacts", hint: "Referrers, recruiters and follow-ups", to: "Contacts" },
           { icon: "stats", label: "Analytics", hint: "Funnel, response rates, trends", to: "Analytics" },
-          { icon: "trophy", label: "Achievements", hint: "3D badges you've earned", to: "Achievements" },
+          { icon: "trophy", label: "Achievements", hint: "Badges that level up as you go", to: "Achievements" },
           { icon: "calendar", label: "Calendar", hint: "Interviews, assessments, follow-ups", to: "Calendar" },
           { icon: "inbox", label: "Inbox", hint: "Reminders and what needs you", to: "Inbox" },
         ]} />

@@ -442,13 +442,13 @@ export const s = themed(() => ({
   stateTitle: { color: C.text, fontSize: 17, fontWeight: "700" },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
   sheet: {
-    backgroundColor: "#18181A", borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, paddingTop: 10,
+    backgroundColor: C.sheet, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, paddingTop: 10,
     borderColor: C.border, borderWidth: 1,
   },
   handle: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: C.inputBorder, marginBottom: 14 },
   toast: {
     position: "absolute", left: 16, right: 16, flexDirection: "row", alignItems: "center", gap: 10,
-    backgroundColor: "#1E1E21", borderColor: C.border, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14,
+    backgroundColor: C.toast, borderColor: C.border, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14,
     paddingVertical: 12, elevation: 12, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 12, shadowOffset: { width: 0, height: 6 },
   },
   toastDot: { width: 8, height: 8, borderRadius: 4 },

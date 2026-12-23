@@ -54,5 +54,5 @@ export async function proxy(req: NextRequest) {
 
 export const config = {
   // The web app manifest must load signed out: browsers fetch it without cookies when installing the site.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|webp|ico)$).*)"],
 };

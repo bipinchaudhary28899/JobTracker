@@ -4,8 +4,10 @@
 // Every badge here is backed by data the app already records:
 //   applications (date_applied, company, status), status_events (stages an application ever reached),
 //   interview_rounds (type, outcome), activities (the heatmap log) and portals (visits).
-// Badges are earned once a value reaches a rung's threshold. Count badges also know the day they were
-// earned (the day the Nth item happened); record badges (best day, streaks) know it from the scan.
+// There is one badge per thing worth tracking, and it levels up: it starts bronze and turns silver, gold,
+// platinum and then diamond as the value grows. Count badges also know the day they reached a level (the
+// day the Nth item happened); record badges (best day, streaks) know it from the scan.
+// The number of each level is part of its artwork, so changing one means rendering it again: scripts/badges.
 
 export type Tier = "bronze" | "silver" | "gold" | "platinum" | "diamond";
 export const TIERS: Tier[] = ["bronze", "silver", "gold", "platinum", "diamond"];
@@ -33,8 +35,9 @@ export const GROUPS: { key: GroupKey; label: string; blurb: string }[] = [
   { key: "networking", label: "Networking", blurb: "Follow-ups, outreach and portals." },
 ];
 
-type Rung = { at: number; tier: Tier; name?: string };
-const r = (at: number, tier: Tier, name?: string): Rung => ({ at, tier, name });
+type Rung = { at: number; tier: Tier };
+/** The value that reaches each level, in order. Fewer than five means the badge starts at a higher tier. */
+const levels = (...at: number[]): Rung[] => at.map((n, i) => ({ at: n, tier: TIERS[TIERS.length - at.length + i] }));
 
 export type SeriesDef = {
   key: string;
@@ -48,135 +51,119 @@ export type SeriesDef = {
   unit: [singular: string, plural: string];
   /** Values are percentages (response rate). */
   percent?: boolean;
+  /** The badge's levels, lowest first. */
   rungs: Rung[];
 };
 
 export const SERIES: SeriesDef[] = [
   // ---- Applications
   {
-    key: "applications", group: "applications", name: "Applications sent", icon: "applied", shape: "hex",
+    key: "applications", group: "applications", name: "Applications", icon: "applied", shape: "hex",
     description: "Applications that went out (any status from Applied onwards).",
-    unit: ["application", "applications"],
-    rungs: [
-      r(1, "bronze", "First step"), r(10, "bronze", "Warming up"), r(50, "silver", "Momentum"),
-      r(100, "silver", "Centurion"), r(250, "gold", "Relentless"), r(500, "gold", "Unstoppable"),
-      r(1000, "platinum", "Thousand Club"), r(2500, "platinum", "Legend"), r(5000, "diamond", "Mythic"),
-      r(10000, "diamond", "Immortal"),
-    ],
+    unit: ["application", "applications"], rungs: levels(25, 100, 250, 500, 1000),
   },
   {
-    key: "companies", group: "applications", name: "Companies applied to", icon: "company", shape: "hex",
-    description: "Different companies you have sent an application to.",
-    unit: ["company", "companies"],
-    rungs: [r(10, "bronze"), r(25, "bronze"), r(50, "silver"), r(100, "gold"), r(250, "platinum"), r(500, "diamond", "Everywhere")],
+    key: "companies", group: "applications", name: "Companies", icon: "company", shape: "hex",
+    description: "Different companies you have applied to.",
+    unit: ["company", "companies"], rungs: levels(25, 100, 200, 400, 750),
   },
   {
-    key: "best_day", group: "applications", name: "Applications in one day", icon: "bolt", shape: "hex",
-    description: "Your best single day of applying.",
-    unit: ["in a day", "in a day"],
-    rungs: [r(5, "bronze", "Busy day"), r(10, "silver", "Power day"), r(20, "gold", "Blitz"), r(30, "platinum", "Marathon"), r(50, "diamond", "Overdrive")],
+    key: "best_day", group: "applications", name: "Best day", icon: "bolt", shape: "hex",
+    description: "Most applications you have sent in one day.",
+    unit: ["in a day", "in a day"], rungs: levels(10, 25, 50, 75, 100),
   },
   {
-    key: "best_week", group: "applications", name: "Applications in one week", icon: "week", shape: "hex",
-    description: "Your best week (Monday to Sunday) of applying.",
-    unit: ["in a week", "in a week"],
-    rungs: [r(10, "bronze"), r(25, "silver"), r(50, "gold", "Big week"), r(100, "platinum", "Hundred week"), r(200, "diamond", "Storm")],
+    key: "best_week", group: "applications", name: "Best week", icon: "week", shape: "hex",
+    description: "Most applications you have sent in one week (Monday to Sunday).",
+    unit: ["in a week", "in a week"], rungs: levels(25, 50, 100, 200, 300),
   },
 
   // ---- Consistency
   {
-    key: "apply_streak", group: "consistency", name: "Daily apply streak", icon: "streak", shape: "round",
+    key: "apply_streak", group: "consistency", name: "Daily streak", icon: "streak", shape: "round",
     description: "Most days in a row with at least one application.",
-    unit: ["day in a row", "days in a row"],
-    rungs: [r(3, "bronze", "Spark"), r(7, "silver", "Full week"), r(14, "gold", "Fortnight"), r(30, "platinum", "Month of fire"), r(60, "diamond", "Ironclad"), r(100, "diamond", "Eternal flame")],
+    unit: ["day in a row", "days in a row"], rungs: levels(7, 14, 30, 60, 100),
   },
   {
-    key: "weekday_run", group: "consistency", name: "Every weekday", icon: "weekday", shape: "round",
+    key: "weekday_run", group: "consistency", name: "Weekday streak", icon: "weekday", shape: "round",
     description: "Most weekdays in a row with an application (weekends don't break it).",
-    unit: ["weekday in a row", "weekdays in a row"],
-    rungs: [r(5, "bronze", "Work week"), r(10, "silver", "Two weeks straight"), r(20, "gold", "Month of weekdays"), r(40, "platinum", "Two months straight"), r(65, "diamond", "Quarter straight")],
+    unit: ["weekday in a row", "weekdays in a row"], rungs: levels(10, 20, 40, 65, 130),
   },
   {
-    key: "week_streak", group: "consistency", name: "Weekly apply streak", icon: "calendar", shape: "round",
+    key: "week_streak", group: "consistency", name: "Weekly streak", icon: "calendar", shape: "round",
     description: "Most weeks in a row with at least one application.",
-    unit: ["week in a row", "weeks in a row"],
-    rungs: [r(4, "bronze"), r(8, "silver"), r(12, "gold", "Quarter"), r(26, "platinum", "Half year"), r(52, "diamond", "Full year")],
+    unit: ["week in a row", "weeks in a row"], rungs: levels(4, 10, 20, 35, 52),
   },
   {
     key: "active_days", group: "consistency", name: "Active days", icon: "activity", shape: "round",
     description: "Days with logged activity that counts toward your heatmap.",
-    unit: ["active day", "active days"],
-    rungs: [r(7, "bronze"), r(30, "silver"), r(100, "gold"), r(200, "platinum"), r(365, "diamond", "A year of effort")],
+    unit: ["active day", "active days"], rungs: levels(14, 50, 100, 200, 365),
   },
 
   // ---- Responses
   {
     key: "callbacks", group: "responses", name: "Shortlists", icon: "callback", shape: "shield",
     description: "Applications that got a recruiter call, assessment or interview.",
-    unit: ["shortlist", "shortlists"],
-    rungs: [r(1, "bronze", "First shortlist"), r(5, "silver"), r(10, "silver"), r(25, "gold"), r(50, "platinum"), r(100, "diamond")],
+    unit: ["shortlist", "shortlists"], rungs: levels(3, 10, 25, 50, 100),
   },
   {
     key: "viewed", group: "responses", name: "Resume views", icon: "viewed", shape: "shield",
     description: "Applications marked Resume Viewed at some point.",
-    unit: ["resume view", "resume views"],
-    rungs: [r(1, "bronze", "Noticed"), r(10, "silver"), r(25, "gold"), r(50, "platinum"), r(100, "diamond")],
+    unit: ["resume view", "resume views"], rungs: levels(5, 20, 50, 100, 200),
   },
   {
     key: "response_rate", group: "responses", name: "Response rate", icon: "rate", shape: "shield", percent: true,
-    description: "Share of applications that got any response (rejections count). Needs 25+ applications.",
-    unit: ["% response rate", "% response rate"],
-    rungs: [r(10, "bronze"), r(20, "silver"), r(30, "gold"), r(40, "platinum"), r(50, "diamond", "In demand")],
+    description: "Share of applications that got any response (rejections count). Needs 50+ applications.",
+    unit: ["% response rate", "% response rate"], rungs: levels(10, 20, 30, 40, 50),
   },
 
   // ---- Interviews
   {
-    key: "interviews", group: "interviews", name: "Interview calls", icon: "interview", shape: "shield",
+    key: "interviews", group: "interviews", name: "Interviews", icon: "interview", shape: "shield",
     description: "Applications that reached an interview.",
-    unit: ["interview", "interviews"],
-    rungs: [r(1, "bronze", "First interview call"), r(5, "silver"), r(10, "gold"), r(25, "platinum"), r(50, "diamond"), r(100, "diamond", "Interview pro")],
+    unit: ["interview", "interviews"], rungs: levels(1, 5, 10, 25, 50),
   },
   {
     key: "assessments", group: "interviews", name: "Assessments", icon: "assessment", shape: "shield",
     description: "Applications that sent you an online assessment or take-home.",
-    unit: ["assessment", "assessments"],
-    rungs: [r(1, "bronze", "First assessment"), r(5, "silver"), r(10, "gold"), r(25, "platinum"), r(50, "diamond")],
+    unit: ["assessment", "assessments"], rungs: levels(3, 10, 20, 35, 50),
   },
   {
     key: "rounds_cleared", group: "interviews", name: "Rounds cleared", icon: "cleared", shape: "shield",
     description: "Interview rounds marked Passed.",
-    unit: ["round cleared", "rounds cleared"],
-    rungs: [r(1, "bronze", "First round cleared"), r(5, "silver"), r(10, "gold"), r(25, "platinum"), r(50, "diamond"), r(100, "diamond")],
+    unit: ["round cleared", "rounds cleared"], rungs: levels(1, 5, 10, 25, 50),
   },
   {
-    key: "prep", group: "interviews", name: "Prep sessions", icon: "prep", shape: "round",
+    key: "prep", group: "interviews", name: "Prep sessions", icon: "prep", shape: "shield",
     description: "Interview preparation sessions in your activity log.",
-    unit: ["prep session", "prep sessions"],
-    rungs: [r(5, "bronze"), r(25, "silver"), r(50, "gold"), r(100, "platinum"), r(250, "diamond", "Always ready")],
+    unit: ["prep session", "prep sessions"], rungs: levels(10, 30, 75, 150, 300),
   },
 
-  // ---- Offers
+  // ---- Offers (the first one is already gold)
   {
-    key: "offers", group: "offers", name: "Offers received", icon: "offer", shape: "shield",
+    key: "offers", group: "offers", name: "Offers", icon: "offer", shape: "shield",
     description: "Applications that reached Offer Received.",
-    unit: ["offer", "offers"],
-    rungs: [r(1, "gold", "First offer"), r(2, "platinum", "Options"), r(3, "platinum", "Hat-trick"), r(5, "diamond", "Sought after"), r(10, "diamond", "Kingmaker")],
+    unit: ["offer", "offers"], rungs: levels(1, 2, 3),
   },
 
   // ---- Networking
   {
-    key: "outreach", group: "networking", name: "Follow-ups and outreach", icon: "outreach", shape: "round",
+    key: "outreach", group: "networking", name: "Outreach", icon: "outreach", shape: "round",
     description: "Follow-ups and recruiter outreach in your activity log.",
-    unit: ["follow-up", "follow-ups"],
-    rungs: [r(10, "bronze"), r(50, "silver"), r(100, "gold"), r(250, "platinum"), r(500, "diamond")],
+    unit: ["follow-up", "follow-ups"], rungs: levels(25, 75, 150, 300, 500),
   },
   {
-    key: "portals", group: "networking", name: "Portals explored", icon: "portal", shape: "round",
+    key: "portals", group: "networking", name: "Portals", icon: "portal", shape: "round",
     description: "Career portals and company boards you have explored.",
-    unit: ["portal", "portals"],
-    rungs: [r(5, "bronze"), r(10, "silver"), r(25, "gold"), r(50, "platinum"), r(100, "diamond")],
+    unit: ["portal", "portals"], rungs: levels(10, 25, 50, 75, 100),
   },
 ];
+
+/** Where a badge's artwork lives. 256 px suits anything up to about 128 px on screen. */
+export const badgeArt = (key: string, tier: Tier, px: 256 | 512 = 256) => `/badges/${px}/${key}-${tier}.webp`;
+
+/** "applications:250" → "applications". */
+export const badgeKey = (id: string) => id.split(":")[0];
 
 // ------------------------------------------------------------------ facts → badges
 
@@ -202,7 +189,7 @@ export type AchievementFacts = {
   responseBase: number;
 };
 
-export const RESPONSE_RATE_MIN = 25;
+export const RESPONSE_RATE_MIN = 50;
 
 export type BadgeView = {
   id: string;
@@ -224,18 +211,24 @@ export type SeriesView = {
   shape: BadgeShape;
   /** Null while the feature is locked (values are not computed for free plans). */
   value: number | null;
-  /** Value as text ("182", "24%"), or a hint like "Needs 25 applications". */
+  /** Value as text ("182", "24%"), or a hint like "Needs 50 applications". */
   display: string | null;
   /** True when `display` is a hint rather than a value (response rate before enough data). */
   percentHint?: boolean;
+  /** Every level of the badge, lowest first. */
   badges: BadgeView[];
-  /** Progress toward the first unearned rung. */
+  /** The level the badge is at now (the highest one reached), or null before the first. */
+  current: BadgeView | null;
+  /** It got to that level in the last week. */
+  fresh: boolean;
+  /** Progress from the current level toward the next. */
   next: { threshold: number; title: string; progress: number; remaining: number } | null;
 };
 
 export type AchievementsView = {
   locked: boolean;
   series: SeriesView[];
+  /** `earned` of `total` badges, how many are at each level now, and the latest to be earned or levelled up. */
   summary: { earned: number; total: number; byTier: Record<Tier, number>; latest: (BadgeView & { series: string; icon: BadgeIcon; shape: BadgeShape })[] };
 };
 
@@ -293,12 +286,8 @@ function titleOf(def: SeriesDef, rung: Rung) {
   return `${fmt(rung.at)} ${rung.at === 1 ? def.unit[0] : def.unit[1]}`;
 }
 
-function shortLabel(def: SeriesDef, at: number) {
-  if (def.percent) return `${at}%`;
-  if (at >= 10000) return `${at / 1000}K`;
-  if (at >= 1000) return `${(at / 1000).toLocaleString("en-IN", { maximumFractionDigits: 1 })}K`;
-  return String(at);
-}
+/** The number on the badge itself (it's part of the artwork). */
+const shortLabel = (def: SeriesDef, at: number) => (def.percent ? `${at}%` : String(at));
 
 function checkpointsFor(key: string, f: AchievementFacts): Checkpoints | null {
   switch (key) {
@@ -327,13 +316,12 @@ function emptyTiers(): Record<Tier, number> {
   return { bronze: 0, silver: 0, gold: 0, platinum: 0, diamond: 0 };
 }
 
-/** Builds every series. With `facts` null (feature locked) nothing is computed: all badges show locked. */
+const FRESH_DAYS = 7;
+
+/** Builds every badge. With `facts` null (feature locked) nothing is computed: all badges show locked. */
 export function buildAchievements(facts: AchievementFacts | null): AchievementsView {
   const byTier = emptyTiers();
   const latest: AchievementsView["summary"]["latest"] = [];
-  let earnedCount = 0;
-  let total = 0;
-
   const series = SERIES.map((def): SeriesView => {
     let value: number | null = null;
     let display: string | null = null;
@@ -359,25 +347,22 @@ export function buildAchievements(facts: AchievementFacts | null): AchievementsV
 
     const badges = def.rungs.map((rung): BadgeView => {
       const earned = isEarned(rung.at);
-      total++;
-      if (earned) {
-        earnedCount++;
-        byTier[rung.tier]++;
-      }
       return {
         id: `${def.key}:${rung.at}`,
         threshold: rung.at,
         tier: rung.tier,
-        title: rung.name ?? titleOf(def, rung),
+        title: titleOf(def, rung),
         label: shortLabel(def, rung.at),
         earned,
         earnedAt: earned ? earnedAt(rung.at) : null,
       };
     });
-    for (const b of badges) if (b.earned && b.earnedAt) latest.push({ ...b, series: def.name, icon: def.icon, shape: def.shape });
+    const current = badges.findLast((b) => b.earned) ?? null;
+    if (current) byTier[current.tier]++;
+    if (current?.earnedAt) latest.push({ ...current, series: def.name, icon: def.icon, shape: def.shape });
 
     const nextRung = facts ? def.rungs.find((rung) => !isEarned(rung.at)) : undefined;
-    const prevAt = nextRung ? [...def.rungs].reverse().find((rung) => rung.at < nextRung.at && isEarned(rung.at))?.at ?? 0 : 0;
+    const prevAt = current && nextRung && current.threshold < nextRung.at ? current.threshold : 0;
     const v = value ?? 0;
     return {
       key: def.key,
@@ -390,11 +375,13 @@ export function buildAchievements(facts: AchievementFacts | null): AchievementsV
       display,
       percentHint,
       badges,
+      current,
+      fresh: !!facts && !!current?.earnedAt && current.earnedAt > addDays(facts.today, -FRESH_DAYS),
       next: nextRung
         ? {
             threshold: nextRung.at,
-            title: nextRung.name ?? titleOf(def, nextRung),
-            // Progress from the last earned rung, so the bar moves meaningfully on long ladders.
+            title: titleOf(def, nextRung),
+            // Measured from the current level, so the bar starts empty after each one.
             progress: Math.max(0, Math.min(1, (v - prevAt) / Math.max(nextRung.at - prevAt, 1))),
             remaining: Math.max(nextRung.at - v, 0),
           }
@@ -403,35 +390,30 @@ export function buildAchievements(facts: AchievementFacts | null): AchievementsV
   });
 
   latest.sort((a, b) => (b.earnedAt ?? "").localeCompare(a.earnedAt ?? "") || TIERS.indexOf(b.tier) - TIERS.indexOf(a.tier));
-  return { locked: !facts, series, summary: { earned: earnedCount, total, byTier, latest: latest.slice(0, 6) } };
+  const earned = series.filter((s) => s.current).length;
+  return { locked: !facts, series, summary: { earned, total: series.length, byTier, latest: latest.slice(0, 6) } };
 }
 
 export type TopBadge = Pick<BadgeView, "id" | "tier" | "label" | "title" | "earnedAt"> & { series: string; icon: BadgeIcon; shape: BadgeShape };
 
-/** The best earned badge of each series, highest tier (then biggest, then newest) first. */
+/** The student's badges at their current level: highest first, then furthest along, then newest. */
 export function topBadges(view: AchievementsView, n = 6): TopBadge[] {
-  const best: { badge: TopBadge; rank: number }[] = [];
-  for (const s of view.series) {
-    const earned = s.badges.filter((b) => b.earned);
-    const b = earned[earned.length - 1];
-    if (!b) continue;
-    best.push({
-      badge: { id: b.id, tier: b.tier, label: b.label, title: b.title, earnedAt: b.earnedAt, series: s.name, icon: s.icon, shape: s.shape },
-      // Tier first; within a tier, how far up its ladder the badge sits.
-      rank: TIERS.indexOf(b.tier) * 100 + Math.round((earned.length / s.badges.length) * 99),
-    });
-  }
-  return best
-    .sort((a, b) => b.rank - a.rank || (b.badge.earnedAt ?? "").localeCompare(a.badge.earnedAt ?? ""))
+  return view.series
+    .flatMap((s) => (s.current ? [{ s, b: s.current, rank: TIERS.indexOf(s.current.tier) + (s.next?.progress ?? 1) * 0.99 }] : []))
+    .sort((a, b) => b.rank - a.rank || (b.b.earnedAt ?? "").localeCompare(a.b.earnedAt ?? ""))
     .slice(0, n)
-    .map((x) => x.badge);
+    .map(({ s, b }) => ({ id: b.id, tier: b.tier, label: b.label, title: b.title, earnedAt: b.earnedAt, series: s.name, icon: s.icon, shape: s.shape }));
 }
 
-/** Everything needed to draw a badge from its id ("rounds_cleared:50"), or null if unknown. */
+/**
+ * Everything needed to draw a badge from its id ("rounds_cleared:50"), or null if there's no such badge.
+ * Older share links can hold levels that no longer exist; they show the highest current level that
+ * number reaches, and nothing when it is below the first one.
+ */
 export function describeBadge(id: string): { tier: Tier; label: string; title: string; icon: BadgeIcon; shape: BadgeShape } | null {
-  const [key, at] = id.split(":");
-  const def = SERIES.find((s) => s.key === key);
-  const rung = def?.rungs.find((r) => r.at === Number(at));
+  const def = SERIES.find((s) => s.key === badgeKey(id));
+  const at = Number(id.split(":")[1]);
+  const rung = def?.rungs.findLast((r) => r.at <= at);
   if (!def || !rung) return null;
-  return { tier: rung.tier, label: shortLabel(def, rung.at), title: rung.name ?? titleOf(def, rung), icon: def.icon, shape: def.shape };
+  return { tier: rung.tier, label: shortLabel(def, rung.at), title: titleOf(def, rung), icon: def.icon, shape: def.shape };
 }

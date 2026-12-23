@@ -1,5 +1,5 @@
-import { Badge3D, BadgeDefs } from "@/components/badge-3d";
-import type { BadgeIcon, BadgeShape, Tier } from "@/lib/achievements";
+import { Badge3D } from "@/components/badge-3d";
+import { badgeKey } from "@/lib/achievements";
 import { momentMeta, momentRole, periodLabel, type ShareSnapshot, shareTitle, statLabel, statParts } from "@/lib/share-types";
 import { cn } from "@/lib/utils";
 
@@ -15,7 +15,6 @@ export function ShareCard({ s, className }: { s: ShareSnapshot; className?: stri
       className={cn("relative overflow-hidden rounded-2xl border p-6 text-left sm:p-8", className)}
       style={{ background: "linear-gradient(160deg, #111214 0%, #0a0a0a 55%, #0c1a12 100%)", borderColor: "rgb(255 255 255 / 0.08)", color: "#eeeeee" }}
     >
-      <BadgeDefs />
       <div className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full blur-3xl" style={{ background: "rgb(43 255 136 / 0.12)" }} />
       <div className="relative flex items-center gap-2">
         <svg viewBox="0 0 75 65" className="h-5 w-auto" aria-hidden>
@@ -60,8 +59,8 @@ export function ShareCard({ s, className }: { s: ShareSnapshot; className?: stri
         // stays symmetric whatever the badge shapes and title lengths.
         <div className="relative mt-6 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(s.badges.length, 3)}, minmax(0, 1fr))` }}>
           {s.badges.map((b) => (
-            <div key={`${b.title}-${b.label}`} className="flex flex-col items-center text-center">
-              <Badge3D tier={b.tier as Tier} shape={b.shape as BadgeShape} icon={b.icon as BadgeIcon} label={b.label} earned size={64} title={b.title} />
+            <div key={b.id} className="flex flex-col items-center text-center">
+              <Badge3D badge={badgeKey(b.id)} tier={b.tier} className="size-[72px]" />
               <span className="mt-1.5 flex h-[2.5em] items-start justify-center text-[11px] leading-tight" style={{ color: "#d4d4d8" }}>
                 <span className="line-clamp-2">{b.title}</span>
               </span>

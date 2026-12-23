@@ -2,6 +2,8 @@
 // The numbers on a card are always worked out on the server from the student's real tracker data
 // at the moment they create the link; the student only chooses which ones to show.
 
+import type { Tier } from "@/lib/achievements";
+
 export type ShareStatKey =
   | "applications" | "companies" | "interviews" | "offers" | "responseRate" | "bestStreak" | "activeDays" | "roundsCleared";
 
@@ -54,7 +56,7 @@ export type ShareSnapshot = {
   name: string | null;
   headline: string | null;
   stats: { key: ShareStatKey; value: number }[];
-  badges: { id?: string; tier: string; label: string; title: string; icon: string; shape: string }[];
+  badges: { id: string; tier: Tier; label: string; title: string; icon: string; shape: string }[];
   moment: { kind: MomentKind; role: string; company: string } | null;
   /** First application month ("2026-06") and length of the search in days, when known. */
   since: string | null;

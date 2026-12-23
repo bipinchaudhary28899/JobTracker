@@ -37,8 +37,14 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // Badge artwork only changes when it's rendered again (scripts/badges).
+      { source: "/badges/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=2592000" }] },
+    ];
   },
+  // The share image picks badge files by name at run time, so they have to be packed with it.
+  outputFileTracingIncludes: { "/s/**": ["./assets/badges/*.png"] },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

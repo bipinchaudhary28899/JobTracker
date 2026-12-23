@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import { connection } from "next/server";
-import { BADGE_PLATE, type BadgeShape, badgeInk, badgeSvg, type Tier } from "@/lib/badge-svg";
+import { badgeKey } from "@/lib/achievements";
 import { readShare } from "@/lib/share";
 import { momentMeta, momentRole, periodLabel, shareTitle, statLabel, statParts } from "@/lib/share-types";
 
@@ -48,6 +48,18 @@ export default async function Image({ params }: { params: Promise<{ token: strin
   const role = momentRole(s);
   const title = shareTitle(s);
   const stats = s.stats.slice(0, 4);
+  // The app's badges as small PNGs (this renderer can't be relied on to read WebP).
+  const badges = (await Promise.all(
+    s.badges.slice(0, stats.length >= 4 ? 2 : 4).map(async (b) => {
+      const file = `${badgeKey(b.id)}-${b.tier}.png`;
+      try {
+        return { ...b, art: await readFile(join(process.cwd(), "assets/badges", file), "base64") };
+      } catch (e) {
+        console.error(`Share image: no artwork for ${file}`, e);
+        return null; // the rest of the card is still worth showing
+      }
+    }),
+  )).filter((b) => b !== null);
   return new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", padding: "56px 64px", background: "linear-gradient(150deg, #141518 0%, #0a0a0a 55%, #0b1d13 100%)", color: "#eeeeee", fontFamily: "Inter Tight" }}>
@@ -77,27 +89,14 @@ export default async function Image({ params }: { params: Promise<{ token: strin
             </div>
           ))}
           </div>
-          {s.badges.length ? (
+          {badges.length ? (
             <div style={{ display: "flex", gap: 10, marginLeft: stats.length ? 8 : 0 }}>
-              {s.badges.slice(0, stats.length >= 4 ? 2 : 4).map((b) => {
-                // The real 3D badge (same drawing as the app), with its number drawn on the plate.
-                const W = 104;
-                const H = W * 1.12;
-                const svg = badgeSvg({ tier: b.tier as Tier, shape: b.shape as BadgeShape, icon: b.icon, label: b.label, earned: true });
-                return (
-                  <div key={b.title} style={{ display: "flex", flexDirection: "column", alignItems: "center", width: W + 8 }}>
-                    <div style={{ display: "flex", position: "relative", width: W, height: H }}>
-                      <img src={`data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`} width={W} height={H} alt="" />
-                      <div style={{
-                        position: "absolute", display: "flex", alignItems: "center", justifyContent: "center",
-                        left: W * BADGE_PLATE.left, top: H * BADGE_PLATE.top, width: W * BADGE_PLATE.width, height: H * BADGE_PLATE.height,
-                        fontSize: b.label.length > 4 ? 11 : 13, fontWeight: 700, color: badgeInk(b.tier as Tier),
-                      }}>{b.label}</div>
-                    </div>
-                    <div style={{ display: "flex", marginTop: 4, fontSize: 16, color: "#d4d4d8", textAlign: "center" }}>{b.title.slice(0, 22)}</div>
-                  </div>
-                );
-              })}
+              {badges.map((b) => (
+                <div key={b.id} style={{ display: "flex", flexDirection: "column", alignItems: "center", width: 120 }}>
+                  <img src={`data:image/png;base64,${b.art}`} width={112} height={112} alt="" />
+                  <div style={{ display: "flex", marginTop: 6, fontSize: 16, color: "#d4d4d8", textAlign: "center" }}>{b.title.slice(0, 22)}</div>
+                </div>
+              ))}
             </div>
           ) : null}
         </div>

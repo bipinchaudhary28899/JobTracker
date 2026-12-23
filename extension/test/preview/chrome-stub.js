@@ -3,6 +3,7 @@
  * tab for screenshots. No network: API answers are canned, and the "current tab" is a local
  * fixture read with the real lib/extract.js.
  *   ?view=signin | main | duplicate | saved | options | options-on
+ *   &badge=up | locked   what the saved view says about achievement badges
  */
 (function () {
   "use strict";
@@ -35,6 +36,24 @@
   }
   var granted = { tabs: view === "options-on" };
 
+  // Badges: 99 applications before the save. ?badge=up makes this save the 100th (Bronze to Silver).
+  var badgeReads = 0;
+  function achievements() {
+    var n = params.get("badge") === "up" ? (badgeReads++ ? 100 : 99) : 64;
+    var at = [25, 100, 250, 500, 1000];
+    var tiers = ["bronze", "silver", "gold", "platinum", "diamond"];
+    var next = at.find(function (x) { return x > n; });
+    var from = at.filter(function (x) { return x <= n; }).pop() || 0;
+    return {
+      locked: view === "saved" && params.get("badge") === "locked",
+      series: [{
+        key: "applications", name: "Applications",
+        badges: at.map(function (x, i) { return { id: "applications:" + x, threshold: x, tier: tiers[i], title: x + " applications", label: String(x), earned: n >= x }; }),
+        next: { threshold: next, title: next + " applications", progress: (n - from) / (next - from), remaining: next - n },
+      }],
+    };
+  }
+
   function respond(data, status) {
     return Promise.resolve(new Response(JSON.stringify(data), { status: status || 200, headers: { "Content-Type": "application/json" } }));
   }
@@ -47,6 +66,7 @@
     if (p === "/health") return respond({ ok: true, app: "jobtracker", api: 1 });
     if (p === "/me") return respond({ user: store.user || {} });
     if (p === "/portals") return respond({ portals: portals });
+    if (p === "/achievements") return respond(achievements());
     if (p === "/applications" && method === "GET") return respond({ applications: apps });
     if (p === "/applications" && method === "POST") return respond({ ok: true, id: "new" });
     if (/\/visit$/.test(p)) return respond({ ok: true });

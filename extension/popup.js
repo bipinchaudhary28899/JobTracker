@@ -54,7 +54,7 @@ const state = {
   matchedPortal: null,
   apps: null, // null until GET /applications answers
   appsPromise: null,
-  badgesBefore: null, // GET /achievements before this save, to spot newly earned badges
+  badgesBefore: null, // GET /achievements before this save, to spot a badge that levels up
   duplicate: null,
   duplicateShown: false,
   signingOut: false,
@@ -677,16 +677,16 @@ function showSaved(body) {
 
 const TIER_LABELS = { bronze: "Bronze", silver: "Silver", gold: "Gold", platinum: "Platinum", diamond: "Diamond" };
 
-/** A small 3D coin for one badge (the web app draws the full badge). */
-function coin(badge) {
-  const el = document.createElement("span");
-  el.className = "coin tier-" + badge.tier;
-  el.textContent = badge.label;
-  el.title = badge.title + " · " + TIER_LABELS[badge.tier];
-  return el;
+/** A badge's picture, served by the web app. One that isn't reached yet is greyed out. */
+function badgeImage(series, badge) {
+  const img = document.createElement("img");
+  img.className = badge.earned ? "badge-img" : "badge-img off";
+  img.src = appUrl("/badges/256/" + series.key + "-" + badge.tier + ".webp");
+  img.alt = "";
+  return img;
 }
 
-/** After a save: a newly earned badge, else progress to the next application badge, else the Premium note. */
+/** After a save: a badge that just levelled up, else progress to the next application level, else the Premium note. */
 async function renderSavedBadges() {
   const box = $("saved-badges");
   box.replaceChildren();
@@ -695,7 +695,7 @@ async function renderSavedBadges() {
   if (now.locked) {
     const p = document.createElement("p");
     p.className = "small muted";
-    p.append("Earn 3D achievement badges for applications, interviews and streaks with ");
+    p.append("Earn achievement badges for applications, interviews and streaks with ");
     const a = document.createElement("a");
     a.href = "#";
     a.textContent = "Premium";
@@ -708,25 +708,22 @@ async function renderSavedBadges() {
     box.hidden = false;
     return;
   }
-  const before = new Set();
-  for (const s of (state.badgesBefore && !state.badgesBefore.locked ? state.badgesBefore.series : [])) {
-    for (const b of s.badges) if (b.earned) before.add(b.id);
-  }
-  const fresh = state.badgesBefore && !state.badgesBefore.locked
-    ? now.series.flatMap((s) => s.badges.filter((b) => b.earned && !before.has(b.id)))
-    : [];
+  const levelOf = (s) => s.badges.filter((b) => b.earned).pop();
+  const old = state.badgesBefore && !state.badgesBefore.locked ? state.badgesBefore.series : null;
+  const before = new Map((old || []).map((s) => [s.key, levelOf(s)?.id]));
+  const up = old ? now.series.filter((s) => levelOf(s) && levelOf(s).id !== before.get(s.key)) : [];
   state.badgesBefore = now;
 
-  if (fresh.length) {
+  if (up.length) {
     const head = document.createElement("div");
     head.className = "badge-head";
-    head.textContent = fresh.length === 1 ? "Badge unlocked" : fresh.length + " badges unlocked";
+    head.textContent = up.length === 1 ? "Badge levelled up" : up.length + " badges levelled up";
     const row = document.createElement("div");
-    row.className = "coin-row";
-    for (const b of fresh.slice(0, 4)) row.append(coin(b));
+    row.className = "badge-row";
+    for (const s of up.slice(0, 4)) row.append(badgeImage(s, levelOf(s)));
     const names = document.createElement("p");
     names.className = "small";
-    names.textContent = fresh.map((b) => b.title).join(", ");
+    names.textContent = up.map((s) => s.name + " is now " + TIER_LABELS[levelOf(s).tier]).join(", ");
     box.append(head, row, names);
   } else {
     const apps = now.series.find((s) => s.key === "applications");
@@ -736,7 +733,7 @@ async function renderSavedBadges() {
     line.className = "badge-next";
     const text = document.createElement("span");
     text.className = "small";
-    text.textContent = apps.next.remaining + " more " + (apps.next.remaining === 1 ? "application" : "applications") + " to " + apps.next.title;
+    text.textContent = apps.next.remaining + " more " + (apps.next.remaining === 1 ? "application" : "applications") + " to " + TIER_LABELS[nextBadge.tier];
     const bar = document.createElement("span");
     bar.className = "badge-bar";
     const fill = document.createElement("span");
@@ -746,7 +743,7 @@ async function renderSavedBadges() {
     const info = document.createElement("span");
     info.className = "badge-next-text";
     info.append(text, bar);
-    line.append(coin(Object.assign({}, nextBadge, { tier: "locked" })), info);
+    line.append(badgeImage(apps, nextBadge), info);
     box.append(line);
   }
   box.hidden = false;

@@ -23,6 +23,8 @@ const DARK = {
   info: "#5AA9FF",
   faint: "#6E6E73",
   bar: "#141416",
+  sheet: "#18181A",
+  toast: "#1E1E21",
   inputBorder: "rgba(238,238,238,0.14)",
 };
 const LIGHT: typeof DARK = {
@@ -39,6 +41,8 @@ const LIGHT: typeof DARK = {
   info: "#2566C8",
   faint: "#8A8C93",
   bar: "#FFFFFF",
+  sheet: "#FFFFFF",
+  toast: "#FFFFFF",
   inputBorder: "rgba(22,23,26,0.16)",
 };
 const HEAT_DARK = ["#1C1C1E", "#123F25", "#187440", "#22B262", "#2BFF88"];

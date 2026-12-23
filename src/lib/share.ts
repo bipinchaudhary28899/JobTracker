@@ -223,7 +223,7 @@ export async function saveShare(userId: string, snapshot: ShareSnapshot) {
   const wire: Wire = {
     n: snapshot.name, h: snapshot.headline,
     s: snapshot.stats.map((x) => [STAT_CODES[x.key], x.value]),
-    b: snapshot.badges.map((b) => b.id).filter((id): id is string => !!id),
+    b: snapshot.badges.map((b) => b.id),
     mo: snapshot.moment ? [snapshot.moment.kind, snapshot.moment.role, snapshot.moment.company] : null,
     f: snapshot.since, d: snapshot.days, o: snapshot.on,
     r: snapshot.range ? [snapshot.range.from, snapshot.range.to] : null,
