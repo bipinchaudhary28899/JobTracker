@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { LogOut, Menu, Plus, Settings, UserRound } from "lucide-react";
+import { ArrowLeftRight, LogOut, Menu, Plus, Settings, UserRound } from "lucide-react";
 import { BrandIcon, type BrandIconName } from "@/components/brand-icons";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { Logo } from "@/components/logo";
@@ -94,6 +94,7 @@ function UserMenu({ user }: { user: User }) {
           <ThemeSwitcher className="w-full justify-between" compact />
         </div>
         <DropdownMenuSeparator />
+        <DropdownMenuItem asChild><Link href="/login?switch=1"><ArrowLeftRight /> Switch account</Link></DropdownMenuItem>
         <form action={logout}>
           <DropdownMenuItem asChild>
             <button type="submit" className="w-full"><LogOut /> Sign out</button>

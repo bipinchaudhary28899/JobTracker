@@ -7,7 +7,8 @@ import { z } from "zod";
 import { db, withUser } from "@/db";
 import { privacyRequests, users } from "@/db/schema";
 import {
-  afterSignInPath, clearPendingGoogle, createSession, deleteSession, getPendingGoogle, getSession, requireSignedIn, requireUser,
+  afterSignInPath, clearPendingGoogle, createSession, deleteSession, forgetAccount, getPendingGoogle, getSession, requireSignedIn,
+  requireUser,
 } from "@/lib/auth/session";
 import { logAccess, recordConsent } from "@/lib/privacy-server";
 import { clientIp, rateLimit, TOO_MANY } from "@/lib/rate-limit";
@@ -33,7 +34,7 @@ export async function acceptPrivacy(_: PrivacyState, fd: FormData): Promise<Priv
   await logAccess(id, "sign_up");
   await recordConsent(id);
   await clearPendingGoogle();
-  await createSession(id, pending.name);
+  await createSession(id, pending.name, { email: pending.email });
   redirect(await afterSignInPath());
 }
 
@@ -56,6 +57,7 @@ export async function deleteMyAccount(_: PrivacyState, fd: FormData): Promise<Pr
   }
   await withUser(userId, (tx) => tx.execute(sql`select delete_my_account()`));
   await logAccess(userId, "account_deleted");
+  await forgetAccount(userId);
   await deleteSession();
   redirect("/login?deleted=1");
 }
@@ -89,6 +91,8 @@ export async function saveNominee(_: PrivacyState, fd: FormData): Promise<Privac
 export async function signOutEverywhere() {
   const { userId } = await requireSignedIn();
   await withUser(userId, (tx) => tx.update(users).set({ sessionsValidAfter: new Date() }).where(eq(users.id, userId)));
+  // Other devices' saved copies of this account end at their next "Continue as" (checked in the database).
+  await forgetAccount(userId);
   await deleteSession();
   redirect("/login?signedout=all");
 }

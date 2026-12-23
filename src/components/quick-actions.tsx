@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useState, useTransition } from "react";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import {
 import { getTrack } from "@/lib/tracks";
 import { cn } from "@/lib/utils";
 import type { Application } from "@/db/schema";
-import { safe } from "@/lib/safe-call";
+import { NETWORK_ERROR, safe } from "@/lib/safe-call";
 
 type Options = { portals: { id: string; name: string }[]; resumes: { id: string; name: string }[] };
 type Ctx = {
@@ -87,6 +87,26 @@ function Field({ label, name, error, className, children }: {
   );
 }
 
+/** Submits without React's automatic form reset, so a failed save keeps what was typed. */
+const keepTyped = (submit: (fd: FormData) => void) => (e: React.FormEvent<HTMLFormElement>) => {
+  e.preventDefault();
+  submit(new FormData(e.currentTarget));
+};
+
+/** True once `pending` has lasted 5 seconds. */
+function useSlow(pending: boolean) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!pending) return;
+    const t = setTimeout(() => setSlow(true), 5000);
+    return () => {
+      clearTimeout(t);
+      setSlow(false);
+    };
+  }, [pending]);
+  return slow;
+}
+
 function ApplicationDialog({ open, onOpenChange, initial, options, today, track }: {
   open: boolean; onOpenChange: (o: boolean) => void; initial?: Application; options: Options; today: string;
   track: ReturnType<typeof getTrack>;
@@ -96,10 +116,14 @@ function ApplicationDialog({ open, onOpenChange, initial, options, today, track 
   const [more, setMore] = useState(Boolean(initial));
   const [tech, setTech] = useState<string[]>(initial?.techStack ?? []);
   const [techDraft, setTechDraft] = useState("");
+  // One id per opened Add form, so trying again after a dropped connection can't add it twice.
+  const [newId] = useState(() => crypto.randomUUID());
+  const slow = useSlow(pending);
   const v = (k: keyof Application) => (initial?.[k] ?? "") as string;
 
   function submit(fd: FormData) {
     fd.set("techStack", tech.join(","));
+    if (!initial) fd.set("newId", newId);
     start(async () => {
       const res = await safe(saveApplication(initial?.id ?? null, fd));
       if (res.ok) {
@@ -110,7 +134,11 @@ function ApplicationDialog({ open, onOpenChange, initial, options, today, track 
       } else {
         setErrors(res.fieldErrors ?? {});
         if (res.fieldErrors && Object.keys(res.fieldErrors).some((k) => !["company", "title", "status", "dateApplied"].includes(k))) setMore(true);
-        toast.error(res.error);
+        if (res.error === NETWORK_ERROR)
+          toast.error("The connection dropped before the server replied.", {
+            description: `It may already be saved. Press ${initial ? "Save changes" : "Add application"} again; it won't be added twice.`,
+          });
+        else toast.error(res.error);
       }
     });
   }
@@ -130,7 +158,7 @@ function ApplicationDialog({ open, onOpenChange, initial, options, today, track 
             {initial ? `${initial.company} · ${initial.title}` : "Company and title are all you need. Everything else is optional."}
           </DialogDescription>
         </DialogHeader>
-        <form action={submit} className="space-y-4">
+        <form onSubmit={keepTyped(submit)} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Company *" name="company" error={errors.company}>
               <Input id="company" name="company" defaultValue={v("company")} placeholder="e.g. Acme Corp" autoFocus required />
@@ -272,6 +300,11 @@ function ApplicationDialog({ open, onOpenChange, initial, options, today, track 
             </Field>
           </div>
 
+          {slow && (
+            <p role="status" className="text-xs text-muted-foreground">
+              Still saving. Your connection looks slow, so keep this open; it closes by itself once saved.
+            </p>
+          )}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="submit" disabled={pending}>
@@ -329,7 +362,7 @@ function ActivityDialog({ open, onOpenChange, preset, options, today, track }: {
           <DialogTitle>Log activity</DialogTitle>
           <DialogDescription>Meaningful job-search work counts toward your streak.</DialogDescription>
         </DialogHeader>
-        <form action={submit} className="space-y-4">
+        <form onSubmit={keepTyped(submit)} className="space-y-4">
           <div className="flex flex-wrap gap-1.5">
             {ACTIVITY_TYPES.map((a) => (
               <button

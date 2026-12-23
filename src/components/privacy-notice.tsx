@@ -118,8 +118,10 @@ function NoticeEn({ contact }: { contact: Contact }) {
 
       <H id="cookies">6. Cookies and storage on your device</H>
       <p className="mt-3">
-        One sign-in cookie (<code>cq_session</code>, up to 14 days) and short-lived cookies used while you sign in with Google. No
-        advertising or analytics cookies. The Android app keeps your sign-in in the phone&rsquo;s secure storage.
+        One sign-in cookie (<code>cq_session</code>): up to 30 days with &ldquo;Remember me&rdquo;, otherwise until you close the
+        browser. With &ldquo;Remember me&rdquo;, a second cookie (<code>cq_accounts</code>, up to 30 days) lists the accounts saved on
+        that device (name and email, never a password) so you can switch back in one click; remove an account from the sign-in page
+        at any time. Short-lived cookies are used while you sign in with Google. No advertising or analytics cookies. The Android app keeps your sign-in in the phone&rsquo;s secure storage.
       </p>
 
       <H id="retention">7. How long we keep it</H>
@@ -245,8 +247,10 @@ function NoticeHi({ contact }: { contact: Contact }) {
 
       <H id="cookies">6. कुकीज़ और आपके डिवाइस पर संग्रहण</H>
       <p className="mt-3">
-        एक साइन-इन कुकी (<code>cq_session</code>, अधिकतम 14 दिन) और Google से साइन इन करते समय इस्तेमाल होने वाली अल्पकालिक कुकीज़। कोई
-        विज्ञापन या एनालिटिक्स कुकी नहीं। Android ऐप आपका साइन-इन फ़ोन के सुरक्षित स्टोरेज में रखता है।
+        एक साइन-इन कुकी (<code>cq_session</code>): &ldquo;मुझे याद रखें&rdquo; चुनने पर अधिकतम 30 दिन, वरना ब्राउज़र बंद करने तक।
+        &ldquo;मुझे याद रखें&rdquo; चुनने पर एक दूसरी कुकी (<code>cq_accounts</code>, अधिकतम 30 दिन) उस डिवाइस पर सहेजे गए खातों की सूची
+        रखती है (नाम और ईमेल, पासवर्ड कभी नहीं) ताकि आप एक क्लिक में वापस जा सकें; साइन-इन पेज से किसी भी समय खाता हटा सकते हैं।
+        Google से साइन इन करते समय अल्पकालिक कुकीज़ इस्तेमाल होती हैं। कोई विज्ञापन या एनालिटिक्स कुकी नहीं। Android ऐप आपका साइन-इन फ़ोन के सुरक्षित स्टोरेज में रखता है।
       </p>
 
       <H id="retention">7. हम डाटा कितने समय तक रखते हैं</H>

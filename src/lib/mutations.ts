@@ -115,10 +115,15 @@ export async function autoActivity(
 
 // ---------------------------------------------------------------- applications
 
-/** Creates (id null) or replaces an application. Throws ZodError on invalid input. */
+/**
+ * Creates (id null) or replaces an application. Throws ZodError on invalid input.
+ * newId is the id the Add form picked for a new application: when the connection drops after the
+ * save but before the reply, trying again finds that id and updates it instead of adding a second one.
+ */
 export async function saveApplicationFor(
-  userId: string, id: string | null, input: Record<string, unknown>, opts: { via?: string } = {},
+  userId: string, existingId: string | null, input: Record<string, unknown>, opts: { via?: string; newId?: string } = {},
 ): Promise<string> {
+  let id = existingId;
   const v = ApplicationSchema.parse(input);
   const newId = await withUser(userId, async (tx) => {
     const t = await today(tx);
@@ -126,8 +131,13 @@ export async function saveApplicationFor(
     if (SUBMITTED.includes(v.status) && !row.dateApplied) row.dateApplied = t.d;
 
     if (!id) {
-      const [created] = await tx.insert(applications).values({ ...row, createdVia: opts.via ?? null }).returning({ id: applications.id });
-      if (SUBMITTED.includes(v.status)) {
+      const [created] = await tx
+        .insert(applications)
+        .values({ ...row, ...(opts.newId ? { id: opts.newId } : {}), createdVia: opts.via ?? null })
+        .onConflictDoNothing({ target: applications.id })
+        .returning({ id: applications.id });
+      if (!created) id = opts.newId ?? null; // already saved by the first try: update it below
+      else if (SUBMITTED.includes(v.status)) {
         await autoActivity(tx, "applied", `Applied to ${v.company} — ${v.title}`, {
           applicationId: created.id, portalId: row.portalId, day: row.dateApplied,
         });
@@ -137,8 +147,9 @@ export async function saveApplicationFor(
           applicationId: created.id, portalId: row.portalId,
         });
       }
-      return created.id;
+      if (created) return created.id;
     }
+    if (!id) throw new Error("Not found");
 
     const [before] = await tx.select({ status: applications.status }).from(applications).where(eq(applications.id, id));
     if (!before) throw new Error("Not found");

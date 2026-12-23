@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
       sql`select auth_upsert_google_user(${email}, ${name}, ${payload.sub!}, ${String(payload.picture ?? "")}) as id`,
     );
     await logAccess(res.rows[0].id, "google_sign_in");
-    await createSession(res.rows[0].id, name);
+    await createSession(res.rows[0].id, name, { email });
   } catch {
     return fail("google_verify");
   }

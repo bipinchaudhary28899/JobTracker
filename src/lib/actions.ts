@@ -33,9 +33,10 @@ function fail(err: unknown): ActionResult {
 export async function saveApplication(id: string | null, formData: FormData): Promise<ActionResult> {
   const { userId } = await requireUser();
   try {
-    const newId = await saveApplicationFor(userId, id, Object.fromEntries(formData));
+    const picked = z.uuid().safeParse(formData.get("newId"));
+    const savedId = await saveApplicationFor(userId, id, Object.fromEntries(formData), { newId: picked.data });
     refresh();
-    return { ok: true, id: newId };
+    return { ok: true, id: savedId };
   } catch (err) {
     return fail(err);
   }

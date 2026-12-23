@@ -45,7 +45,9 @@ export async function proxy(req: NextRequest) {
     }
     return res;
   }
-  if (signedIn && (pathname === "/login" || pathname === "/signup"))
+  // /login?switch=1 is the account menu's "Switch account": signed in, picking another saved account.
+  const switching = pathname === "/login" && req.nextUrl.searchParams.get("switch") === "1";
+  if (signedIn && !switching && (pathname === "/login" || pathname === "/signup"))
     return NextResponse.redirect(new URL("/", req.url));
   return NextResponse.next();
 }

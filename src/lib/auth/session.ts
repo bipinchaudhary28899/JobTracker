@@ -8,7 +8,13 @@ import { withUser } from "@/db";
 import { hasCurrentConsent } from "@/lib/privacy";
 
 const COOKIE = "cq_session";
+/** Lifetime of a mobile app token (issueToken). */
 const MAX_AGE_DAYS = 14;
+/** "Remember me": the web sign-in lasts this long, and the account is listed on this device for one-click sign-in. */
+export const REMEMBER_DAYS = 30;
+/** Without "Remember me" the cookie ends with the browser; the token itself never outlives this. */
+const SHORT_SESSION = "12h";
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 function key() {
   const secret = process.env.SESSION_SECRET;
@@ -18,11 +24,11 @@ function key() {
 
 export type SessionPayload = { userId: string; name: string; /** Issued at, seconds since epoch. */ iat?: number };
 
-export async function encrypt(payload: SessionPayload) {
+export async function encrypt(payload: SessionPayload, expiresAt: string | Date = `${MAX_AGE_DAYS}d`) {
   return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime(`${MAX_AGE_DAYS}d`)
+    .setExpirationTime(expiresAt)
     .sign(key());
 }
 
@@ -37,20 +43,120 @@ export async function decrypt(token: string | undefined): Promise<SessionPayload
   }
 }
 
-export async function createSession(userId: string, name: string) {
-  const expires = new Date(Date.now() + MAX_AGE_DAYS * 24 * 60 * 60 * 1000);
-  const token = await encrypt({ userId, name });
-  (await cookies()).set(COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    expires,
+type SessionOptions = {
+  /** Keep the sign-in for REMEMBER_DAYS and list the account on this device. Default true. */
+  remember?: boolean;
+  /** Shown in the device's account list; the account is only listed when it is given. */
+  email?: string;
+  /** For a one-click sign-in from the list: the session ends when that saved sign-in does. */
+  until?: Date;
+};
+
+/**
+ * Signs the browser in. With remember (the default) the cookie lasts REMEMBER_DAYS and the account
+ * joins this device's list, so switching back to it later needs no password. Without it the cookie
+ * ends with the browser and the account is taken off the list.
+ */
+export async function createSession(userId: string, name: string, opts: SessionOptions = {}) {
+  const remember = opts.remember ?? true;
+  const jar = await cookies();
+  const base = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/" };
+  if (!remember) {
+    jar.set(COOKIE, await encrypt({ userId, name }, SHORT_SESSION), base);
+    await forgetAccount(userId);
+    return;
+  }
+  const expires = opts.until ?? new Date(Date.now() + REMEMBER_DAYS * DAY_MS);
+  jar.set(COOKIE, await encrypt({ userId, name }, expires), { ...base, expires });
+  if (opts.email) await rememberAccount({ userId, name, email: opts.email });
+}
+
+/** Signs this browser out. Accounts saved with "Remember me" stay on the device's list. */
+export async function deleteSession() {
+  (await cookies()).delete(COOKIE);
+}
+
+// ---------------------------------------------------------------- accounts remembered on this device
+
+// Every account signed in with "Remember me" on this browser, newest first, so the login page can
+// offer "Continue as …" and the account menu can switch without a password. No password is ever
+// stored: the list is one signed, httpOnly cookie holding who signed in and when. An entry ends
+// REMEMBER_DAYS after its password (or Google) sign-in, and switching to it doesn't extend it, so
+// the password is still needed at least that often. "Sign out everywhere" and deleting the account
+// end it too (checked against the database at switch time).
+const ACCOUNTS = "cq_accounts";
+const MAX_REMEMBERED = 5;
+
+export type RememberedAccount = { userId: string; name: string; email: string; /** Seconds since epoch. */ since: number };
+
+const entryExpiry = (a: RememberedAccount) => new Date(a.since * 1000 + REMEMBER_DAYS * DAY_MS);
+
+async function readRemembered(): Promise<RememberedAccount[]> {
+  const token = (await cookies()).get(ACCOUNTS)?.value;
+  if (!token) return [];
+  try {
+    const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
+    if (payload.purpose !== "remembered_accounts" || !Array.isArray(payload.accounts)) return [];
+    const now = Date.now();
+    return (payload.accounts as RememberedAccount[]).filter(
+      (a) => typeof a?.userId === "string" && typeof a.since === "number" && entryExpiry(a).getTime() > now,
+    );
+  } catch {
+    return [];
+  }
+}
+
+async function writeRemembered(list: RememberedAccount[]) {
+  const jar = await cookies();
+  if (!list.length) {
+    jar.delete(ACCOUNTS);
+    return;
+  }
+  const expires = new Date(Math.max(...list.map((a) => entryExpiry(a).getTime())));
+  const token = await new SignJWT({ purpose: "remembered_accounts", accounts: list })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(expires)
+    .sign(key());
+  jar.set(ACCOUNTS, token, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", expires,
   });
 }
 
-export async function deleteSession() {
-  (await cookies()).delete(COOKIE);
+/** Accounts on this device's list (read-only, safe in Server Components). */
+export async function listRemembered() {
+  return readRemembered();
+}
+
+async function rememberAccount(a: Omit<RememberedAccount, "since">) {
+  const rest = (await readRemembered()).filter((x) => x.userId !== a.userId);
+  await writeRemembered([{ ...a, since: Math.floor(Date.now() / 1000) }, ...rest].slice(0, MAX_REMEMBERED));
+}
+
+/** Takes an account off this device's list (Server Functions and Route Handlers only). */
+export async function forgetAccount(userId: string) {
+  const list = await readRemembered();
+  if (list.some((a) => a.userId === userId)) await writeRemembered(list.filter((a) => a.userId !== userId));
+}
+
+/**
+ * One-click sign-in to an account on this device's list. Returns false, and drops the entry, when
+ * it has ended: the account was deleted, or "Sign out everywhere" ran after it was saved.
+ */
+export async function signInRemembered(userId: string): Promise<boolean> {
+  const entry = (await readRemembered()).find((a) => a.userId === userId);
+  if (!entry) return false;
+  const found = await withUser(entry.userId, (tx) =>
+    tx.execute<{ name: string; after: Date | null }>(
+      sql`select name, sessions_valid_after as after from users where id = app_user_id()`,
+    ),
+  );
+  if (!found.rows.length || !sessionStillValid({ userId, name: entry.name, iat: entry.since }, found.rows[0].after)) {
+    await forgetAccount(userId);
+    return false;
+  }
+  await createSession(userId, found.rows[0].name || entry.name, { until: entryExpiry(entry) });
+  return true;
 }
 
 export const SESSION_COOKIE = COOKIE;
