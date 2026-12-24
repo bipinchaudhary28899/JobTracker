@@ -12,7 +12,9 @@ import { appendContactNote, getContact, listContacts, saveContact } from "@/lib/
 import { getApplicationDetail, listApplications } from "@/lib/data";
 import { applicationPortalName, matchPortal } from "@/lib/import-map";
 import { logActivityFor, saveApplicationFor, saveRoundFor, setApplicationStatusFor } from "@/lib/mutations";
-import { linkOpeningToApplication, listOpenings, refreshOpenings, setOpeningStatus } from "@/lib/openings";
+import { ADVICE } from "@/lib/job-advice";
+import { listScoredOpenings, scoreAnyJob, type Scored } from "@/lib/opening-scores";
+import { linkOpeningToApplication, refreshOpenings, setOpeningStatus } from "@/lib/openings";
 import { getCandidateProfile, getProfileOverview, updateCandidateProfile } from "@/lib/profile";
 import { findResume, getResumeSource, listResumes, saveResume } from "@/lib/resumes";
 import { ROUND_LIBRARY } from "@/lib/tracks";
@@ -38,6 +40,14 @@ type Tool = {
 };
 
 const MAX_WRITES_PER_MINUTE = 30;
+
+/** What an agent needs to decide on a job: the score, what to do, and why. */
+const scoreFor = (s: Scored) => ({
+  match: s.titleOnly ? null : s.score, advice: s.advice, adviceLabel: ADVICE[s.advice].label, why: s.why,
+  ...(s.titleOnly ? { titleOnly: true } : {}),
+  gaps: s.checks.filter((c) => c.status === "gap").map((c) => c.text), toCheck: s.checks.filter((c) => c.status === "check").map((c) => c.text),
+  missingSkills: s.missing, resume: s.resume && { name: s.resume.name, showsPercent: s.resume.percent, addSkills: s.resume.add },
+});
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const STOP = new Set("a an and are as at be by can could do does for from have how i in is it me my of on or the this to was what when where which who why will with would you your yours".split(" "));
@@ -779,7 +789,7 @@ export const TOOLS: Tool[] = [
     name: "check_openings",
     title: "Check watched companies for new openings",
     description:
-      "Checks the job boards of every company the user watches (career portals with a job feed; their product-company target list) and stores new software roles in India that fit their search. Returns how many new openings were found. Then use list_openings.",
+      "Checks the job boards of every company the user watches (career portals with a job feed; their product-company target list) and stores new software roles in India that fit their search. Also reads each job's description, so it can be scored. Returns how many new openings were found. Then use list_openings.",
     scope: "write",
     input: z.object({ days: z.number().min(1).max(60).optional().describe("Only roles posted in the last N days (default 14)") }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -792,17 +802,41 @@ export const TOOLS: Tool[] = [
     name: "list_openings",
     title: "List openings at watched companies",
     description:
-      "Lists roles found on the user's watched (product) companies' own career boards, newest first. status: new (not acted on yet), saved, applied, dismissed or all.",
+      "Lists roles found on the user's watched (product) companies' own career boards, the best ones to apply to first. Each has a match score (0-100: skills, tech stack, experience, seniority, location), advice (now = apply immediately, apply, read = only the title could be read, low, skip, done = already applied), the reason, what's missing and the resume to use. The score is an estimate of fit, not a chance of being shortlisted. status: new (not acted on yet), saved, applied, dismissed or all.",
     scope: "read",
     input: z.object({
       status: z.enum(["new", "saved", "applied", "dismissed", "all"]).optional().describe("Default new"),
       company: optionalText(200, "Only this company"),
+      worthApplying: z.boolean().optional().describe("Only jobs advised 'now' or 'apply'"),
+      postedWithinDays: z.number().int().min(0).max(60).optional().describe("Only jobs posted in the last N days; leaves out jobs with no posting date"),
       limit: z.number().min(1).max(200).optional(),
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (agent, args) => {
-      const rows = await listOpenings(agent.userId, { status: (args.status as string | undefined) ?? "new", company: args.company as string | undefined, limit: (args.limit as number | undefined) ?? 50 });
-      return { data: { count: rows.length, openings: rows.map((o) => ({ id: o.id, company: o.company, title: o.title, location: o.location, url: o.url, posted: o.postedAt?.toISOString().slice(0, 10) ?? null, status: o.status, applicationId: o.applicationId })) } };
+      const { worthApplying, postedWithinDays: within, limit } = args as { worthApplying?: boolean; postedWithinDays?: number; limit?: number };
+      const all = await listScoredOpenings(agent.userId, { status: (args.status as string | undefined) ?? "new", company: args.company as string | undefined, limit: 500 });
+      const rows = all.filter((o) => (!worthApplying || o.advice === "now" || o.advice === "apply") && (within === undefined || (o.ageDays !== null && o.ageDays <= within)));
+      return { data: { count: rows.length, openings: rows.slice(0, limit ?? 50).map((o) => ({ id: o.id, company: o.company, title: o.title, location: o.location, url: o.url, posted: o.postedAt?.toISOString().slice(0, 10) ?? null, status: o.status, applicationId: o.applicationId, ...scoreFor(o), ...(o.copies.length ? { alsoListedAt: o.copies } : {}) })) } };
+    },
+  },
+  {
+    name: "score_job",
+    title: "Score a job",
+    description:
+      "Says whether a job found anywhere (LinkedIn, Naukri, a company site) is worth applying to, before filling its form: match score (0-100), advice, requirements the user doesn't meet, the resume that fits best, and whether they already applied, including through another site. Pass the full job description: without it only the title is judged. Saves nothing.",
+    scope: "read",
+    input: z.object({
+      company: z.string().min(1).max(200),
+      title: z.string().min(1).max(300),
+      description: optionalText(30000, "The full job description, text or HTML"),
+      location: optionalText(300, "City, or Remote"),
+      jobUrl: optionalText(2000, "Link to the job posting"),
+      postedOn: DAY.optional().describe("When it was posted, YYYY-MM-DD"),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const s = await scoreAnyJob(agent.userId, args as Parameters<typeof scoreAnyJob>[1]);
+      return { data: { ...scoreFor(s), parts: s.parts.map((p) => ({ part: p.label, percent: p.value === null ? null : Math.round(p.value * 100), note: p.note })), matchedSkills: s.have, openApplicationsAtCompany: s.openAtCompany } };
     },
   },
   {

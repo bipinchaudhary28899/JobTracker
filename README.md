@@ -292,6 +292,7 @@ Always migrate before deploying code that depends on the new schema.
 | `015_achievements_premium.sql` | adds `achievements` to `app_settings.premium_features` (locked only while Payments is on) |
 | `019_portal_autofill.sql` | `portals.login_origin` (sign-in site for extension autofill), `portal_login_filled` / `portal_password_saved` security log events |
 | `020_daily_tasks.sql` | `daily_tasks` (a student's daily, weekly or one-off habits with a target) and `daily_task_logs` (count and note per task per day), with RLS; shown on the Daily Tasks screen (`/tasks`) |
+| `022_opening_details.sql` | `openings.description`, `facts` (what the posting asks for) and `details_checked_at`, for the match score |
 
 ### Import an existing spreadsheet tracker
 
@@ -406,7 +407,30 @@ SmartRecruiters, Workday, Amazon, Atlassian or Eightfold, all public JSON). **Op
 checks every watched board, keeps software roles in India that fit the search (same title rules as
 `~/jobs/job_watch.py`) and lists them to save, mark applied or dismiss; saving creates the
 application. Workday boards are checked one at a time because they rate-limit. The connector has
-`check_openings`, `list_openings` and `update_opening`.
+`check_openings`, `list_openings`, `update_opening` and `score_job`.
+
+### Match score: which openings are worth applying to
+
+Each opening gets a score out of 100 and one piece of advice: Apply immediately, Apply, Read it first,
+Low priority, Skip or Already applied. The rules are in `src/lib/job-match.ts` (no AI call, no
+database) and `src/lib/opening-scores.ts` runs them over a student's openings.
+
+- **Reading the job**: the check also saves the description (from the feed, or one request per job for
+  SmartRecruiters, Workday and Eightfold, at most 60 a check) and works out required skills, "nice to
+  have" skills, years, degree, and conditions such as a bond, contract or night shifts. When only the
+  title could be read there is no score, and the advice is "Read it first".
+- **Score**: skills 35, main stack 20, experience 25, seniority 10, location 10. A gap that other
+  strengths can't make up for caps the total: too few years, a main language the student doesn't
+  know, a management role. "A language such as Java" is treated as an example, not a requirement.
+- **Resume**: every stored resume version is compared with the job, and the best one is named.
+- **Advice** also weighs how old the posting is and open applications at that company: posted more
+  than 7 days ago, or 2 open applications there already, means Low priority.
+- **Duplicates**: the same job under another link or on another board is shown once, and one that was
+  already applied to elsewhere is marked. Only a matching job id or description counts as certain; a
+  similar title at the same company is shown as a warning.
+
+It estimates fit, not the chance of being shortlisted. After changing how postings are read, raise
+`FACTS_VERSION` so saved readings are redone from the stored descriptions.
 
 Load a target list (built by `~/jobs/product_companies_seed.py`, which probes each company's board):
 

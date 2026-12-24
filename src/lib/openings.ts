@@ -1,7 +1,8 @@
 import "server-only";
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNotNull, sql } from "drizzle-orm";
 import { withUser } from "@/db";
 import { applications, openings, portals } from "@/db/schema";
+import { htmlToText, readJob } from "@/lib/job-match";
 import { saveApplicationFor } from "@/lib/mutations";
 
 // Checks the student's watched companies' own job boards (portals with an `ats` feed) for new
@@ -13,7 +14,8 @@ export const ATS_KINDS = ["greenhouse", "lever", "ashby", "smartrecruiters", "wo
 export type Ats = (typeof ATS_KINDS)[number];
 export const OPENING_STATUSES = ["new", "saved", "applied", "dismissed"] as const;
 
-type Posting = { title: string; location: string; url: string; posted: Date | null };
+/** `description` is the posting's text when the board's list already includes it (see DETAILS for the rest). */
+type Posting = { title: string; location: string; url: string; posted: Date | null; description?: string };
 
 const INDIA = /india|bengaluru|bangalore|gurgaon|gurugram|noida|delhi|hyderabad|pune|mumbai|chennai|kolkata|ahmedabad|jaipur|kochi|trivandrum|chandigarh|mohali|indore|coimbatore/i;
 // Software roles for a ~4-year full-stack engineer (Node/React/TypeScript), without the
@@ -49,10 +51,10 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 const FETCHERS: Record<Ats, (slug: string) => Promise<Posting[]>> = {
   async greenhouse(slug) {
-    const d = (await getJson(`https://boards-api.greenhouse.io/v1/boards/${slug}/jobs`)) as J;
+    const d = (await getJson(`https://boards-api.greenhouse.io/v1/boards/${slug}/jobs?content=true`, {}, 20000)) as J;
     return arr(d.jobs).map((j) => ({
       title: str(j.title), location: str((j.location as J | undefined)?.name), url: str(j.absolute_url),
-      posted: date(j.first_published) ?? date(j.updated_at),
+      posted: date(j.first_published) ?? date(j.updated_at), description: str(j.content),
     }));
   },
   async lever(slug) {
@@ -60,7 +62,8 @@ const FETCHERS: Record<Ats, (slug: string) => Promise<Posting[]>> = {
     return arr(d).map((p) => {
       const c = (p.categories ?? {}) as J;
       const locs = (Array.isArray(c.allLocations) ? c.allLocations : [c.location]).filter(Boolean) as string[];
-      return { title: str(p.text), location: locs.join(" / "), url: str(p.hostedUrl), posted: date(p.createdAt) };
+      const lists = arr(p.lists).map((l) => `<p>${str(l.text)}:</p>${str(l.content)}`).join("");
+      return { title: str(p.text), location: locs.join(" / "), url: str(p.hostedUrl), posted: date(p.createdAt), description: `${str(p.description)}${lists}${str(p.additional)}` };
     });
   },
   async ashby(slug) {
@@ -68,7 +71,7 @@ const FETCHERS: Record<Ats, (slug: string) => Promise<Posting[]>> = {
     return arr(d.jobs).filter((j) => j.isListed !== false).map((j) => {
       const addr = (((j.address as J | undefined)?.postalAddress ?? {}) as J);
       const locs = [str(j.location), str(addr.addressCountry), ...arr(j.secondaryLocations).map((s) => str(s.location))].filter(Boolean);
-      return { title: str(j.title), location: locs.join(" / "), url: str(j.jobUrl), posted: date(j.publishedAt) };
+      return { title: str(j.title), location: locs.join(" / "), url: str(j.jobUrl), posted: date(j.publishedAt), description: str(j.descriptionHtml) };
     });
   },
   async smartrecruiters(slug) {
@@ -108,6 +111,7 @@ const FETCHERS: Record<Ats, (slug: string) => Promise<Posting[]>> = {
     return arr(d.jobs).map((j) => ({
       title: str(j.title), location: str(j.normalized_location) || str(j.location),
       url: `https://www.amazon.jobs${str(j.job_path)}`, posted: date(str(j.posted_date)),
+      description: `<p>Job description:</p>${str(j.description)}<p>Basic qualifications:</p>${str(j.basic_qualifications)}<p>Preferred qualifications:</p>${str(j.preferred_qualifications)}`,
     }));
   },
   async atlassian() {
@@ -116,6 +120,7 @@ const FETCHERS: Record<Ats, (slug: string) => Promise<Posting[]>> = {
       title: str(j.title), location: (Array.isArray(j.locations) ? (j.locations as string[]).join(" / ") : ""),
       url: str((j.portalJobPost as J | undefined)?.portalUrl) || `https://www.atlassian.com/company/careers/details/${str(j.id)}`,
       posted: date(str(j.updatedDate)),
+      description: [j.overview, j.responsibilities, j.qualifications].map(str).filter(Boolean).join("<br>"),
     }));
   },
   async eightfold(slug) {
@@ -127,6 +132,30 @@ const FETCHERS: Record<Ats, (slug: string) => Promise<Posting[]>> = {
     }));
   },
 };
+
+// Boards whose list leaves the description out: one more request per job.
+const DETAILS: Partial<Record<Ats, (slug: string, url: string) => Promise<string>>> = {
+  async smartrecruiters(slug, url) {
+    const d = (await getJson(`https://api.smartrecruiters.com/v1/companies/${slug}/postings/${url.split("/").pop()}`)) as J;
+    const s = ((d.jobAd as J | undefined)?.sections ?? {}) as Record<string, J | undefined>;
+    return (["jobDescription", "qualifications", "additionalInformation"] as const)
+      .map((k) => (str(s[k]?.text) ? `<p>${{ jobDescription: "Job description", qualifications: "Qualifications", additionalInformation: "Additional information" }[k]}:</p>${str(s[k]?.text)}` : "")).join("");
+  },
+  async workday(slug, url) {
+    const [tenant, wd, site] = slug.split("|");
+    const path = url.split(`/en-US/${site}`)[1];
+    if (!path) return "";
+    const d = (await getJson(`https://${tenant}.${wd}.myworkdayjobs.com/wday/cxs/${tenant}/${site}${path}`)) as J;
+    return str((d.jobPostingInfo as J | undefined)?.jobDescription);
+  },
+  async eightfold(slug, url) {
+    const [h, domain] = slug.split("|");
+    const id = /\/job\/(\d+)/.exec(url)?.[1];
+    if (!id) return "";
+    return str(((await getJson(`https://${h}/api/apply/v2/jobs/${id}?domain=${domain}`)) as J).job_description);
+  },
+};
+const DETAILS_PER_CHECK = 60;
 
 export const matchesSearch = (p: Posting) => INDIA.test(p.location || "") && TITLE_IN.test(p.title) && !TITLE_OUT.test(p.title);
 
@@ -157,9 +186,11 @@ export async function refreshOpenings(userId: string, opts: { days?: number } = 
   const errors: string[] = [];
   // Workday sites share rate limits, so they go one at a time; everything else in parallel.
   const isWorkday = (b: { ats: string | null }) => b.ats === "workday";
+  const described = new Map<string, { title: string; html: string }>();
   const check = async (b: (typeof boards)[number]) => {
     try {
       const posts = await FETCHERS[b.ats as Ats](b.slug!);
+      for (const p of posts) if (p.description && matchesSearch(p)) described.set(p.url.slice(0, 2000), { title: p.title, html: p.description });
       return posts.filter((p) => p.url && matchesSearch(p) && (!p.posted || p.posted.getTime() >= cutoff)).map((p) => ({ ...p, portalId: b.id, company: b.name }));
     } catch (err) {
       errors.push(`${b.name}: ${err instanceof Error ? err.message : "failed"}`);
@@ -184,8 +215,70 @@ export async function refreshOpenings(userId: string, opts: { days?: number } = 
     if (boards.length) await tx.update(portals).set({ lastCheckedAt: new Date() }).where(inArray(portals.id, boards.map((b) => b.id)));
     return n;
   });
-  return { boards: boards.length, matching: rows.length, new: inserted, errors };
+  // The jobs are saved by now, so trouble reading descriptions never loses them.
+  const details = await readDetails(userId, described).catch((err) => {
+    console.error("reading job descriptions failed", err);
+    return 0;
+  });
+  return { boards: boards.length, matching: rows.length, new: inserted, read: details, errors };
 }
+
+/**
+ * Saves the description, and what it asks for, on openings that don't have one yet: from the boards'
+ * lists where they include it, else one request per job, newest first. Returns how many were read.
+ */
+async function readDetails(userId: string, described: Map<string, { title: string; html: string }>) {
+  const waiting = await withUser(userId, (tx) =>
+    tx.select({ id: openings.id, title: openings.title, url: openings.url, ats: portals.ats, slug: portals.atsSlug })
+      .from(openings).leftJoin(portals, eq(portals.id, openings.portalId))
+      .where(and(
+        inArray(openings.status, ["new", "saved"]), sql`${openings.description} is null`,
+        sql`(${openings.detailsCheckedAt} is null or ${openings.detailsCheckedAt} < now() - interval '1 day')`,
+      )).orderBy(desc(sql`coalesce(${openings.postedAt}, ${openings.firstSeenAt})`)),
+  );
+  const found: { id: string; title: string; text: string | null }[] = [];
+  const keep = (w: (typeof waiting)[number], html: string) => found.push({ id: w.id, title: w.title, text: htmlToText(html) || null });
+  const ask: typeof waiting = [];
+  for (const w of waiting) {
+    const d = described.get(w.url);
+    if (d) keep(w, d.html);
+    else if (w.slug && DETAILS[w.ats as Ats] && ask.length < DETAILS_PER_CHECK) ask.push(w);
+  }
+  const one = async (w: (typeof waiting)[number]) => {
+    try {
+      keep(w, await DETAILS[w.ats as Ats]!(w.slug!, w.url));
+      return true;
+    } catch (err) {
+      // Taken down: don't ask again today. Anything else (rate limits, time-outs) is tried next time.
+      if (err instanceof Error && /^(404|410)$/.test(err.message)) found.push({ id: w.id, title: w.title, text: null });
+      return false;
+    }
+  };
+  await Promise.all([
+    pool(ask.filter((w) => w.ats !== "workday"), 4, one),
+    (async () => {
+      // Workday's sites share a rate limit: one at a time, and stop after two refusals in a row.
+      let refused = 0;
+      for (const w of ask.filter((x) => x.ats === "workday")) {
+        refused = (await one(w)) ? 0 : refused + 1;
+        if (refused >= 2) break;
+        await sleep(700);
+      }
+    })(),
+  ]);
+  if (!found.length) return 0;
+  await withUser(userId, async (tx) => {
+    for (let i = 0; i < found.length; i += 50) {
+      const values = found.slice(i, i + 50).map((f) => sql`(${f.id}::uuid, ${f.text}::text, ${f.text ? JSON.stringify(readJob(f.title, f.text)) : null}::jsonb)`);
+      await tx.execute(sql`update openings o set description = v.d, facts = v.f, details_checked_at = now()
+        from (values ${sql.join(values, sql`, `)}) v(id, d, f) where o.id = v.id`);
+    }
+  });
+  return found.filter((f) => f.text).length;
+}
+
+const { description, ...LISTED } = getTableColumns(openings);
+void description;
 
 export async function listOpenings(userId: string, opts: { status?: string; company?: string; limit?: number } = {}) {
   return withUser(userId, (tx) => {
@@ -193,7 +286,8 @@ export async function listOpenings(userId: string, opts: { status?: string; comp
       opts.status && opts.status !== "all" ? eq(openings.status, opts.status) : undefined,
       opts.company ? sql`lower(${openings.company}) = lower(${opts.company})` : undefined,
     ].filter(Boolean);
-    return tx.select().from(openings).where(where.length ? and(...where) : undefined)
+    // The descriptions stay behind: a page of them is over a megabyte.
+    return tx.select(LISTED).from(openings).where(where.length ? and(...where) : undefined)
       .orderBy(desc(sql`coalesce(${openings.postedAt}, ${openings.firstSeenAt})`)).limit(Math.min(opts.limit ?? 200, 500));
   });
 }
@@ -226,7 +320,15 @@ export async function setOpeningStatus(userId: string, id: string, status: (type
       notes: `Found on ${o.company}'s careers board${o.postedAt ? ` (posted ${o.postedAt.toISOString().slice(0, 10)})` : ""}.`,
     }, { via });
   }
-  await withUser(userId, (tx) => tx.update(openings).set({ status, applicationId }).where(eq(openings.id, id)));
+  await withUser(userId, async (tx) => {
+    await tx.update(openings).set({ status, applicationId }).where(eq(openings.id, id));
+    // The list shows one entry for a job posted in several cities, so dismissing it dismisses them all.
+    if (status === "dismissed" && o.facts?.print) {
+      await tx.update(openings).set({ status }).where(and(
+        eq(openings.company, o.company), eq(openings.status, "new"), sql`${openings.facts}->>'print' = ${o.facts.print}`,
+      ));
+    }
+  });
   return { id, status, applicationId };
 }
 

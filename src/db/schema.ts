@@ -10,6 +10,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { JobFacts } from "@/lib/job-match";
 
 // Mirrors db/migrations/*.sql (the SQL files are the source of truth, they
 // also define row-level security, triggers and the auth functions).
@@ -296,6 +297,10 @@ export const openings = pgTable("openings", {
   firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
   status: text("status").notNull().default("new"),
   applicationId: uuid("application_id"),
+  // Migration 022: the posting's text and what was read from it (src/lib/job-match.ts).
+  description: text("description"),
+  facts: jsonb("facts").$type<JobFacts>(),
+  detailsCheckedAt: timestamp("details_checked_at", { withTimezone: true }),
 });
 
 // Resume files: the PDF (bytea, read with SQL) and LaTeX source per resume version (migration 014).
