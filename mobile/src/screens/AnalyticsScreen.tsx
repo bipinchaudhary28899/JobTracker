@@ -199,6 +199,7 @@ export function AnalyticsScreen() {
       onRange={(r) => { setRange(r); setBy(null); }}
       onBy={setBy}
       switching={switching}
+      reload={reload}
       refresh={refresh}
       bottom={insets.bottom + 32}
     />
@@ -206,10 +207,10 @@ export function AnalyticsScreen() {
 }
 
 function Charts({
-  p, discovered, range, onRange, onBy, switching, refresh, bottom,
+  p, discovered, range, onRange, onBy, switching, reload, refresh, bottom,
 }: {
   p: Unlocked; discovered: Record<string, number>; range: string; onRange: (r: string) => void; onBy: (b: string) => void;
-  switching: boolean; refresh: React.ReactElement<React.ComponentProps<typeof RefreshControl>>; bottom: number;
+  switching: boolean; reload: () => Promise<void>; refresh: React.ReactElement<React.ComponentProps<typeof RefreshControl>>; bottom: number;
 }) {
   const toast = useToast();
   const { funnel } = p;
@@ -337,7 +338,7 @@ function Charts({
 
       {/* What is holding the search back */}
       {p.shortlist ? <ShortlistReportCard report={p.shortlist} /> : null}
-      {p.platforms ? <PlatformReportCards report={p.platforms} /> : null}
+      {p.platforms ? <PlatformReportCards report={p.platforms} onSaved={reload} /> : null}
 
       {/* Trend */}
       <Section title="Application trend" subtitle="Applications per period, and how many got a response or reached an interview">

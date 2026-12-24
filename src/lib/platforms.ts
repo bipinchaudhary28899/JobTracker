@@ -7,9 +7,10 @@
 
 import {
   BULK, LATE_DAYS, MIN_GROUP, MIN_SETTLED, OTHER_SITES, SETTLE_DAYS,
-  count, daysBetween, group, judge, luckText, pctText, platformOf, postingAge, rate, sameWeeks, tooFew, validateRecords,
+  count, daysBetween, group, judge, listText, luckText, pctText, platformOf, postingAge, rate, sameWeeks, tooFew, validateRecords,
   type Group, type ShortlistApp,
 } from "@/lib/shortlist";
+import { visibilityOf, type Reading, type Visibility } from "@/lib/visibility";
 
 /** What is recorded besides applications. */
 export type Outreach = {
@@ -19,8 +20,10 @@ export type Outreach = {
   saidNo: number;
   /** On the list, not asked yet. */
   toAsk: number;
-  /** Daily tasks and how much of each was done in the last 30 days. Used when the title names a platform. */
-  habits: { title: string; unit: string; done: number }[];
+  /** What was done on each daily task, by day. Used when the task's title names a platform. */
+  habits: { title: string; unit: string | null; day: string; done: number }[];
+  /** How often people found the student on LinkedIn and Naukri, as read on some days. */
+  readings: Reading[];
   /** Companies on the watchlist. */
   watched: string[];
 };
@@ -43,6 +46,8 @@ export type PlatformCard = {
   comparison: string | null;
   facts: Fact[];
   todo: string[];
+  /** How often people find the student there. Null for platforms that don't show it. */
+  visibility: Visibility | null;
 };
 export type PlatformReport = {
   title: string;
@@ -61,11 +66,8 @@ const MAIN = ["LinkedIn", "Naukri"];
 const WATCHLIST_MIN = 10;
 const MAX_TODO = 3;
 
-const listText = (xs: string[]) => new Intl.ListFormat("en").format(xs);
 const inText = (name: string) => (name === OTHER_SITES ? "company sites and others" : name);
 const interviewed = (a: ShortlistApp) => a.reached === "interview" || a.reached === "offer";
-/** "1 post", not "1 posts". */
-const amount = (n: number, unit: string) => `${n} ${n === 1 && /[^s]s$/i.test(unit) ? unit.slice(0, -1) : unit}`;
 
 // Words that don't tell two companies apart: "Dell Technologies" and "Dell" are one.
 const FILLER = /\b(technolog(y|ies)|tech|india|careers|jobs|inc|llp|llc|ltd|limited|pvt|private|software|labs?|group|corp(oration)?|company|services|web|development|cent(re|er)|global|systems|solutions)\b/g;
@@ -188,15 +190,6 @@ function referralFinding(o: Outreach, all: ShortlistApp[]): Finding {
   };
 }
 
-/** What JobTracker can't see, and where the platform itself shows it. */
-function unseenFinding(name: string, habits: Outreach["habits"]): Finding | null {
-  const where = name === "LinkedIn" ? "LinkedIn can: on your profile, Analytics shows profile views and search appearances."
-    : name === "Naukri" ? "Naukri can: in My Naukri, Profile Performance shows what recruiters did." : null;
-  if (!where) return null;
-  const did = habits.length ? `You logged ${listText(habits.map((h) => amount(h.done, h.unit)))} in the last 30 days. ` : "";
-  return { tone: "missing", text: `${did}JobTracker can't see how often recruiters find you. ${where} Compare it week by week.` };
-}
-
 function compare(mine: Group, rest: Group, tries: number): Pick<PlatformCard, "verdict" | "comparison"> {
   if (mine.n < MIN_SETTLED || rest.n < MIN_SETTLED) return { verdict: "unknown", comparison: null };
   const up = judge(rest, mine, tries), down = judge(mine, rest, tries);
@@ -252,11 +245,14 @@ export function analysePlatforms(records: ShortlistApp[], o: Outreach, today: st
 
   const others = [...seen].filter(([p, n]) => !MAIN.includes(p) && p !== OTHER_SITES && n >= MIN_GROUP).sort((x, y) => y[1] - x[1]).map(([p]) => p);
   const names = [...MAIN, ...others, OTHER_SITES].filter((name) =>
-    all.some((a) => label(a) === name) || habitsOf(name).length > 0 || (name === "LinkedIn" && o.asked > 0));
+    all.some((a) => label(a) === name) || habitsOf(name).length > 0 || (name === "LinkedIn" && o.asked > 0)
+    || o.readings.some((r) => r.key.startsWith(`${name.toLowerCase()}_`)));
   const tries = names.filter((name) => named.filter((a) => label(a) === name).length >= MIN_SETTLED).length;
 
   const cards = names.map((name): PlatformCard => {
     const mine = named.filter((a) => label(a) === name);
+    const everSent = all.filter((a) => label(a) === name);
+    const seenThere = visibilityOf(name, o.readings, { tasks: habitsOf(name), applied: everSent.filter((a) => !a.dateEstimated).map((a) => a.dateApplied) }, today);
     const g = group(name, mine);
     const rejected = mine.filter((a) => a.rejected && !a.callback).length;
     const interviews = mine.filter(interviewed).length;
@@ -264,17 +260,18 @@ export function analysePlatforms(records: ShortlistApp[], o: Outreach, today: st
       callbackFinding(mine),
       name === "LinkedIn" ? referralFinding(o, all) : null,
       ...(g.n >= MIN_SETTLED ? [timingFinding(name, mine), watchlistFinding(name, mine, watched), bulkFinding(mine, perDay), oneCompanyFinding(mine), silenceFinding(mine, rejected)] : []),
-      unseenFinding(name, habitsOf(name)),
-    ].filter((x) => x !== null);
+      seenThere?.finding ?? null,
+    ].filter((x): x is Finding => x !== null);
     // What is worth changing first, then what's missing, so the advice follows the same order.
     const order: Fact["tone"][] = ["bad", "good", "info", "missing"];
     findings.sort((x, y) => order.indexOf(x.tone) - order.indexOf(y.tone));
     return {
-      name, sent: all.filter((a) => label(a) === name).length, counted: g.n, callbacks: g.callbacks, interviews, rejected,
+      name, sent: everSent.length, counted: g.n, callbacks: g.callbacks, interviews, rejected,
       silent: g.n - g.callbacks - rejected, summary: summarise(g.n, g.callbacks, interviews),
       ...compare(g, group("rest", named.filter((a) => label(a) !== name)), tries),
       facts: findings.map(({ tone, text }) => ({ tone, text })),
       todo: findings.flatMap((f) => (f.todo ? [f.todo] : [])).slice(0, MAX_TODO),
+      visibility: seenThere?.view ?? null,
     };
   });
   // Company sites alone leave nothing to compare.

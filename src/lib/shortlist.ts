@@ -242,6 +242,9 @@ export const pctText = (g: Group) => {
 const hits = (apps: ShortlistApp[]) => apps.filter((a) => a.callback).length;
 export const group = (label: string, apps: ShortlistApp[]): Group => ({ label, n: apps.length, callbacks: hits(apps) });
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** "1 post", not "1 posts". */
+export const amount = (n: number, unit: string) => `${n} ${n === 1 && /[^s]s$/i.test(unit) ? unit.slice(0, -1) : unit}`;
+export const listText = (xs: string[]) => new Intl.ListFormat("en").format(xs);
 
 /** How often luck alone would give this gap. Picking the best of several groups gives luck several tries. */
 const luck = (worse: Group, better: Group, tries: number) => Math.min(1, chanceOfGap(worse, better) * tries);
@@ -585,10 +588,9 @@ const UNSEEN = [
 
 function headline(causes: Cause[]) {
   const named = (verdict: Verdict) => causes.filter((c) => c.verdict === verdict).map((c) => NAMES[c.key]);
-  const list = (xs: string[]) => new Intl.ListFormat("en").format(xs);
   const likely = named("likely"), possible = named("possible");
-  if (likely.length) return `Most likely: ${list(likely)}`;
-  if (possible.length) return `Nothing proven yet. Main ${possible.length > 1 ? "suspects" : "suspect"}: ${list(possible)}`;
+  if (likely.length) return `Most likely: ${listText(likely)}`;
+  if (possible.length) return `Nothing proven yet. Main ${possible.length > 1 ? "suspects" : "suspect"}: ${listText(possible)}`;
   return "No single cause stands out yet";
 }
 

@@ -26,6 +26,8 @@ export async function buildBackup(userId: string) {
     const acts = await tx.select().from(activities).orderBy(asc(activities.occurredAt));
     const states = await tx.select().from(notificationStates);
     const [profile] = await tx.select().from(candidateProfiles);
+    const counts = await tx.execute<{ metric: string; day: string; value: number }>(sql`
+      select metric, to_char(day, 'YYYY-MM-DD') as day, value from visibility_counts order by day, metric`);
     return {
       app: "jobtracker",
       version: BACKUP_VERSION,
@@ -77,6 +79,7 @@ export async function buildBackup(userId: string) {
         key: s.key, readAt: iso(s.readAt), dismissedAt: iso(s.dismissedAt), snoozedUntil: iso(s.snoozedUntil),
       })),
       candidateProfile: profile ? profileFromRow(profile) : null,
+      visibilityCounts: counts.rows,
     };
   });
 }
@@ -165,6 +168,15 @@ export async function restoreBackup(userId: string, b: Backup) {
       await tx.execute(sql`delete from candidate_profiles where ${me}`);
     }
     await syncReferPageLinks(tx);
+
+    // Older backups don't have these either: keep what's there.
+    if (b.visibilityCounts) {
+      await tx.execute(sql`delete from visibility_counts where ${me}`);
+      await insertChunked(b.visibilityCounts, 1000, (chunk) => tx.execute(sql`
+        insert into visibility_counts (metric, day, value)
+        values ${sql.join(chunk.map((c) => sql`(${c.metric}, ${c.day}::date, ${c.value})`), sql`, `)}
+        on conflict do nothing`));
+    }
 
     const st = b.settings;
     await tx.update(users).set({

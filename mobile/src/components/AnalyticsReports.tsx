@@ -1,11 +1,15 @@
 // Analytics: why applications aren't being shortlisted, and what each platform brings in. The server works
-// both out and writes the sentences (src/lib/shortlist.ts and platforms.ts in the web app); this lays them out.
-import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+// both out and writes the sentences (src/lib/shortlist.ts, platforms.ts and visibility.ts in the web app);
+// this lays them out, and has the form for the numbers only LinkedIn and Naukri show.
+import { useEffect, useState } from "react";
+import { Keyboard, Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Circle, Polyline } from "react-native-svg";
+import { api, ApiError, errorMessage } from "../api";
 import { C, themed } from "../theme";
 import { BrandIcon, type IconName } from "./BrandIcon";
 import { Text } from "./Typography";
-import { Card, Muted } from "./ui";
+import { Button, Card, DateStepper, ErrorBox, Field, Muted, Sheet, useToast } from "./ui";
 
 // ---- Types (GET /analytics)
 type Cause = {
@@ -17,10 +21,17 @@ export type ShortlistReport = {
   total: number; settled: number; callbacks: number; rejected: number; silent: number;
   causes: Cause[]; checks: { n: number; problem: string; done: string }[]; unseen: { name: string; check: string }[];
 };
+type CountRow = { key: string; label: string; period: string | null; hint: string; value: string | null; change: string | null; trend: "up" | "down" | "same" | null };
+/** How often people find the student on LinkedIn or Naukri. `entries` are newest first. */
+type Visibility = {
+  site: string; title: string; read: string | null; due: boolean; rows: CountRow[]; text: string; where: string; url: string; today: string;
+  entries: { day: string; values: Record<string, number> }[];
+};
 type Platform = {
   name: string; sent: number; counted: number; callbacks: number; interviews: number; rejected: number; silent: number; summary: string;
   verdict: "better" | "maybe-better" | "same" | "maybe-worse" | "worse" | "unknown"; comparison: string | null;
   facts: { tone: "good" | "bad" | "info" | "missing"; text: string }[]; todo: string[];
+  visibility?: Visibility | null; // older servers don't send it
 };
 export type PlatformReport = { title: string; headline: string; basis: string; note: string; cards: Platform[] };
 
@@ -100,17 +111,17 @@ export function ShortlistReportCard({ report: r }: { report: ShortlistReport }) 
 }
 
 /** What LinkedIn, Naukri and the other platforms are each bringing in, and what to change on them. */
-export function PlatformReportCards({ report: r }: { report: PlatformReport }) {
+export function PlatformReportCards({ report: r, onSaved }: { report: PlatformReport; onSaved: () => Promise<void> }) {
   return (
     <View style={{ gap: 10 }}>
       <Card><Heading title={r.title} headline={r.cards.length ? r.headline : null} basis={r.basis} /></Card>
-      {r.cards.map((c) => <PlatformCard key={c.name} card={c} />)}
+      {r.cards.map((c) => <PlatformCard key={c.name} card={c} onSaved={onSaved} />)}
       {r.cards.length ? <Muted style={[st.note, { marginHorizontal: 4 }]}>{r.note}</Muted> : null}
     </View>
   );
 }
 
-function PlatformCard({ card: c }: { card: Platform }) {
+function PlatformCard({ card: c, onSaved }: { card: Platform; onSaved: () => Promise<void> }) {
   // The app can be older than the server, so a word it doesn't know must not crash it.
   const v = VERDICTS[c.verdict] ?? VERDICTS.unknown;
   return (
@@ -145,8 +156,139 @@ function PlatformCard({ card: c }: { card: Platform }) {
           );
         })}
       </View>
+      {c.visibility ? <VisibilityBlock view={c.visibility} onSaved={onSaved} /> : null}
       {c.todo.length ? <Todo items={c.todo} /> : null}
     </Card>
+  );
+}
+
+/** The counts only that site shows, how they moved, and the form to add new ones. */
+function VisibilityBlock({ view: v, onSaved }: { view: Visibility; onSaved: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const button = <Button small variant="outline" title={!v.read ? "Add numbers" : v.due ? "Add this week's" : "Update"} onPress={() => setOpen(true)} style={{ alignSelf: "flex-start" }} />;
+  return (
+    <View style={st.counts}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
+        <View style={{ flex: 1, gap: 1 }}>
+          <Text style={st.strong} accessibilityRole="header">{v.title}</Text>
+          {v.read ? <Muted style={{ fontSize: 12 }}>{v.read}</Muted> : null}
+        </View>
+        {v.read ? button : null}
+      </View>
+      {v.read ? v.rows.map((r) => (
+        <CountLine key={r.key} row={r} points={v.entries.flatMap((e) => (r.key in e.values ? [{ day: e.day, value: e.values[r.key] }] : [])).slice(0, 12).reverse()} />
+      )) : null}
+      <Muted style={st.body}>{v.text}</Muted>
+      {v.read ? null : button}
+      <Sheet visible={open} onClose={() => setOpen(false)} title={`Your ${v.site} numbers`}>
+        {open ? <NumbersForm view={v} onSaved={onSaved} onDone={() => setOpen(false)} /> : null}
+      </Sheet>
+    </View>
+  );
+}
+
+function CountLine({ row: r, points }: { row: CountRow; points: { day: string; value: number }[] }) {
+  const color = r.trend === "up" ? C.primary : r.trend === "down" ? C.warn : C.muted;
+  return (
+    <View style={st.countLine} accessible accessibilityLabel={[r.label, r.period, r.value ?? "not added", r.change].filter(Boolean).join(", ")}>
+      <View style={{ flex: 1 }}>
+        <Text style={st.text}>{r.label}</Text>
+        {r.period ? <Muted style={{ fontSize: 12 }}>{r.period}</Muted> : null}
+      </View>
+      {points.length > 2 ? <Trend points={points} /> : null}
+      <View style={{ minWidth: 68, alignItems: "flex-end" }}>
+        {r.value ? <Text style={[st.tab, { color: C.text, fontSize: 16, fontWeight: "700" }]}>{r.value}</Text> : <Muted>Not added</Muted>}
+        {r.change ? <Text style={[st.tab, { color, fontSize: 12 }]}>{r.change}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+const W = 64, H = 26, PAD = 4;
+
+/** The last entries as a line, spaced by date: grey, with the newest in the accent colour. */
+function Trend({ points }: { points: { day: string; value: number }[] }) {
+  const first = Date.parse(points[0].day), span = Date.parse(points[points.length - 1].day) - first;
+  const top = Math.max(...points.map((p) => p.value));
+  // The scale covers at least a fifth of the number, so a tiny change doesn't look like a big one.
+  const low = Math.min(top * 0.8, ...points.map((p) => p.value));
+  const xy = points.map((p) => ({
+    x: PAD + ((Date.parse(p.day) - first) / span) * (W - 2 * PAD),
+    y: top === low ? H / 2 : H - PAD - ((p.value - low) / (top - low)) * (H - 2 * PAD),
+  }));
+  const newest = xy[xy.length - 1];
+  return (
+    <Svg width={W} height={H}>
+      <Polyline points={xy.map((p) => `${p.x},${p.y}`).join(" ")} fill="none" stroke={C.muted} strokeOpacity={0.6} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+      <Circle cx={newest.x} cy={newest.y} r={3.5} fill={C.primary} stroke={C.surface} strokeWidth={1.5} />
+    </Svg>
+  );
+}
+
+/** 0 while the keyboard is closed. */
+function useKeyboardHeight() {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", (e) => setHeight(e.endCoordinates.height));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setHeight(0));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  return height;
+}
+
+function NumbersForm({ view: v, onSaved, onDone }: { view: Visibility; onSaved: () => Promise<void>; onDone: () => void }) {
+  const toast = useToast();
+  const insets = useSafeAreaInsets();
+  // The fields scroll in what is left between the sheet's title and the Save button, also above the keyboard.
+  const room = useWindowDimensions().height - useKeyboardHeight() - insets.top - insets.bottom - 200;
+  const [day, setDay] = useState(v.today);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string[] | undefined>>({});
+  const [problem, setProblem] = useState("");
+  const [saving, setSaving] = useState(false);
+  const saved = v.entries.find((e) => e.day === day)?.values ?? {};
+  const was = (key: string) => (key in saved ? String(saved[key]) : "");
+  // Only what differs from that day's saved numbers is sent. An emptied box removes its number.
+  const changed = Object.fromEntries(v.rows.map((r) => [r.key, (typed[r.key] ?? was(r.key)).trim()]).filter(([key, text]) => text !== was(key)));
+
+  const type = (key: string, text: string) => {
+    setTyped((t) => ({ ...t, [key]: text }));
+    setErrors((e) => ({ ...e, [key]: undefined }));
+    setProblem("");
+  };
+  const save = async () => {
+    setSaving(true);
+    try {
+      await api("/visibility", { method: "PUT", body: { day, values: changed } });
+      await onSaved();
+      onDone();
+      toast("Numbers saved");
+    } catch (e) {
+      setErrors((e instanceof ApiError && e.fieldErrors) || {});
+      setProblem(errorMessage(e, "Couldn't save the numbers. Try again."));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={{ gap: 14 }}>
+      <ScrollView style={{ maxHeight: problem ? room - 60 : room }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
+        <Muted style={st.body}>{v.where}</Muted>
+        <Button small variant="outline" icon="globe" title={`Open ${v.site}`} style={{ alignSelf: "flex-start" }}
+          onPress={() => Linking.openURL(v.url).catch(() => setProblem("Couldn't open the link."))} />
+        <View style={{ gap: 6 }}>
+          <Muted style={{ fontSize: 12 }}>Day you read them</Muted>
+          <DateStepper value={day} onChange={setDay} today={v.today} quick={[]} />
+        </View>
+        {v.rows.map((r) => (
+          <Field key={r.key} label={r.label} value={typed[r.key] ?? was(r.key)} onChangeText={(text) => type(r.key, text)}
+            keyboardType="number-pad" maxLength={14} error={errors[r.key]?.[0]} hint={r.value && !was(r.key) ? `Last time ${r.value}. ${r.hint}` : r.hint} />
+        ))}
+        <Muted style={{ fontSize: 12 }}>{Object.keys(saved).length ? "Already saved for this day. Clear a box to remove its number." : "Leave a box empty if you don't have it."}</Muted>
+      </ScrollView>
+      {problem ? <ErrorBox message={problem} /> : null}
+      <Button title="Save" loading={saving} disabled={!Object.keys(changed).length} onPress={save} />
+    </View>
   );
 }
 
@@ -263,6 +405,8 @@ const st = themed(() => ({
     flexDirection: "row", gap: 10, paddingVertical: 10, borderColor: C.border,
     borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  counts: { gap: 8, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
+  countLine: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 3 },
   fold: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
   foldHead: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12 },
   track: { height: 6, borderRadius: 3, backgroundColor: C.surface2, overflow: "hidden" },

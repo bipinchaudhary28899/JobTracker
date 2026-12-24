@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { analysePlatforms, companyKey, type Outreach } from "../src/lib/platforms";
 import { OTHER_SITES, platformOf, type ShortlistApp } from "../src/lib/shortlist";
+import { COUNTS } from "../src/lib/visibility";
 
 const today = "2026-12-24";
 let id = 0;
@@ -16,7 +17,7 @@ const app = (o: Partial<ShortlistApp> = {}): ShortlistApp => ({
 const many = (n: number, hits: number, o: Partial<ShortlistApp> = {}) =>
   Array.from({ length: n }, (_, i) => app({ reached: i < hits ? "contacted" : null, ...o, callback: i < hits, ...(i < hits ? {} : { reached: null }) }));
 const linkedin = { portal: "LinkedIn Jobs" }, site = { portal: "Acme Careers" };
-const none: Outreach = { asked: 0, saidYes: 0, saidNo: 0, toAsk: 0, habits: [], watched: [] };
+const none: Outreach = { asked: 0, saidYes: 0, saidNo: 0, toAsk: 0, habits: [], readings: [], watched: [] };
 const report = (apps: ShortlistApp[], o: Partial<Outreach> = {}) => analysePlatforms(apps, { ...none, ...o }, today);
 const card = (apps: ShortlistApp[], name: string, o: Partial<Outreach> = {}) => report(apps, o).cards.find((c) => c.name === name)!;
 const facts = (apps: ShortlistApp[], name = "Naukri", o: Partial<Outreach> = {}) => card(apps, name, o).facts.map((f) => `${f.tone}: ${f.text}`).join("\n");
@@ -160,13 +161,21 @@ test("asking for referrals shows up on LinkedIn, even before any application the
 });
 
 test("daily tasks are credited to the platform they name", () => {
+  const habit = (title: string, unit: string | null, done: number, day = "2026-12-20") => ({ title, unit, day, done });
   const habits = [
-    { title: "Send LinkedIn connection requests", unit: "requests", done: 80 }, { title: "Publish a LinkedIn post", unit: "posts", done: 1 },
-    { title: "Update my naukri headline", unit: "updates", done: 3 }, { title: "Solve a problem", unit: "problems", done: 9 },
+    habit("Send LinkedIn connection requests", "requests", 60), habit("Send LinkedIn connection requests", "requests", 20, "2026-12-22"),
+    habit("Publish a LinkedIn post", "posts", 1), habit("Reply on LinkedIn", null, 1), habit("Refresh the Naukri profile", "updates", 3),
+    habit("Send LinkedIn connection requests", "requests", 500, "2026-10-01"), habit("Solve a problem", "problems", 9),
   ];
   const apps = [...many(30, 1), ...many(30, 1, linkedin)];
-  assert.match(facts(apps, "LinkedIn", { habits }), /missing: You logged 80 requests and 1 post in the last 30 days\. JobTracker can't see .* LinkedIn can:/);
-  assert.match(facts(apps, "Naukri", { habits }), /You logged 3 updates in the last 30 days\. .* Naukri can:/);
+  const seen = (name: string, o: Partial<Outreach> = {}) => card(apps, name, { habits, ...o }).visibility;
+  // Nothing saved yet: what was done in the last 30 days, and where the numbers are. A task without a unit has no amount to add up.
+  assert.match(seen("LinkedIn")!.text, /^You logged 80 requests and 1 post in the last 30 days\. Only LinkedIn knows how many people found you\./);
+  assert.match(seen("Naukri")!.text, /^You logged 3 updates in the last 30 days\. Only Naukri knows how many recruiters found you\./);
+  assert.equal(card([...apps, ...many(12, 0, { portal: "Instahyre" })], "Instahyre").visibility, null);
+  // Saved numbers are enough for a platform to be listed, even with no applications there.
+  const only = analysePlatforms([], { ...none, readings: [{ key: "naukri_recruiter_actions", day: "2026-12-20", value: 4 }] }, today);
+  assert.deepEqual(only.cards.map((c) => c.name), ["Naukri"]);
 });
 
 test("nothing to compare is said plainly", () => {
@@ -182,6 +191,7 @@ test("random records never give broken sentences or numbers that don't add up", 
   let seed = 7;
   const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
   const pick = <T,>(xs: T[]) => xs[rnd(xs.length)];
+  const kinds = new Set<string>();
   for (let round = 0; round < 400; round++) {
     const back = 1 + rnd(12);
     const apps = Array.from({ length: rnd(90) }, () => {
@@ -195,17 +205,24 @@ test("random records never give broken sentences or numbers that don't add up", 
       });
     });
     const asked = rnd(5);
-    const r = report(apps, { asked, saidYes: Math.min(asked, rnd(3)), toAsk: rnd(3), watched: ["Amazon", "Dell", ...Array.from({ length: rnd(12) }, (_, i) => `W${i}`)] });
+    const lately = () => new Date(Date.parse(today) - rnd(90) * 86400_000).toISOString().slice(0, 10);
+    const habits = Array.from({ length: rnd(40) }, () => ({ title: pick(["Post on LinkedIn", "Refresh Naukri", "Read"]), unit: pick(["posts", "updates", null]), day: lately(), done: 1 + rnd(3) }));
+    const readings = rnd(3) ? COUNTS.flatMap((c) => Array.from({ length: rnd(14) }, (_, i) => ({ key: c.key, day: new Date(Date.parse(today) - (i * 7 + rnd(5)) * 86400_000).toISOString().slice(0, 10), value: rnd(300) }))) : [];
+    const r = report(apps, { asked, saidYes: Math.min(asked, rnd(3)), toAsk: rnd(3), habits, readings, watched: ["Amazon", "Dell", ...Array.from({ length: rnd(12) }, (_, i) => `W${i}`)] });
     assert.equal(r.cards.length ? r.cards.reduce((n, c) => n + c.counted, 0) : r.counted, r.counted);
     for (const c of r.cards) {
       assert.equal(c.callbacks + c.rejected + c.silent, c.counted);
       assert.ok(c.interviews <= c.callbacks && c.counted <= c.sent);
       assert.ok(c.todo.length <= 3);
-      for (const s of [r.headline, r.basis, r.note, c.summary, c.comparison ?? "", ...c.facts.map((f) => f.text), ...c.todo]) {
-        assert.doesNotMatch(s, /NaN|undefined|null|Infinity| 0 of | of 0\b|\b1 (applications|callbacks|rejections|people|interviews)\b|\s{2}|\.\./, s);
+      const seen = c.visibility ? [c.visibility.text, c.visibility.read ?? "", ...c.visibility.rows.flatMap((x) => [x.value ?? "", x.change?.replace(/^[+−]/, "") ?? ""])] : [];
+      for (const s of [r.headline, r.basis, r.note, c.summary, c.comparison ?? "", ...c.facts.map((f) => f.text), ...c.todo, ...seen]) {
+        assert.doesNotMatch(s, /NaN|undefined|null|Infinity|Invalid| 0 of | of 0\b|\b1 (applications|callbacks|rejections|people|interviews|posts|updates|days)\b|\s{2}|\.\./, s);
         if (s) assert.match(s, /^["“\dA-Z]/, s);
       }
-      for (const s of [r.basis, r.note, ...c.facts.map((f) => f.text), ...c.todo]) assert.match(s, /\.$/, s);
+      for (const s of [r.basis, r.note, ...c.facts.map((f) => f.text), ...c.todo, ...seen.slice(0, 1)]) assert.match(s, /\.$/, s);
+      if (c.visibility) kinds.add(c.visibility.text.replace(/\d+/g, "#").replace(/^You .*? between .*?\.\s?/, "")).add(c.facts.find((f) => /a week/.test(f.text))?.tone ?? "-");
     }
   }
+  // The rounds really reached the comparison of weeks, and not only the empty states.
+  assert.ok(kinds.has("info") && [...kinds].some((k) => /more weekly/.test(k)), [...kinds].join("\n"));
 });

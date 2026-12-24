@@ -113,6 +113,13 @@ const NotificationState = z.object({
   snoozedUntil: ts.nullable(),
 });
 
+/** A count from src/lib/visibility.ts, e.g. LinkedIn profile viewers on one day. The key isn't checked against today's list. */
+const VisibilityCount = z.object({
+  metric: z.string().regex(/^[a-z]+(_[a-z]+)+$/).max(60),
+  day: date,
+  value: z.number().int().min(0).max(100_000_000),
+});
+
 const Settings = z.object({
   timezone: z.string().min(1).max(64).refine((tz) => {
     try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; }
@@ -143,8 +150,9 @@ export const BackupSchema = z
     statusEvents: z.array(StatusEvent).max(500_000),
     activities: z.array(Activity).max(500_000),
     notificationStates: z.array(NotificationState).max(100_000),
-    // Added after version 1 shipped: older backups simply don't have it.
+    // Added after version 1 shipped: older backups simply don't have these.
     candidateProfile: CandidateProfileSchema.nullable().optional(),
+    visibilityCounts: z.array(VisibilityCount).max(50_000).optional(),
   })
   .superRefine((b, ctx) => {
     const ids = (rows: { id: string }[]) => new Set(rows.map((r) => r.id));

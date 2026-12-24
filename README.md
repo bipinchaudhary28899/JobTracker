@@ -90,6 +90,12 @@ Signed-in students can download both from **Settings**. The APK is a GitHub rele
   - "Why am I not getting shortlisted?" checks 13 factors (timing, skills, resume, referrals, distance, pay and
     more) against your own callbacks. Records are validated first, and a factor is only called likely when luck
     is an improbable explanation. The logic is in `src/lib/shortlist.ts`; run its tests with `npm test`.
+  - "How are LinkedIn and Naukri affecting my search?" has a card per platform: its callbacks against everywhere
+    else, what helped or hurt there, and what to do next (`src/lib/platforms.ts`).
+  - How often people find you: LinkedIn's profile viewers, search appearances and post impressions, and Naukri's
+    search appearances and recruiter actions. Only those sites know them, so the student or their AI agent adds
+    them about once a week. Each card shows the change and what was done in between; after four weekly LinkedIn
+    entries, busy weeks are compared with quiet ones (`src/lib/visibility.ts`).
 - **Engineering goals:** weekly targets for applications, portals explored, recruiter interactions,
   coding assessments and interview prep, shown on the dashboard and in analytics.
 - **Settings:** career track (with "add suggested portals"), goals, time zone, which activity types
@@ -292,6 +298,7 @@ Always migrate before deploying code that depends on the new schema.
 | `015_achievements_premium.sql` | adds `achievements` to `app_settings.premium_features` (locked only while Payments is on) |
 | `019_portal_autofill.sql` | `portals.login_origin` (sign-in site for extension autofill), `portal_login_filled` / `portal_password_saved` security log events |
 | `020_daily_tasks.sql` | `daily_tasks` (a student's daily, weekly or one-off habits with a target) and `daily_task_logs` (count and note per task per day), with RLS; shown on the Daily Tasks screen (`/tasks`) |
+| `021_visibility_counts.sql` | `visibility_counts`: LinkedIn and Naukri profile numbers per student, count and day, with RLS; shown in Analytics |
 
 ### Import an existing spreadsheet tracker
 
@@ -476,7 +483,7 @@ fill job forms) and log what they applied to, through an MCP server at `/api/mcp
 **Tools**
 - **Read:** `get_candidate_profile`, `find_saved_answer`, `check_already_applied`, `list_applications`, `get_application`.
 - **Write:** `log_application` (refuses duplicates), `update_application` (status, dated note, follow-up),
-  `save_answer`, `update_profile`, `log_activity`.
+  `save_answer`, `update_profile`, `log_activity`, `log_profile_numbers` (LinkedIn and Naukri profile numbers).
 
 **Security**
 - Keys are 256-bit random secrets; only their SHA-256 is stored. They're read-only or read & write,
