@@ -306,7 +306,9 @@ export const TOOLS: Tool[] = [
       experienceMax: z.number().min(0).max(50).optional(),
       salaryMinLpa: lpa("Salary range minimum in LPA, if posted"),
       salaryMaxLpa: lpa("Salary range maximum in LPA, if posted"),
-      techStack: z.array(z.string().max(40)).max(30).optional(),
+      techStack: z.array(z.string().max(40)).max(30).optional().describe("The skills the job asks for, one per item, must-haves first. Always fill this in when the posting lists them: Analytics compares them with the user's resume to explain missing callbacks"),
+      postedOn: z.iso.date().optional().describe("The day the job was posted, YYYY-MM-DD, if the posting shows it. Used to tell whether the user applies too late"),
+      resumeName: optionalText(120, "Name of the JobTracker resume that was sent (from prepare_application or list_resumes)"),
       status: z.enum(STATUS_KEYS).optional().describe("Default 'applied'"),
       dateApplied: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD, default today"),
       notes: optionalText(4000, "Anything worth remembering: answers given, expected CTC asked, contacts"),
@@ -314,7 +316,15 @@ export const TOOLS: Tool[] = [
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     run: async (agent, args) => {
-      const { allowDuplicate, platform, ...v } = args as Record<string, unknown> & { allowDuplicate?: boolean; platform?: string };
+      const { allowDuplicate, platform, postedOn, resumeName, ...v } = args as Record<string, unknown> & {
+        allowDuplicate?: boolean; platform?: string; postedOn?: string; resumeName?: string;
+      };
+      // Kept in the notes, where Analytics reads it (postingAge in lib/shortlist.ts).
+      const appliedOn = (v.dateApplied as string | undefined) ?? new Date(Date.now() + 86400_000).toISOString().slice(0, 10);
+      if (postedOn && postedOn > appliedOn) throw new Error("postedOn is after the date applied. Check both dates.");
+      if (postedOn) v.notes = `Posted ${postedOn}.${v.notes ? `\n${v.notes}` : ""}`;
+      const resumeVersionId = resumeName ? await findResume(agent.userId, { name: resumeName }) : null;
+      if (resumeName && !resumeVersionId) throw new Error(`No resume called "${resumeName}". Use list_resumes for the names, or leave resumeName out.`);
       const company = String(v.company);
       const title = String(v.title);
       if (!allowDuplicate) {
@@ -327,7 +337,7 @@ export const TOOLS: Tool[] = [
         if (dup) return { data: { logged: false, duplicate: true, existing: dup, hint: "Already tracked. Pass allowDuplicate: true only if this really is a different application." } };
       }
       const portalId = await portalFor(agent.userId, platform, company, typeof v.jobUrl === "string" ? v.jobUrl : null);
-      const id = await saveApplicationFor(agent.userId, null, { status: "applied", ...v, ...(portalId ? { portalId } : {}) }, { via: agent.name });
+      const id = await saveApplicationFor(agent.userId, null, { status: "applied", ...v, ...(portalId ? { portalId } : {}), ...(resumeVersionId ? { resumeVersionId } : {}) }, { via: agent.name });
       const st = (v.status as string | undefined) ?? "applied";
       if (st === "applied" || st === "saved") await linkOpeningToApplication(agent.userId, v.jobUrl as string | undefined, id, st);
       return { data: { logged: true, id }, log: `Logged application: ${title} at ${company}` };

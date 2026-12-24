@@ -31,6 +31,8 @@ type Props = {
   week: { start: string; current: Record<string, number>; previous: Record<string, number> };
   goals: WeeklyGoals;
   discovered: Record<string, number>;
+  /** "Why am I not getting shortlisted?", rendered on the server. */
+  shortlist: React.ReactNode;
 };
 
 const axis = { stroke: "var(--muted-foreground)", fontSize: 11, tickLine: false, axisLine: false };
@@ -160,6 +162,8 @@ export function AnalyticsCharts(p: Props) {
           <Kpi key={k.label} label={k.label} value={k.value} hint={k.hint} className={i === kpis.length - 1 ? "col-span-2 md:col-span-1" : undefined} />
         ))}
       </div>
+
+      {p.shortlist}
 
       <Card
         title="Application trend"

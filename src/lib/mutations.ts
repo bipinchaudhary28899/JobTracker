@@ -54,6 +54,15 @@ export const ApplicationSchema = z
   .refine((v) => !(v.salaryMinLpa && v.salaryMaxLpa && v.salaryMaxLpa < v.salaryMinLpa), {
     message: "Max salary must be at least the min.",
     path: ["salaryMaxLpa"],
+  })
+  .refine((v) => !(v.experienceMin && v.experienceMax !== undefined && v.experienceMax < v.experienceMin), {
+    message: "Max experience must be at least the min.",
+    path: ["experienceMax"],
+  })
+  // A day's grace: "today" in India can be tomorrow on the server.
+  .refine((v) => !v.dateApplied || Date.parse(v.dateApplied) <= Date.now() + 86400_000, {
+    message: "The date applied can't be in the future.",
+    path: ["dateApplied"],
   });
 
 type AppInput = z.infer<typeof ApplicationSchema>;

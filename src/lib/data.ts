@@ -3,7 +3,8 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { withUser, type Tx } from "@/db";
 import { applications, portals, resumeVersions, users } from "@/db/schema";
 import { ACTIVE, INTERVIEWED, RESPONDED, SUBMITTED } from "@/lib/constants";
-import { CORE_ROUNDS } from "@/lib/tracks";
+import { analyseShortlisting, type ShortlistApp } from "@/lib/shortlist";
+import { CORE_ROUNDS, getTrack } from "@/lib/tracks";
 
 // Data access layer. Every function takes the signed-in user id and runs
 // inside withUser(), so Postgres row-level security scopes all reads.
@@ -448,6 +449,51 @@ export async function getAnalytics(userId: string, range: Range = "6m", by: Gran
     ).rows;
 
     return { range, by, from, today: p.today, track: p.track, trend, funnel, statuses, apps, roundStats, topics, week: await weeklyReport(tx, p.today) };
+  });
+}
+
+/** Why applications aren't being shortlisted. Uses every application, not a date range: callbacks are rare. */
+export async function getShortlistReport(userId: string) {
+  return withUser(userId, async (tx) => {
+    const p = await profile(tx, userId);
+    const apps = (
+      await tx.execute<ShortlistApp>(sql`
+        with ${EVER_CTE}
+        select a.company, a.title, a.role_category as "roleCategory", a.location, a.work_mode as "workMode",
+               to_char(a.date_applied, 'YYYY-MM-DD') as "dateApplied",
+               coalesce(a.notes ~* '(apply|applied|application) date (is )?(unknown|not known)', false) as "dateEstimated",
+               coalesce(e.callback, false) as callback, a.status = 'rejected' as rejected,
+               pt.name as portal, a.job_url as "jobUrl",
+               (select to_char((o.posted_at at time zone ${p.timezone})::date, 'YYYY-MM-DD') from openings o
+                where o.posted_at is not null and (o.application_id = a.id or o.url = a.job_url)
+                order by o.application_id = a.id desc nulls last limit 1) as "boardPosted",
+               substring(a.notes from '(?i)posted:? (?:on )?(?:the )?(?:same day|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2} [a-z]{3})') as "postedNote",
+               a.experience_min::float as "experienceMin", a.experience_max::float as "experienceMax",
+               a.salary_max_lpa::float as "salaryMaxLpa", a.tech_stack as "techStack", v.name as resume,
+               exists(select 1 from referrals f where f.application_id = a.id and (f.status = 'referred' or f.referral_link is not null)) as referred,
+               exists(select 1 from activities t where t.application_id = a.id and t.type = 'followed_up' and t.occurred_at < coalesce(
+                 (select min(c.changed_at) from status_events c where c.application_id = a.id
+                  and c.to_status in ('recruiter_contacted','online_assessment','interview_scheduled','interview_completed','offer')), now())) as "followedUp"
+        from applications a
+        left join ever e on e.application_id = a.id
+        left join portals pt on pt.id = a.portal_id
+        left join resume_versions v on v.id = a.resume_version_id
+        where a.status in (${inList(SUBMITTED)}) and a.status <> 'withdrawn' and a.date_applied is not null`)
+    ).rows;
+    const [me] = (
+      await tx.execute<{ years: number | null; ctc: number | null; skills: string[]; location: string | null }>(sql`
+        select experience_years::float as years, expected_ctc_lpa::float as ctc, skills, location from candidate_profiles where user_id = app_user_id()`)
+    ).rows;
+    const [latest] = (
+      await tx.execute<{ tex: string | null; stored: number; distinct_texts: number }>(sql`
+        select (array_agg(tex_source order by updated_at desc))[1] as tex, count(*)::int as stored, count(distinct md5(tex_source))::int as distinct_texts
+        from resume_files where tex_source is not null and tex_source <> ''`)
+    ).rows;
+    return analyseShortlisting(apps, {
+      track: p.track, trackSkills: getTrack(p.track).skills, location: me?.location ?? null,
+      experienceYears: me?.years ?? null, expectedCtcLpa: me?.ctc ?? null, skills: me?.skills ?? [],
+      resumeText: latest.tex, resumesStored: latest.stored, resumesDistinct: latest.distinct_texts,
+    }, p.today);
   });
 }
 

@@ -1,9 +1,10 @@
 import { AnalyticsCharts } from "@/components/analytics-charts";
 import { PremiumGate } from "@/components/premium";
+import { ShortlistReportCard } from "@/components/shortlist-report";
 import { featureAccess } from "@/lib/billing";
 import { featureInfo } from "@/lib/features";
 import { requireUser } from "@/lib/auth/session";
-import { getAnalytics, getProfile, listPortals, type Granularity, type Range } from "@/lib/data";
+import { getAnalytics, getProfile, getShortlistReport, listPortals, type Granularity, type Range } from "@/lib/data";
 
 // Per-student data: render on request.
 export const instant = false;
@@ -22,7 +23,9 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
   const range = RANGES.includes(sp.range as Range) ? (sp.range as Range) : "6m";
   const defaultBy: Granularity = range === "30d" ? "day" : range === "1y" || range === "all" ? "month" : "week";
   const by = BYS.includes(sp.by as Granularity) ? (sp.by as Granularity) : defaultBy;
-  const [a, portals, profile] = await Promise.all([getAnalytics(userId, range, by), listPortals(userId), getProfile(userId)]);
+  const [a, portals, profile, shortlist] = await Promise.all([
+    getAnalytics(userId, range, by), listPortals(userId), getProfile(userId), getShortlistReport(userId),
+  ]);
   const goals = {
     applications: profile.weeklyApplicationGoal, portals: profile.weeklyPortalGoal, recruiter: profile.weeklyRecruiterGoal,
     assessments: profile.weeklyAssessmentGoal, prep: profile.weeklyPrepGoal,
@@ -31,6 +34,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
     <AnalyticsCharts
       {...a}
       goals={goals}
+      shortlist={<ShortlistReportCard report={shortlist} />}
       discovered={Object.fromEntries(portals.map((p) => [p.name, p.jobs_discovered]))}
     />
   );

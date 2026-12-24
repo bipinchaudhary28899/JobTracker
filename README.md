@@ -87,6 +87,9 @@ Signed-in students can download both from **Settings**. The APK is a GitHub rele
     - tech stack demand
     - round pass rates and topics tested
   - Weekly activity report vs last week.
+  - "Why am I not getting shortlisted?" checks 13 factors (timing, skills, resume, referrals, distance, pay and
+    more) against your own callbacks. Records are validated first, and a factor is only called likely when luck
+    is an improbable explanation. The logic is in `src/lib/shortlist.ts`; run its tests with `npm test`.
 - **Engineering goals:** weekly targets for applications, portals explored, recruiter interactions,
   coding assessments and interview prep, shown on the dashboard and in analytics.
 - **Settings:** career track (with "add suggested portals"), goals, time zone, which activity types
