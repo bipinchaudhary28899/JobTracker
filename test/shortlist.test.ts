@@ -5,7 +5,8 @@ import { analyseShortlisting, chanceOfGap, postingAge, validateRecords, type Sho
 
 const app = (o: Partial<ShortlistApp> = {}): ShortlistApp => ({
   company: "Acme", title: "Engineer", roleCategory: null, location: null, workMode: null, followedUp: false,
-  dateApplied: "2026-10-10", dateEstimated: false, callback: false, rejected: false, portal: "Naukri", jobUrl: null, boardPosted: null,
+  dateApplied: "2026-10-10", dateEstimated: false, callback: false, reached: null, calledBackOn: null, rejected: false, withdrawn: false,
+  portal: "Naukri", jobUrl: null, boardPosted: null,
   postedNote: null, experienceMin: null, experienceMax: null, salaryMaxLpa: null, techStack: [], resume: null, referred: false, ...o,
 });
 const many = (n: number, hits: number, o: Partial<ShortlistApp>) => Array.from({ length: n }, (_, i) => app({ ...o, callback: i < hits }));
@@ -74,7 +75,17 @@ test("recent applications are left out, and the parts add up", () => {
 
 test("nothing is claimed with few or no applications", () => {
   assert.equal(analyseShortlisting([], me, today).enough, false);
-  assert.deepEqual(analyseShortlisting(many(19, 3, {}), me, today).causes, []);
+  const few = analyseShortlisting(many(19, 3, {}), me, today);
+  assert.deepEqual(few.causes, []);
+  assert.match(few.basis, /^This needs 20 applications .* You have 19\.$/);
+});
+
+test("the headline names what is likely, then what is only possible", () => {
+  const r = (near: number, far: number) => analyseShortlisting([...many(60, near, { location: "Noida" }), ...many(60, far, { location: "Bengaluru" })], me, today);
+  assert.equal(r(12, 1).headline, "Most likely: distance from the job");
+  assert.equal(r(6, 1).headline, "Nothing proven yet. Main suspect: distance from the job");
+  assert.equal(r(4, 4).headline, "No single cause stands out yet");
+  assert.match(r(4, 4).basis, /^Based on all 120 applications /);
 });
 
 test("picking the best of several platforms gives luck several tries", () => {

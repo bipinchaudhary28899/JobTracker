@@ -31,7 +31,7 @@ type Props = {
   week: { start: string; current: Record<string, number>; previous: Record<string, number> };
   goals: WeeklyGoals;
   discovered: Record<string, number>;
-  /** "Why am I not getting shortlisted?", rendered on the server. */
+  /** "Why am I not getting shortlisted?" and the effect of each platform, rendered on the server. */
   shortlist: React.ReactNode;
 };
 

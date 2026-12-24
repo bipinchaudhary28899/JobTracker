@@ -1,4 +1,5 @@
 import { AnalyticsCharts } from "@/components/analytics-charts";
+import { PlatformReportCard } from "@/components/platform-report";
 import { PremiumGate } from "@/components/premium";
 import { ShortlistReportCard } from "@/components/shortlist-report";
 import { featureAccess } from "@/lib/billing";
@@ -23,7 +24,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
   const range = RANGES.includes(sp.range as Range) ? (sp.range as Range) : "6m";
   const defaultBy: Granularity = range === "30d" ? "day" : range === "1y" || range === "all" ? "month" : "week";
   const by = BYS.includes(sp.by as Granularity) ? (sp.by as Granularity) : defaultBy;
-  const [a, portals, profile, shortlist] = await Promise.all([
+  const [a, portals, profile, report] = await Promise.all([
     getAnalytics(userId, range, by), listPortals(userId), getProfile(userId), getShortlistReport(userId),
   ]);
   const goals = {
@@ -34,7 +35,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
     <AnalyticsCharts
       {...a}
       goals={goals}
-      shortlist={<ShortlistReportCard report={shortlist} />}
+      shortlist={<><ShortlistReportCard report={report.shortlist} /><PlatformReportCard report={report.platforms} /></>}
       discovered={Object.fromEntries(portals.map((p) => [p.name, p.jobs_discovered]))}
     />
   );

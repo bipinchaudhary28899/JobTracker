@@ -3,6 +3,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { withUser, type Tx } from "@/db";
 import { applications, portals, resumeVersions, users } from "@/db/schema";
 import { ACTIVE, INTERVIEWED, RESPONDED, SUBMITTED } from "@/lib/constants";
+import { analysePlatforms, type Outreach } from "@/lib/platforms";
 import { analyseShortlisting, type ShortlistApp } from "@/lib/shortlist";
 import { CORE_ROUNDS, getTrack } from "@/lib/tracks";
 
@@ -317,6 +318,7 @@ const EVER_CTE = sql`
       bool_or(to_status in ('saved','interested')) as saved,
       bool_or(to_status in (${inList(SUBMITTED)})) as applied,
       bool_or(to_status in ('recruiter_contacted','online_assessment','interview_scheduled','interview_completed','offer')) as callback,
+      min(changed_at) filter (where to_status in ('recruiter_contacted','online_assessment','interview_scheduled','interview_completed','offer')) as called_back_at,
       bool_or(to_status in (${inList(RESPONDED)})) as responded,
       bool_or(to_status = 'online_assessment') as oa_status,
       bool_or(to_status in (${inList(INTERVIEWED)})) as interviewed,
@@ -452,7 +454,10 @@ export async function getAnalytics(userId: string, range: Range = "6m", by: Gran
   });
 }
 
-/** Why applications aren't being shortlisted. Uses every application, not a date range: callbacks are rare. */
+/**
+ * Why applications aren't being shortlisted, and how LinkedIn, Naukri and the other platforms are affecting it.
+ * Uses every application, not a date range: callbacks are rare.
+ */
 export async function getShortlistReport(userId: string) {
   return withUser(userId, async (tx) => {
     const p = await profile(tx, userId);
@@ -462,7 +467,10 @@ export async function getShortlistReport(userId: string) {
         select a.company, a.title, a.role_category as "roleCategory", a.location, a.work_mode as "workMode",
                to_char(a.date_applied, 'YYYY-MM-DD') as "dateApplied",
                coalesce(a.notes ~* '(apply|applied|application) date (is )?(unknown|not known)', false) as "dateEstimated",
-               coalesce(e.callback, false) as callback, a.status = 'rejected' as rejected,
+               coalesce(e.callback, false) as callback, a.status = 'rejected' as rejected, a.status = 'withdrawn' as withdrawn,
+               case when e.offered then 'offer' when e.interviewed then 'interview' when not coalesce(e.callback, false) then null
+                    when e.oa_status or coalesce(r.had_oa, false) then 'assessment' else 'contacted' end as reached,
+               to_char((e.called_back_at at time zone ${p.timezone})::date, 'YYYY-MM-DD') as "calledBackOn",
                pt.name as portal, a.job_url as "jobUrl",
                (select to_char((o.posted_at at time zone ${p.timezone})::date, 'YYYY-MM-DD') from openings o
                 where o.posted_at is not null and (o.application_id = a.id or o.url = a.job_url)
@@ -471,11 +479,11 @@ export async function getShortlistReport(userId: string) {
                a.experience_min::float as "experienceMin", a.experience_max::float as "experienceMax",
                a.salary_max_lpa::float as "salaryMaxLpa", a.tech_stack as "techStack", v.name as resume,
                exists(select 1 from referrals f where f.application_id = a.id and (f.status = 'referred' or f.referral_link is not null)) as referred,
-               exists(select 1 from activities t where t.application_id = a.id and t.type = 'followed_up' and t.occurred_at < coalesce(
-                 (select min(c.changed_at) from status_events c where c.application_id = a.id
-                  and c.to_status in ('recruiter_contacted','online_assessment','interview_scheduled','interview_completed','offer')), now())) as "followedUp"
+               exists(select 1 from activities t where t.application_id = a.id and t.type = 'followed_up'
+                      and t.occurred_at < coalesce(e.called_back_at, now())) as "followedUp"
         from applications a
         left join ever e on e.application_id = a.id
+        left join rounds r on r.application_id = a.id
         left join portals pt on pt.id = a.portal_id
         left join resume_versions v on v.id = a.resume_version_id
         where a.status in (${inList(SUBMITTED)}) and a.date_applied is not null
@@ -491,11 +499,38 @@ export async function getShortlistReport(userId: string) {
         select (array_agg(tex_source order by updated_at desc))[1] as tex, count(*)::int as stored, count(distinct md5(tex_source))::int as distinct_texts
         from resume_files where tex_source is not null and tex_source <> ''`)
     ).rows;
-    return analyseShortlisting(apps, {
-      track: p.track, trackSkills: getTrack(p.track).skills, location: me?.location ?? null,
-      experienceYears: me?.years ?? null, expectedCtcLpa: me?.ctc ?? null, skills: me?.skills ?? [],
-      resumeText: latest.tex, resumesStored: latest.stored, resumesDistinct: latest.distinct_texts,
-    }, p.today);
+    const [people] = (
+      await tx.execute<Pick<Outreach, "asked" | "saidYes" | "saidNo" | "toAsk">>(sql`
+        select count(*) filter (where asked)::int as asked, count(*) filter (where yes)::int as "saidYes",
+               count(*) filter (where no and not yes)::int as "saidNo", count(*) filter (where to_ask and not asked)::int as "toAsk"
+        from (
+          select c.referral_status = 'to_ask' as to_ask,
+                 c.referral_status = 'referred' or coalesce(f.yes, false) as yes,
+                 c.referral_status = 'declined' or coalesce(f.no, false) as no,
+                 c.referral_status in ('asked','referred','declined') or c.asked_on is not null or f.contact_id is not null as asked
+          from contacts c left join (
+            select contact_id, bool_or(status = 'referred' or referral_link is not null) as yes, bool_or(status = 'declined') as no,
+                   bool_or(channel = 'linkedin') as on_linkedin
+            from referrals group by contact_id) f on f.contact_id = c.id
+          -- Someone asked only by email or WhatsApp says nothing about LinkedIn.
+          where f.on_linkedin is not false) x`)
+    ).rows;
+    const habits = (
+      await tx.execute<Outreach["habits"][number]>(sql`
+        select t.title, t.unit, sum(l.done_count)::int as done
+        from daily_tasks t join daily_task_logs l on l.task_id = t.id
+        where t.unit is not null and l.day between ${p.today}::date - 29 and ${p.today}::date
+        group by t.id, t.title, t.unit, t.position having sum(l.done_count) > 0 order by t.position`)
+    ).rows;
+    const watched = (await tx.execute<{ name: string }>(sql`select name from portals where is_product`)).rows.map((x) => x.name);
+    return {
+      shortlist: analyseShortlisting(apps, {
+        track: p.track, trackSkills: getTrack(p.track).skills, location: me?.location ?? null,
+        experienceYears: me?.years ?? null, expectedCtcLpa: me?.ctc ?? null, skills: me?.skills ?? [],
+        resumeText: latest.tex, resumesStored: latest.stored, resumesDistinct: latest.distinct_texts,
+      }, p.today),
+      platforms: analysePlatforms(apps, { ...people, habits, watched }, p.today),
+    };
   });
 }
 

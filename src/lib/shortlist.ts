@@ -9,6 +9,9 @@
 
 import { roleGroup } from "@/lib/tracks";
 
+export const STAGES = ["contacted", "assessment", "interview", "offer"] as const;
+export type Reached = (typeof STAGES)[number];
+
 export type ShortlistApp = {
   company: string;
   title: string;
@@ -21,7 +24,12 @@ export type ShortlistApp = {
   /** The notes say the apply date wasn't known, so another date (usually the rejection email's) stands in. */
   dateEstimated: boolean;
   callback: boolean;
+  /** The furthest it got after a callback; null without one. */
+  reached: Reached | null;
+  /** The day of the first callback. */
+  calledBackOn: string | null;
   rejected: boolean;
+  withdrawn: boolean;
   portal: string | null;
   jobUrl: string | null;
   /** Posting date from the company's job board, when the job came from Openings. */
@@ -71,6 +79,10 @@ export type Cause = {
 /** Something in the records that couldn't be trusted, and what was done about it. */
 export type DataCheck = { n: number; problem: string; done: string };
 export type ShortlistReport = {
+  /** The answer in a few words, what it rests on and how far to trust it. The web and the phone show these as they are. */
+  headline: string;
+  basis: string;
+  note: string;
   total: number;
   checks: DataCheck[];
   /** Old enough to have had a reply; everything below counts only these. */
@@ -80,16 +92,20 @@ export type ShortlistReport = {
   silent: number;
   enough: boolean;
   causes: Cause[];
+  /** What else decides who gets shortlisted, and how to check it by hand. */
+  unseen: { name: string; check: string }[];
 };
 
 export const SETTLE_DAYS = 14;
 export const MIN_SETTLED = 20;
-const MIN_GROUP = 10;
-const LATE_DAYS = 7;
-const BULK = 20;
+export const MIN_GROUP = 10;
+export const LATE_DAYS = 7;
+export const BULK = 20;
+/** How far back platforms are compared. See sameWeeks(). */
+export const RECENT_DAYS = 90;
 
 const DAY = 86400_000;
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
 const isoDate = (y: number, m: number, d: number) => {
   const t = new Date(Date.UTC(y, m - 1, d));
   return t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : null;
@@ -180,6 +196,8 @@ export function validateRecords(all: ShortlistApp[], today: string): { apps: Sho
       n.duplicate++;
       // One job, one result: keep the furthest it got.
       first.callback ||= a.callback;
+      if (a.reached && (!first.reached || STAGES.indexOf(a.reached) > STAGES.indexOf(first.reached))) first.reached = a.reached;
+      first.calledBackOn ??= a.calledBackOn;
       first.rejected ||= a.rejected;
       first.referred ||= a.referred;
       first.followedUp ||= a.followedUp;
@@ -216,19 +234,23 @@ export function chanceOfGap(worse: Group, better: Group): number {
   return Math.min(1, p);
 }
 
-const rate = (g: Group) => (g.n ? g.callbacks / g.n : 0);
-const pctText = (g: Group) => {
+export const rate = (g: Group) => (g.n ? g.callbacks / g.n : 0);
+export const pctText = (g: Group) => {
   const v = rate(g) * 100;
   return `${v > 0 && v < 10 ? v.toFixed(1).replace(/\.0$/, "") : Math.round(v)}%`;
 };
-const group = (label: string, apps: ShortlistApp[]): Group => ({ label, n: apps.length, callbacks: apps.filter((a) => a.callback).length });
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const hits = (apps: ShortlistApp[]) => apps.filter((a) => a.callback).length;
+export const group = (label: string, apps: ShortlistApp[]): Group => ({ label, n: apps.length, callbacks: hits(apps) });
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** How often luck alone would give this gap. Picking the best of several groups gives luck several tries. */
 const luck = (worse: Group, better: Group, tries: number) => Math.min(1, chanceOfGap(worse, better) * tries);
 
+export const luckText = (worse: Group, better: Group, tries = 1) =>
+  `With so few callbacks, luck alone would give a gap this big about ${Math.max(5, Math.round(luck(worse, better, tries) * 20) * 5)}% of the time.`;
+
 /** The wording a gap between the two groups has earned. */
-function judge(worse: Group, better: Group, tries = 1): Verdict {
+export function judge(worse: Group, better: Group, tries = 1): Verdict {
   if (worse.n < MIN_GROUP && better.n >= 30) return "unlikely"; // hardly ever happens, so it can't be the main cause
   if (worse.n < MIN_GROUP || better.n < MIN_GROUP) return "unknown";
   if (worse.callbacks + better.callbacks < 3) return "unknown";
@@ -250,7 +272,7 @@ function compared(base: Base, worse: Group, better: Group, o: {
   if (!better.n) return unknown(base, "Nothing to compare", `${intro}All ${worse.n} were ${o.worseIs}, so there is nothing to compare with.`, o.action);
   const verdict = judge(worse, better, o.tries);
   let finding = `${intro}${pctText(better)} of ${o.betterIs} got a callback (${better.callbacks} of ${better.n}), against ${pctText(worse)} of ${o.worseIs} (${worse.callbacks} of ${worse.n}).`;
-  if (verdict === "possible") finding += ` With so few callbacks, luck alone would give a gap this big about ${Math.max(5, Math.round(luck(worse, better, o.tries ?? 1) * 20) * 5)}% of the time.`;
+  if (verdict === "possible") finding += ` ${luckText(worse, better, o.tries)}`;
   if (verdict === "unknown") finding += " That is too few to judge.";
   return {
     ...base, verdict, summary: `${pctText(better)} vs ${pctText(worse)} called back`, finding, action: o.action,
@@ -272,12 +294,12 @@ function allowForGaps(c: Cause, callbacks: number): Cause {
 }
 
 /** Too few applications carry the detail to say anything about all of them. */
-const tooFew = (known: number, settled: number) => known < MIN_SETTLED || known < settled * 0.2;
+export const tooFew = (known: number, settled: number) => known < MIN_SETTLED || known < settled * 0.2;
 const recorded = (known: number, settled: number) => `Recorded on ${known} of ${settled}`;
 
 /** For causes with no natural "worse" side (platform, role): the best group against all the others. */
 function bestAgainstRest(base: Omit<Base, "groups" | "known">, apps: ShortlistApp[], labelOf: (a: ShortlistApp) => string | null, o: {
-  noun: string; action: (best: string) => string; missing: string;
+  noun: string; action: (best: string) => string; missing: string; intro?: string;
 }): Cause {
   const labelled = apps.flatMap((a) => { const l = labelOf(a); return l ? [{ a, l }] : []; });
   const groups = [...new Set(labelled.map((x) => x.l))]
@@ -289,7 +311,7 @@ function bestAgainstRest(base: Omit<Base, "groups" | "known">, apps: ShortlistAp
   );
   const best = big[0];
   const rest = group("rest", labelled.filter((x) => x.l !== best.label).map((x) => x.a));
-  return compared(full, rest, best, { worseIs: "all the others", betterIs: `${best.label} applications`, action: o.action(best.label), tries: big.length });
+  return compared(full, rest, best, { intro: o.intro, worseIs: "all the others", betterIs: `${best.label} applications`, action: o.action(best.label), tries: big.length });
 }
 
 function timing(apps: ShortlistApp[]): Cause {
@@ -311,7 +333,7 @@ function timing(apps: ShortlistApp[]): Cause {
   return compared(base, late, early, {
     intro: `Of ${aged.length} with a known posting date, ${Math.round((late.n / aged.length) * 100)}% went in more than a week after the job was posted.`,
     worseIs: "those sent more than a week after posting", betterIs: "those sent within a week",
-    action: "Sort job searches by newest and skip anything older than a week, unless someone there can refer you.",
+    action: "Sort job searches by newest and skip anything older than 3 days, unless someone there can refer you.",
   });
 }
 
@@ -449,12 +471,28 @@ function resume(apps: ShortlistApp[], me: ShortlistMe): Cause {
 }
 
 const PLATFORMS = ["Naukri", "LinkedIn", "Instahyre", "Indeed", "Wellfound", "Foundit", "Hirist", "Cutshort", "Internshala"];
-const source = (apps: ShortlistApp[]) =>
+export const OTHER_SITES = "Company sites and others";
+/** The job site an application went through ("LinkedIn Easy Apply" and "LinkedIn Jobs" are one), or null when not recorded. */
+export const platformOf = (portal: string | null) =>
+  portal && (PLATFORMS.find((k) => portal.toLowerCase().includes(k.toLowerCase())) ?? OTHER_SITES);
+
+/**
+ * Platforms are compared over the same recent weeks. Someone who used LinkedIn in spring and Naukri in autumn
+ * would otherwise be comparing two periods of their search, not two platforms. When the recent weeks hold too
+ * little to go on, everything is used.
+ */
+export function sameWeeks(settled: ShortlistApp[], today: string): { apps: ShortlistApp[]; recent: boolean } {
+  const apps = settled.filter((a) => daysBetween(a.dateApplied, today) <= RECENT_DAYS);
+  const recent = apps.length >= MIN_SETTLED && (hits(apps) >= 3 || hits(apps) === hits(settled));
+  return { apps: recent ? apps : settled, recent };
+}
+
+const source = (apps: ShortlistApp[], recent: boolean) =>
   bestAgainstRest(
-    { key: "source", question: "Am I applying in the wrong places?" }, apps,
-    (a) => a.portal && (PLATFORMS.find((k) => a.portal!.toLowerCase().includes(k.toLowerCase())) ?? "Company sites and others"),
+    { key: "source", question: "Am I applying in the wrong places?" }, apps, (a) => platformOf(a.portal),
     {
       noun: "platform", missing: "Pick the platform on every application.",
+      intro: recent ? "Counting the last 3 months only, so every platform is judged over the same weeks." : undefined,
       action: (best) => `${best} is giving you the most callbacks for your effort. The companies differ from place to place, so don't drop the others on this alone.`,
     },
   );
@@ -529,19 +567,49 @@ function pay(apps: ShortlistApp[], me: ShortlistMe): Cause {
 /** Suspects first, the one least likely to be luck on top; the rest keep their order. */
 const strength = (c: Cause) => (c.verdict === "likely" ? 0 : c.verdict === "possible" ? 1 : 2) + (c.verdict === "likely" || c.verdict === "possible" ? Math.min(c.luck ?? 0, 0.99) : 0);
 
+const NAMES: Record<Cause["key"], string> = {
+  timing: "applying late", skills: "missing skills", experience: "experience range", seniority: "senior titles", role: "kind of role",
+  location: "distance from the job", pay: "salary expectation", resume: "the resume", source: "where you apply",
+  referral: "no referral", followup: "no follow-up", repeat: "repeat applications", volume: "applying in bulk",
+};
+
+/** Real factors that no tracker can see, with how to check each one. */
+const UNSEEN = [
+  { name: "Notice period", check: "Many Indian jobs filter for people who can join soon. State your notice period in the profile, and say if it can be shortened." },
+  { name: "Competition", check: "LinkedIn shows how many people applied. Past a few hundred, a referral matters more than another application." },
+  { name: "Software that can't read the resume", check: "Copy all the text out of your PDF and paste it into a note. If it's jumbled or missing parts, screening software may see the same." },
+  { name: "Answers on the form", check: "Current salary, years with a skill and relocation are often used as filters. Make sure they agree with the resume." },
+  { name: "Job already filled or on hold", check: "Reposted and month-old listings are the usual signs. Nothing you change will get a reply from these." },
+  { name: "Outdated Naukri or LinkedIn profile", check: "Recruiters search these directly. Keep the headline, skills and last-updated date current." },
+];
+
+function headline(causes: Cause[]) {
+  const named = (verdict: Verdict) => causes.filter((c) => c.verdict === verdict).map((c) => NAMES[c.key]);
+  const list = (xs: string[]) => new Intl.ListFormat("en").format(xs);
+  const likely = named("likely"), possible = named("possible");
+  if (likely.length) return `Most likely: ${list(likely)}`;
+  if (possible.length) return `Nothing proven yet. Main ${possible.length > 1 ? "suspects" : "suspect"}: ${list(possible)}`;
+  return "No single cause stands out yet";
+}
+
 export function analyseShortlisting(records: ShortlistApp[], me: ShortlistMe, today: string): ShortlistReport {
   const { apps: all, checks } = validateRecords(records, today);
   // Recent applications may still get a reply. Counting only their early callbacks would flatter
   // them, so they're left out whatever happened to them.
   const apps = all.filter((a) => daysBetween(a.dateApplied, today) >= SETTLE_DAYS);
-  const callbacks = apps.filter((a) => a.callback).length;
+  const callbacks = hits(apps);
   const rejected = apps.filter((a) => a.rejected && !a.callback).length;
   const enough = apps.length >= MIN_SETTLED;
+  const same = sameWeeks(apps, today);
+  const causes = !enough ? [] : [
+    timing(apps), skills(apps, me), resume(apps, me), referral(apps), experience(apps, me), seniority(apps), role(apps, me),
+    location(apps, me), source(same.apps, same.recent), pay(apps, me), followup(apps), volume(apps, all), repeat(apps, all),
+  ].map((c) => allowForGaps(c, c.key === "source" ? hits(same.apps) : callbacks)).sort((x, y) => strength(x) - strength(y));
   return {
-    total: records.length, checks, settled: apps.length, callbacks, rejected, silent: apps.length - callbacks - rejected, enough,
-    causes: !enough ? [] : [
-      timing(apps), skills(apps, me), resume(apps, me), referral(apps), experience(apps, me), seniority(apps), role(apps, me),
-      location(apps, me), source(apps), pay(apps, me), followup(apps), volume(apps, all), repeat(apps, all),
-    ].map((c) => allowForGaps(c, callbacks)).sort((x, y) => strength(x) - strength(y)),
+    headline: headline(causes),
+    basis: enough ? `Based on all ${apps.length} applications that are at least ${SETTLE_DAYS} days old, whatever date range is chosen above.`
+      : `This needs ${MIN_SETTLED} applications that are at least ${SETTLE_DAYS} days old, so companies have had time to reply. You have ${apps.length}.`,
+    note: `A callback is a recruiter contact, assessment or interview. These are patterns in your own applications, not reasons companies gave. With ${causes.length} factors checked, one can look like a cause by luck.`,
+    total: records.length, checks, settled: apps.length, callbacks, rejected, silent: apps.length - callbacks - rejected, enough, causes, unseen: UNSEEN,
   };
 }
