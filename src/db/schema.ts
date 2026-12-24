@@ -1,3 +1,5 @@
+import type { ChangeNote } from "@/lib/resume-diff";
+import type { Evidence } from "@/lib/resume-grounding";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -127,6 +129,8 @@ export const applications = pgTable("applications", {
   userId: uuid("user_id").notNull().default(sql`app_user_id()`),
   portalId: uuid("portal_id"),
   resumeVersionId: uuid("resume_version_id"),
+  // The resume text that existed on the day of applying; set by a trigger (migration 023).
+  resumeRevisionId: uuid("resume_revision_id"),
   company: text("company").notNull(),
   title: text("title").notNull(),
   roleCategory: text("role_category"),
@@ -303,5 +307,40 @@ export const resumeFiles = pgTable("resume_files", {
   resumeVersionId: uuid("resume_version_id").primaryKey(),
   userId: uuid("user_id").notNull().default(sql`app_user_id()`),
   texSource: text("tex_source"),
+  // The version the PDF was made from (migration 023).
+  pdfRevision: integer("pdf_revision"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Every saved text of a resume and why it changed (migration 023).
+export const resumeRevisions = pgTable("resume_revisions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().default(sql`app_user_id()`),
+  resumeVersionId: uuid("resume_version_id").notNull(),
+  number: integer("number").notNull(),
+  texSource: text("tex_source").notNull(),
+  textHash: text("text_hash").generatedAlwaysAs(sql`md5(tex_source)`),
+  source: text("source").notNull().default("upload"),
+  reason: text("reason"),
+  madeFor: text("made_for"),
+  applicationId: uuid("application_id"),
+  changes: jsonb("changes").$type<ChangeNote[]>().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Edits a connected AI proposed, waiting for the student (migration 023).
+export const resumeSuggestions = pgTable("resume_suggestions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().default(sql`app_user_id()`),
+  resumeVersionId: uuid("resume_version_id").notNull(),
+  applicationId: uuid("application_id"),
+  madeFor: text("made_for"),
+  beforeText: text("before_text").notNull(),
+  afterText: text("after_text").notNull(),
+  reason: text("reason").notNull(),
+  evidence: jsonb("evidence").$type<Evidence[]>().notNull().default([]),
+  proposedBy: text("proposed_by"),
+  status: text("status").notNull().default("pending"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
 });

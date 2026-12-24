@@ -1,8 +1,9 @@
 import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { withUser } from "@/db";
-import { applications, resumeFiles, resumeVersions } from "@/db/schema";
+import { withUser, type Tx } from "@/db";
+import { applications, resumeFiles, resumeRevisions, resumeVersions } from "@/db/schema";
+import type { ChangeNote } from "@/lib/resume-diff";
 
 // Resumes, typically one per target company ("bipin_resume_4yrs_{company}"), each with its PDF
 // and the LaTeX source it was built from (migration 014). A resume can be linked to the
@@ -22,13 +23,35 @@ export const SaveResumeSchema = z.object({
   overleafUrl: z.url().max(500).refine((u) => /^https:\/\/(www\.)?overleaf\.com\//.test(u), "Use an overleaf.com link.").optional(),
   texSource: z.string().max(300000).optional(),
   applicationId: z.uuid().optional(),
+  /** Why the text changed, kept with the new version. */
+  reason: z.string().trim().max(1000).optional(),
 });
 export type SaveResumeInput = z.infer<typeof SaveResumeSchema>;
+
+export type NewRevision = {
+  texSource: string; source: "upload" | "agent" | "optimizer" | "restore"; reason?: string | null; madeFor?: string | null;
+  applicationId?: string | null; changes?: ChangeNote[];
+};
+
+/** Keeps a text as the resume's next version. Nothing is added when it's the same as the newest one. */
+export async function addRevision(tx: Tx, resumeId: string, r: NewRevision) {
+  // One writer at a time per resume, so two saves can't take the same number.
+  await tx.execute(sql`select id from resume_versions where id = ${resumeId} for update`);
+  const [last] = await tx.select({ number: resumeRevisions.number, texSource: resumeRevisions.texSource }).from(resumeRevisions)
+    .where(eq(resumeRevisions.resumeVersionId, resumeId)).orderBy(desc(resumeRevisions.number)).limit(1);
+  if (last?.texSource === r.texSource) return { number: last.number, added: false };
+  const number = (last?.number ?? 0) + 1;
+  await tx.insert(resumeRevisions).values({
+    resumeVersionId: resumeId, number, texSource: r.texSource, source: r.source, reason: r.reason || null,
+    madeFor: r.madeFor?.slice(0, 400) || null, applicationId: r.applicationId ?? null, changes: r.changes ?? [],
+  });
+  return { number, added: true };
+}
 
 const isPdf = (b: Buffer) => b.length > 4 && b.subarray(0, 5).toString("latin1") === "%PDF-";
 
 /** Creates or updates a resume by name. `pdf` replaces the stored PDF when given. */
-export async function saveResume(userId: string, input: SaveResumeInput, pdf?: Buffer | null) {
+export async function saveResume(userId: string, input: SaveResumeInput, pdf?: Buffer | null, source: "upload" | "agent" = "upload") {
   const v = SaveResumeSchema.parse(input);
   if (pdf) {
     if (pdf.length > MAX_PDF_BYTES) throw new Error("The PDF is larger than 5 MB.");
@@ -53,6 +76,11 @@ export async function saveResume(userId: string, input: SaveResumeInput, pdf?: B
           tex_source = coalesce(excluded.tex_source, resume_files.tex_source),
           updated_at = now()`);
     }
+    if (v.texSource) await addRevision(tx, row.id, { texSource: v.texSource, source, reason: v.reason, madeFor: [v.role, v.company].filter(Boolean).join(" at ") });
+    // A new PDF was made from the newest text.
+    if (pdf) await tx.execute(sql`
+      update resume_files set pdf_revision = (select max(number) from resume_revisions where resume_version_id = ${row.id})
+      where resume_version_id = ${row.id}`);
     if (v.applicationId) {
       const r = await tx.update(applications).set({ resumeVersionId: row.id }).where(eq(applications.id, v.applicationId)).returning({ id: applications.id });
       if (!r.length) throw new Error("No application with that id.");

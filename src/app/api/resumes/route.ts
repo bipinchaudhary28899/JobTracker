@@ -42,9 +42,11 @@ export async function POST(req: NextRequest) {
       company: text("company"),
       role: text("role"),
       overleafUrl: text("overleafUrl"),
+      reason: text("reason"),
       texSource: tex instanceof File && tex.size ? await tex.text() : undefined,
     }, file instanceof File && file.size ? Buffer.from(await file.arrayBuffer()) : null);
     revalidatePath("/profile");
+    revalidatePath("/resumes");
     return json({ ok: true, id });
   } catch (err) {
     if (err instanceof z.ZodError) return json({ ok: false, error: err.issues[0]?.message ?? "Check the form." }, 422);

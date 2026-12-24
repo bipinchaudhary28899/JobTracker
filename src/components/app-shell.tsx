@@ -24,6 +24,7 @@ const NAV: { href: string | null; label: string; icon: BrandIconName; soon?: boo
   { href: "/applications", label: "Applications", icon: "applied" },
   { href: "/portals", label: "Career Portals", icon: "company" },
   { href: "/openings", label: "Openings", icon: "search" },
+  { href: "/resumes", label: "Resumes", icon: "resume" },
   { href: "/referrals", label: "Referrals", icon: "target" },
   { href: "/contacts", label: "Contacts", icon: "profile" },
   { href: "/activity", label: "Activity Log", icon: "activity" },

@@ -15,6 +15,8 @@ import { logActivityFor, saveApplicationFor, saveRoundFor, setApplicationStatusF
 import { linkOpeningToApplication, listOpenings, refreshOpenings, setOpeningStatus } from "@/lib/openings";
 import { getCandidateProfile, getProfileOverview, updateCandidateProfile } from "@/lib/profile";
 import { findResume, getResumeSource, listResumes, saveResume } from "@/lib/resumes";
+import { RESUME_TOOLS } from "@/lib/agent-resume-tools";
+import { unbackedClaims } from "@/lib/resume-lab";
 import { ROUND_LIBRARY } from "@/lib/tracks";
 import { upcoming } from "@/lib/upcoming";
 import { askMessage, nudgeMessage, thankMessage } from "@/lib/referral-types";
@@ -26,8 +28,8 @@ import { groupMessage, linkedinPost } from "@/lib/referral-types";
 // exactly as they do for the app. There are no delete tools, no key management and nothing
 // that reads saved portal passwords, whatever scopes a key has.
 
-type ToolResult = { data: Record<string, unknown>; log?: string };
-type Tool = {
+export type ToolResult = { data: Record<string, unknown>; log?: string };
+export type Tool = {
   name: string;
   title: string;
   description: string;
@@ -859,15 +861,18 @@ export const TOOLS: Tool[] = [
       texSource: z.string().max(300000).optional(),
       pdfBase64: z.string().max(4_200_000).optional(),
       applicationId: z.uuid().optional().describe("Link this resume to an application"),
+      reason: optionalText(1000, "What changed from the last version and why, in a sentence. Kept in the version history."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     run: async (agent, args) => {
       const { pdfBase64, ...rest } = args as Record<string, unknown> & { pdfBase64?: string };
       const pdf = pdfBase64 ? Buffer.from(pdfBase64, "base64") : null;
-      const id = await saveResume(agent.userId, rest as Parameters<typeof saveResume>[1], pdf);
-      return { data: { saved: true, id, name: rest.name, hasPdf: !!pdf }, log: `Saved resume ${String(rest.name)}` };
+      const id = await saveResume(agent.userId, rest as Parameters<typeof saveResume>[1], pdf, "agent");
+      const unsupportedClaims = typeof rest.texSource === "string" ? await unbackedClaims(agent.userId, rest.texSource) : [];
+      return { data: { saved: true, id, name: rest.name, hasPdf: !!pdf, ...(unsupportedClaims.length ? { unsupportedClaims, warning: "These aren't in the user's profile or base resume. Show them to the user now; if any is wrong, save a corrected version." } : {}) }, log: `Saved resume ${String(rest.name)}` };
     },
   },
+  ...RESUME_TOOLS,
 ];
 
 /** Tools this key may see and call. */
