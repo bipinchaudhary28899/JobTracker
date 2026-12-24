@@ -42,6 +42,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
       const v = k in body ? body[k] : current[k];
       merged[k] = v === null ? "" : v;
     }
+    if ("experimentGroupId" in body) merged.experimentGroupId = body.experimentGroupId ?? "";
     return fromAction(await saveApplication(id, toFormData(merged)));
   });
 }

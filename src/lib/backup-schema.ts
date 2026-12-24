@@ -131,6 +131,19 @@ const SalaryBenchmark = z.object({
   checkedOn: date, createdAt: ts,
 });
 
+const Experiment = z.object({
+  name: z.string().trim().min(1).max(120),
+  target: z.number().int().min(10).max(1000),
+  status: z.enum(["running", "ended"]),
+  startedOn: date,
+  endedOn: date.nullable(),
+  conclusion: optText(1000),
+  createdAt: ts,
+  groups: z.array(z.object({
+    label: z.string().trim().min(1).max(80), details: optText(300), applicationIds: z.array(id).max(50_000),
+  })).min(2).max(10),
+});
+
 const Settings = z.object({
   timezone: z.string().min(1).max(64).refine((tz) => {
     try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; }
@@ -165,6 +178,7 @@ export const BackupSchema = z
     candidateProfile: CandidateProfileSchema.nullable().optional(),
     salaryTalks: z.array(SalaryTalk).max(50_000).optional(),
     salaryBenchmarks: z.array(SalaryBenchmark).max(5_000).optional(),
+    experiments: z.array(Experiment).max(1_000).optional(),
   })
   .superRefine((b, ctx) => {
     const ids = (rows: { id: string }[]) => new Set(rows.map((r) => r.id));
@@ -188,6 +202,12 @@ export const BackupSchema = z
     b.interviewRounds.forEach((r, i) => { if (!apps.has(r.applicationId)) issue(["interviewRounds", i, "applicationId"], "Unknown application."); });
     b.salaryTalks?.forEach((t, i) => { if (!apps.has(t.applicationId)) issue(["salaryTalks", i, "applicationId"], "Unknown application."); });
     b.statusEvents.forEach((e, i) => { if (!apps.has(e.applicationId)) issue(["statusEvents", i, "applicationId"], "Unknown application."); });
+    const grouped = new Set<string>();
+    (b.experiments ?? []).forEach((e, i) => e.groups.forEach((g) => g.applicationIds.forEach((a) => {
+      if (!apps.has(a)) issue(["experiments", i, "groups"], "Unknown application.");
+      if (grouped.has(a)) issue(["experiments", i, "groups"], "An application is in two groups.");
+      grouped.add(a);
+    })));
     b.activities.forEach((a, i) => {
       if (a.applicationId && !apps.has(a.applicationId)) issue(["activities", i, "applicationId"], "Unknown application.");
       if (a.portalId && !portals.has(a.portalId)) issue(["activities", i, "portalId"], "Unknown portal.");

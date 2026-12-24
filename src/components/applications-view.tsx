@@ -30,7 +30,7 @@ import { cn } from "@/lib/utils";
 import { safe } from "@/lib/safe-call";
 import { LoadMore, useIncremental } from "@/components/load-more";
 
-type App = Application & { portalName: string | null; resumeName: string | null };
+type App = Application & { portalName: string | null; resumeName: string | null; experimentGroupId: string | null };
 type Sort = AppSort;
 
 const fmtDate = (d: string | null) =>

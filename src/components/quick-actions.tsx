@@ -18,11 +18,14 @@ import {
 import { getTrack } from "@/lib/tracks";
 import { cn } from "@/lib/utils";
 import type { Application } from "@/db/schema";
+import type { GroupOption } from "@/lib/experiments-server";
 import { NETWORK_ERROR, safe } from "@/lib/safe-call";
 
-type Options = { portals: { id: string; name: string }[]; resumes: { id: string; name: string }[] };
+type Options = { portals: { id: string; name: string }[]; resumes: { id: string; name: string }[]; groups: GroupOption[] };
+/** The experiment group comes with the list, not from the applications table. */
+type Editable = Application & { experimentGroupId?: string | null };
 type Ctx = {
-  openApplication: (app?: Application) => void;
+  openApplication: (app?: Editable) => void;
   openActivity: (preset?: { type?: string; portalId?: string; day?: string }) => void;
   options: Options;
   today: string;
@@ -40,7 +43,7 @@ export function QuickActionsProvider({ options, today, track: trackKey, children
   options: Options; today: string; track: string; children: React.ReactNode;
 }) {
   const track = getTrack(trackKey);
-  const [app, setApp] = useState<{ open: boolean; data?: Application; key: number }>({ open: false, key: 0 });
+  const [app, setApp] = useState<{ open: boolean; data?: Editable; key: number }>({ open: false, key: 0 });
   const [act, setAct] = useState<{ open: boolean; preset?: { type?: string; portalId?: string; day?: string }; key: number }>({ open: false, key: 0 });
   return (
     <QuickActionsContext.Provider
@@ -87,6 +90,25 @@ function Field({ label, name, error, className, children }: {
   );
 }
 
+/** Which experiment group an application is in. Hidden until an experiment is running. */
+function GroupField({ groups, current }: { groups: GroupOption[]; current: string }) {
+  const open = groups.filter((g) => g.running || g.id === current);
+  if (!open.length) return null;
+  const experiments = [...new Set(open.map((g) => g.experiment))];
+  return (
+    <Field label="Experiment group" name="experimentGroupId">
+      <NativeSelect id="experimentGroupId" name="experimentGroupId" defaultValue={current}>
+        <option value="">Not in an experiment</option>
+        {experiments.map((x) => (
+          <optgroup key={x} label={x}>
+            {open.filter((g) => g.experiment === x).map((g) => <option key={g.id} value={g.id}>{g.label} ({g.assigned} so far)</option>)}
+          </optgroup>
+        ))}
+      </NativeSelect>
+    </Field>
+  );
+}
+
 /** Submits without React's automatic form reset, so a failed save keeps what was typed. */
 const keepTyped = (submit: (fd: FormData) => void) => (e: React.FormEvent<HTMLFormElement>) => {
   e.preventDefault();
@@ -108,7 +130,7 @@ function useSlow(pending: boolean) {
 }
 
 function ApplicationDialog({ open, onOpenChange, initial, options, today, track }: {
-  open: boolean; onOpenChange: (o: boolean) => void; initial?: Application; options: Options; today: string;
+  open: boolean; onOpenChange: (o: boolean) => void; initial?: Editable; options: Options; today: string;
   track: ReturnType<typeof getTrack>;
 }) {
   const [pending, start] = useTransition();
@@ -193,6 +215,8 @@ function ApplicationDialog({ open, onOpenChange, initial, options, today, track 
               </Field>
             </div>
           </div>
+
+          <GroupField groups={options.groups} current={initial?.experimentGroupId ?? ""} />
 
           <button
             type="button"

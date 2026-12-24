@@ -4,12 +4,14 @@ import { z } from "zod";
 import { withUser } from "@/db";
 import { applications, portals } from "@/db/schema";
 import { logAgentEvent, recentWrites, type AgentAuth, type Scope } from "@/lib/agent-auth";
+import { lockedMessage } from "@/lib/billing";
 import { questionChecklist, standardQuestionFor } from "@/lib/application-questions";
 import { CandidateProfileSchema, MAX_ANSWERS, ProfilePatchSchema, kitFacts, type CandidateProfile, type ProfileAnswer } from "@/lib/candidate-profile";
 import { ACTIVITY_KEYS, OUTCOME_KEYS, ROUND_KEYS, STATUS_KEYS, STATUSES } from "@/lib/constants";
 import { CONTACT_RELATIONS, REFERRAL_STATUSES } from "@/lib/contact-types";
 import { appendContactNote, getContact, listContacts, saveContact } from "@/lib/contacts";
-import { getApplicationDetail, listApplications } from "@/lib/data";
+import { getApplicationDetail, getFormOptions, getShortlistReport, listApplications } from "@/lib/data";
+import { assignGroup } from "@/lib/experiments-server";
 import { applicationPortalName, matchPortal } from "@/lib/import-map";
 import { getInterviews } from "@/lib/interviews";
 import { logActivityFor, saveApplicationFor, saveRoundFor, setApplicationStatusFor } from "@/lib/mutations";
@@ -95,6 +97,20 @@ function cleanUrl(u: string | null | undefined) {
   } catch {
     return u.trim().toLowerCase();
   }
+}
+
+/** Analytics can be a premium feature, on the web and here alike. */
+async function requireAnalytics(userId: string) {
+  const locked = await lockedMessage(userId, "analytics");
+  if (locked) throw new Error(locked);
+}
+
+/** An experiment group by its id. Only running experiments take new applications. */
+async function runningGroup(userId: string, id: string) {
+  const g = (await getFormOptions(userId)).groups.find((x) => x.id === id);
+  if (!g) throw new Error("No experiment group with that id. Use list_experiments.");
+  if (!g.running) throw new Error(`The experiment "${g.experiment}" has ended.`);
+  return g;
 }
 
 const statusLabel = (k: string) => STATUSES.find((s) => s.key === k)?.label ?? k;
@@ -336,6 +352,7 @@ export const TOOLS: Tool[] = [
       techStack: z.array(z.string().max(40)).max(30).optional().describe("The skills the job asks for, one per item, must-haves first. Always fill this in when the posting lists them: Analytics compares them with the user's resume to explain missing callbacks"),
       postedOn: z.iso.date().optional().describe("The day the job was posted, YYYY-MM-DD, if the posting shows it. Used to tell whether the user applies too late"),
       resumeName: optionalText(120, "Name of the JobTracker resume that was sent (from prepare_application or list_resumes)"),
+      experimentGroupId: z.uuid().optional().describe("Group from list_experiments, when the user is running an experiment and this was applied to in that group's way"),
       status: z.enum(STATUS_KEYS).optional().describe("Default 'applied'"),
       dateApplied: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("YYYY-MM-DD, default today"),
       notes: optionalText(4000, "Anything worth remembering: answers given, expected CTC asked, contacts"),
@@ -352,6 +369,7 @@ export const TOOLS: Tool[] = [
       if (postedOn) v.notes = `Posted ${postedOn}.${v.notes ? `\n${v.notes}` : ""}`;
       const resumeVersionId = resumeName ? await findResume(agent.userId, { name: resumeName }) : null;
       if (resumeName && !resumeVersionId) throw new Error(`No resume called "${resumeName}". Use list_resumes for the names, or leave resumeName out.`);
+      if (v.experimentGroupId) await runningGroup(agent.userId, String(v.experimentGroupId));
       const company = String(v.company);
       const title = String(v.title);
       if (!allowDuplicate) {
@@ -374,18 +392,23 @@ export const TOOLS: Tool[] = [
     name: "update_application",
     title: "Update an application",
     description:
-      "Moves an application to a new status (e.g. resume_viewed, recruiter_contacted, online_assessment, interview_scheduled, rejected, offer, no_response for one that went quiet), adds a dated note, or sets the next follow-up date. Nothing is deleted.",
+      "Moves an application to a new status (e.g. resume_viewed, recruiter_contacted, online_assessment, interview_scheduled, rejected, offer, no_response for one that went quiet), adds a dated note, sets the next follow-up date, or puts it in an experiment group. Nothing is deleted.",
     scope: "write",
     input: z.object({
       id: z.uuid().describe("Application id (find it with list_applications or check_already_applied)"),
       status: z.enum(STATUS_KEYS).optional(),
       note: optionalText(2000, "Added to the application's notes with today's date"),
       nextFollowUp: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe("YYYY-MM-DD, or null to clear"),
+      experimentGroupId: z.uuid().nullable().optional().describe("Group from list_experiments, or null to take it out of its experiment"),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     run: async (agent, args) => {
-      const { id, status, note, nextFollowUp } = args as { id: string; status?: string; note?: string; nextFollowUp?: string | null };
-      if (!status && !note && nextFollowUp === undefined) throw new Error("Nothing to change: give status, note or nextFollowUp.");
+      const { id, status, note, nextFollowUp, experimentGroupId } = args as {
+        id: string; status?: string; note?: string; nextFollowUp?: string | null; experimentGroupId?: string | null;
+      };
+      if (!status && !note && nextFollowUp === undefined && experimentGroupId === undefined)
+        throw new Error("Nothing to change: give status, note, nextFollowUp or experimentGroupId.");
+      const into = experimentGroupId ? await runningGroup(agent.userId, experimentGroupId) : null;
       const app = (await listApplications(agent.userId)).find((a) => a.id === id);
       if (!app) throw new Error("No application with that id.");
       if (status && status !== app.status) await setApplicationStatusFor(agent.userId, id, status);
@@ -397,7 +420,8 @@ export const TOOLS: Tool[] = [
           }).where(and(eq(applications.id, id))),
         );
       }
-      const changes = [status && status !== app.status ? `${statusLabel(app.status)} → ${statusLabel(status)}` : null, note ? "note added" : null, nextFollowUp !== undefined ? `follow-up ${nextFollowUp ?? "cleared"}` : null].filter(Boolean);
+      if (experimentGroupId !== undefined) await withUser(agent.userId, (tx) => assignGroup(tx, id, experimentGroupId));
+      const changes = [experimentGroupId === undefined ? null : into ? `experiment group: ${into.label}` : "taken out of its experiment", status && status !== app.status ? `${statusLabel(app.status)} → ${statusLabel(status)}` : null, note ? "note added" : null, nextFollowUp !== undefined ? `follow-up ${nextFollowUp ?? "cleared"}` : null].filter(Boolean);
       return { data: { updated: true, id, changes }, log: `Updated ${app.title} at ${app.company}: ${changes.join(", ")}` };
     },
   },
@@ -443,6 +467,32 @@ export const TOOLS: Tool[] = [
           ...(scored.length > 1 && scored[0].score - scored[1].score < 0.2 ? { hint: "Several applications at this company match. Use the role in the email to pick one, or ask the user." } : {}),
         },
       };
+    },
+  },
+  {
+    name: "get_conversion_report",
+    title: "What gets callbacks",
+    description:
+      "What is bringing the user callbacks: their overall rate and an answer, with the numbers behind it, for companies, roles, level, skills, applying within a day of posting, referrals and resume versions. verdict 'clear' is unlikely to be luck, 'lead' is ahead but not proven, 'even' is no real difference, 'unknown' can't be told yet. Never present a lead as proven.",
+    scope: "read",
+    input: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent) => {
+      await requireAnalytics(agent.userId);
+      return { data: { ...(await getShortlistReport(agent.userId)).conversion } };
+    },
+  },
+  {
+    name: "list_experiments",
+    title: "Application experiments",
+    description:
+      "The user's application experiments (for example existing resume, matched resume or referral), each group's results so far, and which group the next application should go to (next). While one is running, call this before applying, apply in the way the next group describes, and pass its id as experimentGroupId to log_application. If the job can't be done that way (no one there to refer the user), leave it out rather than guess.",
+    scope: "read",
+    input: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent) => {
+      await requireAnalytics(agent.userId);
+      return { data: { ...(await getShortlistReport(agent.userId)).experiments } };
     },
   },
   {
