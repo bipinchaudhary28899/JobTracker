@@ -73,7 +73,8 @@ export function Button({
       ) : (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           {icon ? <BrandIcon name={icon} size={small ? 16 : 18} color={fg} dot={variant === "primary" ? C.primaryText : "transparent"} /> : null}
-          <Text style={[s.btnText, small && { fontSize: 13 }, { color: fg }]}>{title}</Text>
+          {/* Always one line: on narrow phones or with large text, the label shrinks to fit instead of being cut. */}
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[s.btnText, small && { fontSize: 13 }, { color: fg, flexShrink: 1 }]}>{title}</Text>
         </View>
       )}
     </Pressable>
@@ -395,11 +396,12 @@ export const s = themed(() => ({
     width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center",
     backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
   },
+  /** Held by its bottom edge: with large text it grows upwards, so the count is never cut and the icon stays visible. */
   badgeCount: {
-    position: "absolute", top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
+    position: "absolute", bottom: 24, right: -2, minWidth: 18, minHeight: 18, borderRadius: 12, paddingHorizontal: 4,
     backgroundColor: C.primary, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: C.bg,
   },
-  badgeCountText: { color: C.primaryText, fontSize: 10, fontWeight: "700" },
+  badgeCountText: { color: C.primaryText, fontSize: 10, fontWeight: "700", includeFontPadding: false },
   label: { color: C.muted, fontSize: 12, fontWeight: "500" },
   hint: { color: C.faint, fontSize: 12 },
   input: {

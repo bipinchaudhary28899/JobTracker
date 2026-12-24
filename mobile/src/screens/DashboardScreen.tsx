@@ -139,8 +139,8 @@ export function DashboardScreen() {
         </Card>
 
         <View style={{ flexDirection: "row", gap: 10 }}>
-          <Button title="Add application" icon="plus" onPress={() => nav.navigate("AddApplication")} style={{ flex: 1 }} />
-          <Button title="Log activity" icon="activity" variant="outline" onPress={() => nav.navigate("LogActivity")} style={{ flex: 1 }} />
+          <Button title="Add application" icon="plus" onPress={() => nav.navigate("AddApplication")} style={st.half} />
+          <Button title="Log activity" icon="activity" variant="outline" onPress={() => nav.navigate("LogActivity")} style={st.half} />
         </View>
 
         <View style={st.grid}>
@@ -274,6 +274,8 @@ const st = themed(() => ({
     width: 48, height: 48, borderRadius: 14, backgroundColor: "rgba(255,176,32,0.10)", alignItems: "center",
     justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,176,32,0.25)",
   },
+  /** Two buttons side by side: less side padding, so the labels keep their size. */
+  half: { flex: 1, paddingHorizontal: 10 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   stat: { flexGrow: 1, flexBasis: "45%", padding: 12, gap: 2 },
   statValue: { color: C.text, fontSize: 26, fontWeight: "700", marginTop: 4 },
