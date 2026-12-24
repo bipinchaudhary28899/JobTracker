@@ -11,6 +11,8 @@ import { analysePlatforms, type Outreach } from "@/lib/platforms";
 import { analyseRejections, type RejectionApp } from "@/lib/rejections";
 import { analyseShortlisting, type ShortlistMe } from "@/lib/shortlist";
 import { CORE_ROUNDS, getTrack } from "@/lib/tracks";
+import { COUNTED_SITES } from "@/lib/visibility";
+import { listCounts } from "@/lib/visibility-server";
 
 // Data access layer. Every function takes the signed-in user id and runs
 // inside withUser(), so Postgres row-level security scopes all reads.
@@ -529,10 +531,10 @@ export async function getShortlistReport(userId: string) {
     ).rows;
     const habits = (
       await tx.execute<Outreach["habits"][number]>(sql`
-        select t.title, t.unit, sum(l.done_count)::int as done
+        select t.title, t.unit, to_char(l.day, 'YYYY-MM-DD') as day, l.done_count as done
         from daily_tasks t join daily_task_logs l on l.task_id = t.id
-        where t.unit is not null and l.day between ${p.today}::date - 29 and ${p.today}::date
-        group by t.id, t.title, t.unit, t.position having sum(l.done_count) > 0 order by t.position`)
+        where l.done_count > 0 and l.day between ${p.today}::date - 400 and ${p.today}::date and t.title ~* ${COUNTED_SITES.join("|")}
+        order by t.position, l.day`)
     ).rows;
     const watched = (await tx.execute<{ name: string }>(sql`select name from portals where is_product`)).rows.map((x) => x.name);
     const candidate: ShortlistMe = {
@@ -545,7 +547,7 @@ export async function getShortlistReport(userId: string) {
       rejections: analyseRejections(apps, candidate, p.today),
       conversion: analyseConversion(apps, p.track, p.today),
       experiments: analyseExperiments(await readExperiments(tx), apps, p.today),
-      platforms: analysePlatforms(apps, { ...people, habits, watched }, p.today),
+      platforms: analysePlatforms(apps, { ...people, habits, readings: await listCounts(tx), watched }, p.today),
     };
   });
 }

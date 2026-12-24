@@ -1,5 +1,6 @@
 import { CircleCheck, CircleHelp, Info, TriangleAlert } from "lucide-react";
 import type { Fact, PlatformCard, PlatformReport, PlatformVerdict } from "@/lib/platforms";
+import { VisibilityBlock } from "@/components/visibility-block";
 import { cn } from "@/lib/utils";
 
 const GOOD = "text-emerald-700 dark:text-emerald-400";
@@ -83,6 +84,7 @@ function Platform({ card: c, wide }: { card: PlatformCard; wide: boolean }) {
               );
             })}
           </ul>
+          {c.visibility && <VisibilityBlock view={c.visibility} />}
           {c.todo.length > 0 && (
             <div className="mt-auto pt-4">
               <h4 className="font-medium">What to do</h4>

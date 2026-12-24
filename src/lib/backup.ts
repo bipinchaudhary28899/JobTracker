@@ -34,6 +34,8 @@ export async function buildBackup(userId: string) {
                        coalesce((select json_agg(x.application_id) from experiment_applications x where x.arm_id = g.id), '[]'::json)) order by g.position)
               from experiment_arms g where g.experiment_id = e.id) as groups
       from experiments e order by e.created_at`)).rows;
+    const counts = await tx.execute<{ metric: string; day: string; value: number }>(sql`
+      select metric, to_char(day, 'YYYY-MM-DD') as day, value from visibility_counts order by day, metric`);
     return {
       app: "jobtracker",
       version: BACKUP_VERSION,
@@ -89,6 +91,7 @@ export async function buildBackup(userId: string) {
       candidateProfile: profile ? profileFromRow(profile) : null,
       ...(await readSalaryBackup(tx)),
       experiments: experiments.map((e) => ({ ...e, createdAt: new Date(e.createdAt).toISOString() })),
+      visibilityCounts: counts.rows,
     };
   });
 }
@@ -198,6 +201,14 @@ export async function restoreBackup(userId: string, b: Backup) {
     await syncReferPageLinks(tx);
 
     await restoreSalary(tx, b, ids);
+    // Older backups don't have these either: keep what's there.
+    if (b.visibilityCounts) {
+      await tx.execute(sql`delete from visibility_counts where ${me}`);
+      await insertChunked(b.visibilityCounts, 1000, (chunk) => tx.execute(sql`
+        insert into visibility_counts (metric, day, value)
+        values ${sql.join(chunk.map((c) => sql`(${c.metric}, ${c.day}::date, ${c.value})`), sql`, `)}
+        on conflict do nothing`));
+    }
 
     const st = b.settings;
     await tx.update(users).set({

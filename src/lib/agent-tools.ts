@@ -29,6 +29,8 @@ import { upcoming } from "@/lib/upcoming";
 import { askMessage, nudgeMessage, thankMessage } from "@/lib/referral-types";
 import { applyViaReferral, askReferral, createReferPage, listReferOffers, readReferPage, listReferralJobs, markThanked, referralMe, referralOpportunities, saveReferralMe, updateReferral } from "@/lib/referrals";
 import { groupMessage, linkedinPost } from "@/lib/referral-types";
+import { COUNTED_SITES, COUNTS, visibilityOf } from "@/lib/visibility";
+import { listCounts, saveCounts } from "@/lib/visibility-server";
 
 // The tools the JobTracker MCP connector offers. Input schemas are plain (no transforms) so
 // they convert to JSON Schema for the client; the existing validators then check the values
@@ -862,6 +864,30 @@ export const TOOLS: Tool[] = [
     run: async (agent, args) => {
       await logActivityFor(agent.userId, args);
       return { data: { logged: true }, log: `Logged activity: ${String(args.title)}` };
+    },
+  },
+  {
+    name: "log_profile_numbers",
+    title: "Save LinkedIn and Naukri profile numbers",
+    description:
+      "Saves how often people find the user on LinkedIn and Naukri, which only those sites show, and returns what changed since the last time. When you are on the user's own LinkedIn or Naukri, read the numbers and save them, about once a week. LinkedIn: the Analytics section of their profile (profile viewers and post impressions are also beside the feed). Naukri: Profile performance on the home page. Check that the profile signed in is the user's, send only numbers you can see, and never estimate one. Analytics compares them with what the user did.",
+    scope: "write",
+    input: z.object({
+      day: z.iso.date().describe("The day the numbers were read, YYYY-MM-DD. Saving a day again corrects it"),
+      ...Object.fromEntries(COUNTS.map((c) => [c.key, z.number().int().min(0).max(100_000_000).optional().describe(`${c.platform}: ${c.label}. ${c.hint}`)])),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const locked = await lockedMessage(agent.userId, "analytics");
+      if (locked) throw new Error(locked);
+      const { day, ...values } = args;
+      await saveCounts(agent.userId, day, values);
+      const readings = await withUser(agent.userId, listCounts);
+      const now = Object.fromEntries(COUNTED_SITES.map((site) => [
+        site, visibilityOf(site, readings, { tasks: [], applied: [] }, String(day))!.view.rows.map(({ label, value, change }) => ({ label, value, change })),
+      ]));
+      const said = COUNTS.filter((c) => values[c.key] !== undefined).map((c) => `${c.platform} ${c.label.toLowerCase()} ${values[c.key]}`);
+      return { data: { saved: true, day, now }, log: `Saved profile numbers: ${said.join(", ")}` };
     },
   },
   {
