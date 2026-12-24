@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { Download, ExternalLink, Eye, FileText, Loader2, Upload } from "lucide-react";
+import { Download, ExternalLink, Eye, FileSearch, FileText, History, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,7 +58,10 @@ export function ResumesCard({ resumes, namePrefix }: { resumes: ResumeRow[]; nam
             One version per company ({namePrefix}_company), kept with its PDF and the Overleaf project it came from.
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => setOpen((o) => !o)}><Upload /> Add resume</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" asChild><Link href="/resumes"><FileSearch /> Match to a job</Link></Button>
+          <Button size="sm" variant="outline" onClick={() => setOpen((o) => !o)}><Upload /> Add resume</Button>
+        </div>
       </div>
 
       {open && (
@@ -86,6 +90,10 @@ export function ResumesCard({ resumes, namePrefix }: { resumes: ResumeRow[]; nam
             <Label htmlFor="rs-tex">LaTeX source (optional)</Label>
             <Input id="rs-tex" name="tex" type="file" accept=".tex,text/plain" />
           </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="rs-reason">What changed and why (optional)</Label>
+            <Input id="rs-reason" name="reason" placeholder="e.g. Leads with React for frontend roles" maxLength={1000} />
+          </div>
           <div className="sm:col-span-2">
             <Button type="submit" disabled={busy}>{busy && <Loader2 className="animate-spin" />} Save resume</Button>
           </div>
@@ -108,6 +116,7 @@ export function ResumesCard({ resumes, namePrefix }: { resumes: ResumeRow[]; nam
               </div>
               {r.hasTex && <Badge variant="outline">LaTeX</Badge>}
               <div className="flex gap-1">
+                {r.hasTex && <Button size="sm" variant="ghost" asChild><Link href={`/resumes?tab=versions&resume=${r.id}`}><History /> History</Link></Button>}
                 {r.hasPdf && (
                   <>
                     <Button size="sm" variant="ghost" asChild><a href={`/api/resumes/${r.id}/pdf?view=1`} target="_blank" rel="noopener noreferrer"><Eye /> View</a></Button>

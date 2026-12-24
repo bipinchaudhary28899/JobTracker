@@ -296,6 +296,7 @@ Always migrate before deploying code that depends on the new schema.
 | `015_achievements_premium.sql` | adds `achievements` to `app_settings.premium_features` (locked only while Payments is on) |
 | `019_portal_autofill.sql` | `portals.login_origin` (sign-in site for extension autofill), `portal_login_filled` / `portal_password_saved` security log events |
 | `020_daily_tasks.sql` | `daily_tasks` (a student's daily, weekly or one-off habits with a target) and `daily_task_logs` (count and note per task per day), with RLS; shown on the Daily Tasks screen (`/tasks`) |
+| `023_resume_intelligence.sql` | `resume_revisions`, `resume_suggestions`, `applications.resume_revision_id` and its trigger |
 
 ### Import an existing spreadsheet tracker
 
@@ -425,6 +426,28 @@ named like `bipin_resume_4yrs_{company}` and linked to the applications it was s
 Resumes lists them (view, download, Overleaf) and uploads new ones; the connector has
 `list_resumes`, `get_resume` and `save_resume` (PDF as base64). `~/jobs/resume_tool.py` copies the
 base resume per company, compiles it with tectonic and uploads it.
+
+### Matching, versions and callbacks
+
+The Resumes page (`/resumes`) works from the LaTeX source, so a PDF alone isn't enough.
+
+- **Match to a job:** reads a job description (pasted, or saved on an application), sorts its skills
+  into required and nice to have, and says where each one shows in the resume. Without a chosen resume
+  it picks the closest of the student's different texts. It lists the most relevant existing lines and
+  suggests edits that only reorder lines or name a skill already on record.
+- **Rewording** comes from a connected AI (`match_resume_to_job`, then `suggest_resume_edits`). There is
+  no AI key on the server. Suggestions wait on the Resumes page; nothing changes without a yes.
+- **Nothing invented:** the facts are the profile and the resume named `..._base` (without one, the first
+  version of each resume). Every number, skill, name and claim in a new line must be in the old line or
+  in evidence quoted word for word, and a line about one job can't use evidence from another
+  (`src/lib/resume-grounding.ts`). This catches invented facts, not every misleading sentence.
+- **Versions:** each saved text is a `resume_revisions` row with its reason. The diff shows the changed
+  words, the recorded reason and any fact that isn't on record. Restoring adds a version.
+- **Callbacks:** a trigger records the version that existed on the day of applying
+  (`applications.resume_revision_id`), so later edits don't take the credit. Resumes with the same text
+  count as one. The version stays unknown when no text was saved by then.
+
+The full-account backup doesn't include resume files or their versions.
 
 ## Security
 
