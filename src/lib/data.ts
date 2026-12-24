@@ -4,7 +4,8 @@ import { withUser, type Tx } from "@/db";
 import { applications, portals, resumeVersions, users } from "@/db/schema";
 import { ACTIVE, INTERVIEWED, RESPONDED, SUBMITTED } from "@/lib/constants";
 import { analysePlatforms, type Outreach } from "@/lib/platforms";
-import { analyseShortlisting, type ShortlistApp } from "@/lib/shortlist";
+import { analyseRejections, type RejectionApp } from "@/lib/rejections";
+import { analyseShortlisting, type ShortlistMe } from "@/lib/shortlist";
 import { CORE_ROUNDS, getTrack } from "@/lib/tracks";
 
 // Data access layer. Every function takes the signed-in user id and runs
@@ -455,14 +456,14 @@ export async function getAnalytics(userId: string, range: Range = "6m", by: Gran
 }
 
 /**
- * Why applications aren't being shortlisted, and how LinkedIn, Naukri and the other platforms are affecting it.
+ * Why applications aren't being shortlisted, what the rejections have in common, and how LinkedIn, Naukri and the other platforms are affecting it.
  * Uses every application, not a date range: callbacks are rare.
  */
 export async function getShortlistReport(userId: string) {
   return withUser(userId, async (tx) => {
     const p = await profile(tx, userId);
     const apps = (
-      await tx.execute<ShortlistApp>(sql`
+      await tx.execute<RejectionApp>(sql`
         with ${EVER_CTE}
         select a.company, a.title, a.role_category as "roleCategory", a.location, a.work_mode as "workMode",
                to_char(a.date_applied, 'YYYY-MM-DD') as "dateApplied",
@@ -477,7 +478,10 @@ export async function getShortlistReport(userId: string) {
                 order by o.application_id = a.id desc nulls last limit 1) as "boardPosted",
                substring(a.notes from '(?i)posted:? (?:on )?(?:the )?(?:same day|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2} [a-z]{3})') as "postedNote",
                a.experience_min::float as "experienceMin", a.experience_max::float as "experienceMax",
-               a.salary_max_lpa::float as "salaryMaxLpa", a.tech_stack as "techStack", v.name as resume,
+               a.salary_max_lpa::float as "salaryMaxLpa", a.tech_stack as "techStack", v.name as resume, a.job_level as "jobLevel",
+               (select ir.round_type from interview_rounds ir
+                where ir.application_id = a.id and ir.outcome <> 'cancelled'
+                order by ir.scheduled_at desc nulls last, ir.created_at desc limit 1) as "lastRound",
                exists(select 1 from referrals f where f.application_id = a.id and (f.status = 'referred' or f.referral_link is not null)) as referred,
                exists(select 1 from activities t where t.application_id = a.id and t.type = 'followed_up'
                       and t.occurred_at < coalesce(e.called_back_at, now())) as "followedUp"
@@ -523,12 +527,14 @@ export async function getShortlistReport(userId: string) {
         group by t.id, t.title, t.unit, t.position having sum(l.done_count) > 0 order by t.position`)
     ).rows;
     const watched = (await tx.execute<{ name: string }>(sql`select name from portals where is_product`)).rows.map((x) => x.name);
+    const candidate: ShortlistMe = {
+      track: p.track, trackSkills: getTrack(p.track).skills, location: me?.location ?? null,
+      experienceYears: me?.years ?? null, expectedCtcLpa: me?.ctc ?? null, skills: me?.skills ?? [],
+      resumeText: latest.tex, resumesStored: latest.stored, resumesDistinct: latest.distinct_texts,
+    };
     return {
-      shortlist: analyseShortlisting(apps, {
-        track: p.track, trackSkills: getTrack(p.track).skills, location: me?.location ?? null,
-        experienceYears: me?.years ?? null, expectedCtcLpa: me?.ctc ?? null, skills: me?.skills ?? [],
-        resumeText: latest.tex, resumesStored: latest.stored, resumesDistinct: latest.distinct_texts,
-      }, p.today),
+      shortlist: analyseShortlisting(apps, candidate, p.today),
+      rejections: analyseRejections(apps, candidate, p.today),
       platforms: analysePlatforms(apps, { ...people, habits, watched }, p.today),
     };
   });

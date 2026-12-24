@@ -172,10 +172,10 @@ const namesPlace = (location: string | null) =>
  * Checks every record before it is counted. A value that can't be right is treated as not recorded,
  * so it can't tilt a comparison; only future-dated and duplicate records are dropped altogether.
  */
-export function validateRecords(all: ShortlistApp[], today: string): { apps: ShortlistApp[]; checks: DataCheck[] } {
+export function validateRecords<T extends ShortlistApp>(all: T[], today: string): { apps: T[]; checks: DataCheck[] } {
   const n = { future: 0, duplicate: 0, estimated: 0, posting: 0, experience: 0, salary: 0, location: 0 };
-  const apps: ShortlistApp[] = [];
-  const seen = new Map<string, ShortlistApp>();
+  const apps: T[] = [];
+  const seen = new Map<string, T>();
   for (const raw of all) {
     if (daysBetween(raw.dateApplied, today) < -1 || Number.isNaN(Date.parse(raw.dateApplied))) { n.future++; continue; }
     const a = { ...raw };
@@ -337,15 +337,20 @@ function timing(apps: ShortlistApp[]): Cause {
   });
 }
 
-const wordIn = (text: string, word: string) =>
+export const wordIn = (text: string, word: string) =>
   new RegExp(`(^|[^a-z0-9])${word.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(text.toLowerCase());
 // Skill names that are also everyday words in job titles.
-const AMBIGUOUS = new Set(["go", "express", "swift", "excel"]);
+export const AMBIGUOUS = new Set(["go", "express", "swift", "excel"]);
+
+/** Whether a skill is on the student's profile or in their latest resume. */
+export function knowsSkill(me: ShortlistMe) {
+  const mine = new Set(me.skills.map(skillKey));
+  return (s: string) => mine.has(skillKey(s)) || (me.resumeText !== null && wordIn(me.resumeText, s));
+}
 
 function skills(apps: ShortlistApp[], me: ShortlistMe): Cause {
   const listed = apps.filter((a) => a.techStack.length > 0);
-  const mine = new Set(me.skills.map(skillKey));
-  const has = (s: string) => mine.has(skillKey(s)) || (me.resumeText !== null && wordIn(me.resumeText, s));
+  const has = knowsSkill(me);
   const missing = new Map<string, { label: string; n: number }>();
   const good: ShortlistApp[] = [];
   const poor: ShortlistApp[] = [];
