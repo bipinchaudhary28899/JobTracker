@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { htmlToText, jobId, prioritise, rankJobs, readJob, sameJob, scoreJob, skillsInResume, titleLevel, type Me, type ResumeText } from "../src/lib/job-match";
+
+const me: Me = {
+  skills: ["React", "Node.js", "TypeScript", "JavaScript", "Next.js", "Angular", "Express", "MongoDB", "PostgreSQL", "AWS", "Docker", "CI/CD"],
+  years: 4, location: "New Delhi", preferred: ["Delhi NCR", "Bengaluru"], workModes: ["Remote", "Hybrid", "On-site"], noticeDays: 30,
+  relocate: true, contract: false, bond: false, shift: false, manages: false, qualification: "M.Tech CSE",
+};
+const job = (title: string, location = "Bengaluru, India") => ({ title, company: "Acme", location });
+const filler = "We build software used by many teams around the world, and we care about quality, ownership and learning from each other every day.";
+const posting = (...lines: string[]) => [filler, filler, ...lines].join("\n");
+const score = (title: string, text: string | null, who: Me = me, resumes: ResumeText[] = []) => { const f = readJob(title, text); return { f, m: scoreJob(job(title), f, who, resumes) }; };
+const needs = (text: string) => readJob("Software Engineer", posting("Requirements:", text)).must.map((n) => n.any.join("|"));
+
+test("reads escaped HTML into lines", () => {
+  assert.equal(htmlToText("&lt;p&gt;Skills &amp;amp; tools&lt;/p&gt;&lt;ul&gt;&lt;li&gt;React&lt;/li&gt;&lt;li&gt;3&amp;nbsp;years&lt;/li&gt;&lt;/ul&gt;"), "Skills & tools\n- React\n- 3 years");
+});
+
+test("alternatives are one requirement, lists are several", () => {
+  assert.deepEqual(needs("- Experience with one of Java, Python, or Go"), ["java|python|go"]);
+  assert.deepEqual(needs("- Strong React, Redux and Node.js"), ["react", "redux", "node"]);
+  assert.deepEqual(needs("- Java or Python, and React"), ["java|python", "react"]);
+  assert.deepEqual(needs("- React/Angular/Vue"), ["react|angular|vue"]);
+});
+
+test("ordinary words aren't read as skills", () => {
+  assert.deepEqual(needs("- You express ideas clearly, react to change, go beyond and rest well"), []);
+  assert.deepEqual(needs("- JavaScript"), ["javascript"]);
+  assert.deepEqual(needs("- Go-to-market experience"), []);
+});
+
+test("hiring notices aren't requirements, and C isn't C++ or C#", () => {
+  assert.deepEqual(needs("- We may use machine learning to assist in our recruitment and hiring process"), []);
+  assert.deepEqual(needs("- Strong C programming"), ["c"]);
+  assert.deepEqual(needs("- C# or C++"), ["csharp|cpp"]);
+});
+
+test("preferred skills don't count as required", () => {
+  const f = readJob("Software Engineer", posting("Requirements:", "- React", "- Kafka is a plus", "Nice to have:", "- GraphQL"));
+  assert.deepEqual(f.must.map((n) => n.any[0]), ["react"]);
+  assert.deepEqual(f.nice.sort(), ["graphql", "kafka"]);
+  const mixed = readJob("Engineer", posting("Requirements:", "- Mandatory Ruby or Go (e.g. Go 1.20). Kafka is a strong plus. Java is not mandatory"));
+  assert.deepEqual(mixed.must.map((n) => n.any.slice().sort().join("|")), ["go|ruby"]);
+  assert.deepEqual(mixed.nice.sort(), ["java", "kafka"]);
+});
+
+test("years: the main bar, ranges, degree alternatives, and not the company's age", () => {
+  const y = (...l: string[]) => readJob("Software Engineer", posting("Requirements:", ...l)).years;
+  assert.equal(y("- 5+ years of software development experience", "- 2+ years of React")?.min, 5);
+  assert.deepEqual([y("- 3-5 years of experience")?.min, y("- 3-5 years of experience")?.max], [3, 5]);
+  assert.equal(y("- Bachelor's degree and 6 years of experience, or a Master's degree and 4 years")?.min, 4);
+  assert.equal(readJob("Software Engineer (5-7) YOE", null).years?.min, 5);
+  assert.equal(y("- Five or more years of experience")?.min, 5);
+  assert.equal(readJob("Software Engineer", posting("About us:", "- 25 years of experience in payments", "Requirements:", "- React")).years, null);
+});
+
+test("too few years caps the score even when every skill matches", () => {
+  const text = (n: number) => posting("Requirements:", `- ${n}+ years of experience`, "- React, Node.js and TypeScript");
+  const fits = score("Software Engineer II", text(4)).m, stretch = score("Software Engineer", text(5)).m, far = score("Software Engineer", text(8)).m;
+  assert.ok(fits.score >= 95, String(fits.score));
+  assert.ok(stretch.score <= 74 && stretch.blocker);
+  assert.ok(far.score <= 35 && /8\+ years/.test(far.blocker!));
+});
+
+test("a main language the student lacks caps the score", () => {
+  const { m } = score("Backend Engineer", posting("Requirements:", "- 3+ years of experience", "- Strong Java and Spring Boot", "- PostgreSQL, Docker, AWS and MongoDB"));
+  assert.ok(m.score <= 45, String(m.score));
+  assert.match(m.blocker!, /Java|Spring/);
+});
+
+test("one known language out of several offered is enough", () => {
+  const { m } = score("Software Engineer", posting("Requirements:", "- 3+ years of experience", "- Proficiency in at least one of Java, Python, or JavaScript"));
+  assert.equal(m.blocker, null);
+  assert.deepEqual(m.missing, []);
+});
+
+test("a language given only as an example can be met by another one", () => {
+  const { f, m } = score("Software Engineer II", posting("Requirements:", "- 3+ years of experience", "- At least one modern language such as Java, C++, or C#"));
+  assert.deepEqual(f.stack, []);
+  assert.equal(m.blocker, null);
+  assert.deepEqual(m.missing, []);
+  assert.ok(m.checks.some((c) => c.status === "check" && /something close/.test(c.text)));
+  assert.deepEqual(needs("- Proficient in object-oriented languages (i.e. Java , C#)"), ["java|csharp"]);
+});
+
+test("work that is mostly in another language is capped, even if one listed language is known", () => {
+  const { m } = score("Software Engineer", posting("You'll work mostly in Python or Go.", "Our services are written in Python.", "Requirements:", "- 3+ years of experience", "- Familiarity with Python, Go, Ruby or JavaScript"));
+  assert.ok(m.score <= 58, String(m.score));
+  assert.match(m.blocker!, /Mainly Python/);
+});
+
+test("a short description counts when it names skills", () => {
+  assert.equal(readJob("Engineer", "Requirements:\n- 3-5 years of experience\n- Strong in React, TypeScript and Node.js\n- PostgreSQL or MySQL").read, true);
+  assert.equal(readJob("Engineer", "Please visit our careers page to read the whole description and to apply for this position today.").read, false);
+});
+
+test("a posting that names no skills isn't a perfect match", () => {
+  const { m } = score("Software Development Engineer II", posting("Basic qualifications:", "- 3+ years of professional software development experience", "- Experience programming with at least one software programming language"));
+  assert.ok(m.score > 70 && m.score < 90, String(m.score));
+  assert.equal(m.parts.find((p) => p.key === "skills")!.value, null);
+});
+
+test("title only: says so, and is never 'apply immediately'", () => {
+  const { m } = score("React Developer", null);
+  assert.equal(m.titleOnly, true);
+  assert.equal(prioritise(m, { ageDays: 0, companyPriority: 1, contacts: 2, openAtCompany: 0, applied: null }).advice, "read");
+});
+
+test("conditions are checked against saved answers", () => {
+  const contract = score("React Developer (Contract)", posting("Requirements:", "- 3+ years of experience with React"));
+  assert.ok(contract.m.score <= 45 && /contract/i.test(contract.m.blocker!));
+  const unsaved = score("React Developer (Contract)", posting("Requirements:", "- 3+ years of experience with React"), { ...me, contract: null });
+  assert.equal(unsaved.m.blocker, null);
+  assert.ok(unsaved.m.checks.some((c) => c.status === "check" && /Contract/.test(c.text)));
+  assert.equal(readJob("Engineer", posting("Requirements:", "- Experience with smart contracts and API contract testing")).flags.length, 0);
+});
+
+test("a student with no profile gets unknowns, not a crash or a high score", () => {
+  const { m } = score("React Developer", posting("Requirements:", "- 3+ years with React"), { ...me, skills: [], years: null, location: null, preferred: [], qualification: null });
+  assert.equal(m.score, 70);
+  assert.equal(m.blocker, null);
+});
+
+test("levels in titles", () => {
+  assert.equal(titleLevel("SDE-2, Payments")?.name, "Level 2");
+  assert.equal(titleLevel("Software Development Engineer III")?.name, "Level 3");
+  assert.equal(titleLevel("Sr. Engineer")?.name, "Senior");
+  assert.equal(titleLevel("Member of Technical Staff"), null);
+  assert.equal(titleLevel("Software Engineer"), null);
+});
+
+test("the resume that shows most of the asked skills is picked, and what it leaves out is named", () => {
+  const resumes: ResumeText[] = [
+    { names: ["cv_base", "cv_acme"], companies: [null, "Acme"], skills: skillsInResume("\\textbf{React}, Angular, \\href{https://x.y/java}{site}") },
+    { names: ["cv_backend"], companies: ["Other"], skills: ["node", "postgres", "docker"] },
+  ];
+  const backend = readJob("Backend Engineer", posting("Requirements:", "- Node.js, PostgreSQL, Docker and AWS"));
+  const r = scoreJob(job("Backend Engineer"), backend, me, resumes).resume!;
+  assert.equal(r.name, "cv_backend");
+  assert.equal(r.percent, 75);
+  assert.deepEqual(r.add, ["AWS"]);
+  const ui = readJob("Frontend Engineer", posting("Requirements:", "- React"));
+  assert.equal(scoreJob(job("Frontend Engineer"), ui, me, resumes).resume!.name, "cv_acme");
+  assert.ok(!resumes[0].skills.includes("java"), "a link isn't a skill");
+});
+
+test("the same job across boards, but not every opening with one title", () => {
+  const at = (company: string, title: string, url: string, location = "Bengaluru") => ({ company, title, url, location });
+  assert.equal(sameJob(at("Acme Pvt Ltd", "SDE II, Payments", "https://linkedin.com/jobs/view/4504067142"), at("Acme", "Software Development Engineer 2 - Payments", "https://acme.com/jobs/123456")), "same");
+  assert.equal(sameJob(at("Amazon", "SDE II", "https://www.amazon.jobs/en/jobs/10614382"), at("Amazon", "SDE II", "https://www.amazon.jobs/en/jobs/10613545")), null);
+  assert.equal(sameJob(at("Amazon", "SDE II", "https://www.amazon.jobs/en/jobs/10614382/sde-ii"), at("Amazon", "Something else", "https://www.amazon.jobs/jobs/10614382")), "same");
+  assert.equal(sameJob(at("Acme", "Senior Software Engineer", "https://naukri.com/x-1"), at("Acme", "Senior Software Engineer", "https://acme.com/2")), "likely");
+  assert.equal(sameJob(at("Acme", "Software Engineer, Backend (3-5 years)", "https://a.com/1"), at("Acme", "Software Engineer - Backend (3-5) YOE", "https://b.com/2")), "likely");
+  assert.equal(sameJob(at("Acme", "Payments Engineer", "https://a.com/1", "Pune"), at("Acme", "Payments Engineer", "https://b.com/2", "Chennai")), null);
+  assert.equal(sameJob(at("Acme", "Payments Engineer", "https://a.com/1"), at("Zenith", "Payments Engineer", "https://a.com/1")), null);
+  assert.equal(jobId("https://x.wd1.myworkdayjobs.com/en-US/jobs/job/Pune/Software-Engineer_R0139731"), "r0139731");
+});
+
+test("the same text in another city gives the same fingerprint", () => {
+  const text = (city: string) => posting("Requirements:", `- React, based in ${city}`, filler, filler);
+  assert.equal(readJob("Engineer", text("Pune")).print, readJob("Engineer", text("Bengaluru")).print);
+  assert.notEqual(readJob("Engineer", text("Pune")).print, readJob("Engineer", `${text("Pune")} Kafka team`).print);
+});
+
+test("advice: fresh strong matches first, then limits per company", () => {
+  const { m } = score("Software Engineer II", posting("Requirements:", "- 3+ years of experience", "- React and Node.js"));
+  const c = { ageDays: 1, companyPriority: 1, contacts: 0, openAtCompany: 0, applied: null };
+  assert.equal(prioritise(m, c).advice, "now");
+  assert.equal(prioritise(m, { ...c, ageDays: 5 }).advice, "apply");
+  assert.equal(prioritise(m, { ...c, ageDays: 9 }).advice, "low");
+  assert.equal(prioritise(m, { ...c, ageDays: null }).advice, "apply");
+  assert.equal(prioritise(m, { ...c, ageDays: null, seenDays: 20 }).advice, "low");
+  assert.equal(prioritise(m, { ...c, ageDays: null, seenDays: 0 }).advice, "apply");
+  assert.equal(prioritise(m, { ...c, openAtCompany: 2 }).advice, "low");
+  assert.equal(prioritise(m, { ...c, applied: { certain: true, where: "You applied" } }).advice, "done");
+  assert.equal(prioritise(m, { ...c, applied: { certain: false, where: "Maybe" } }).advice, "low");
+  assert.ok(prioritise(m, { ...c, contacts: 1 }).priority > prioritise(m, c).priority);
+
+  const row = (company: string, priority: number, openAtCompany = 0) => ({ company, priority, score: priority, openAtCompany, advice: "now" as const, why: "" });
+  const ranked = rankJobs([row("Acme", 80), row("Acme", 90), row("Acme", 85), row("Zen", 70, 1), row("Zen", 60, 1)]);
+  assert.deepEqual(ranked.map((r) => `${r.company}${r.priority}:${r.advice}`), ["Acme90:now", "Acme85:now", "Zen70:now", "Acme80:low", "Zen60:low"]);
+});

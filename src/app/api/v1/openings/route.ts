@@ -1,11 +1,12 @@
 import { authed, json } from "@/lib/api";
-import { listOpenings, openingCounts } from "@/lib/openings";
+import { listScoredOpenings } from "@/lib/opening-scores";
+import { openingCounts } from "@/lib/openings";
 
-/** Roles found on watched company boards. `?status=new|saved|applied|dismissed` (default new). */
+/** Roles found on watched company boards, best to act on first, each with its match score and advice. `?status=new|saved|applied|dismissed` (default new). */
 export async function GET(req: Request) {
   return authed(req, async (userId) => {
     const status = new URL(req.url).searchParams.get("status") ?? "new";
-    const [openings, counts] = await Promise.all([listOpenings(userId, { status, limit: 300 }), openingCounts(userId)]);
-    return json({ openings, counts });
+    const [openings, counts] = await Promise.all([listScoredOpenings(userId, { status }), openingCounts(userId)]);
+    return json({ openings: openings.map((o) => ({ ...o, facts: undefined })), counts });
   });
 }

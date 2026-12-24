@@ -5,7 +5,8 @@ import { withUser } from "@/db";
 import { portals } from "@/db/schema";
 import { requireUser } from "@/lib/auth/session";
 import { getProfile } from "@/lib/data";
-import { listOpenings, openingCounts } from "@/lib/openings";
+import { listScoredOpenings } from "@/lib/opening-scores";
+import { openingCounts } from "@/lib/openings";
 
 export const instant = false;
 export const metadata: Metadata = { title: "Openings" };
@@ -16,7 +17,7 @@ export default async function OpeningsPage({ searchParams }: { searchParams: Pro
   const status = typeof sp.status === "string" && ["new", "saved", "applied", "dismissed", "all"].includes(sp.status) ? sp.status : "new";
   const company = typeof sp.company === "string" ? sp.company : "";
   const [rows, counts, profile, watched] = await Promise.all([
-    listOpenings(userId, { status, company: company || undefined, limit: 300 }),
+    listScoredOpenings(userId, { status, company: company || undefined }),
     openingCounts(userId),
     getProfile(userId),
     withUser(userId, (tx) =>
@@ -36,6 +37,8 @@ export default async function OpeningsPage({ searchParams }: { searchParams: Pro
       rows={rows.map((o) => ({
         id: o.id, company: o.company, title: o.title, location: o.location ?? "", url: o.url, status: o.status,
         posted: o.postedAt ? fmt.format(o.postedAt) : null, seen: fmt.format(o.firstSeenAt), applicationId: o.applicationId,
+        ageDays: o.ageDays, score: o.score, titleOnly: o.titleOnly, advice: o.advice, why: o.why, parts: o.parts, checks: o.checks,
+        have: o.have, missing: o.missing, resume: o.resume, copies: o.copies,
       }))}
     />
   );
