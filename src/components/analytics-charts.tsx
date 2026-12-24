@@ -31,6 +31,8 @@ type Props = {
   week: { start: string; current: Record<string, number>; previous: Record<string, number> };
   goals: WeeklyGoals;
   discovered: Record<string, number>;
+  /** What gets callbacks, and the experiments, rendered on the server. */
+  conversion: React.ReactNode;
   /** "Why am I not getting shortlisted?" and the effect of each platform, rendered on the server. */
   shortlist: React.ReactNode;
 };
@@ -88,12 +90,6 @@ export function AnalyticsCharts(p: Props) {
     [p.apps],
   );
   const stacks = useMemo(() => group(p.apps, (a) => a.tech_stack).slice(0, 12), [p.apps]);
-
-  const bestPlatform = [...platforms].filter((x) => x.n >= 3)
-    .sort((x, y) => y.interviews - x.interviews || pctNum(y.interviews, y.n) - pctNum(x.interviews, x.n))[0];
-  const bestRole = [...families].filter((f) => f.n >= 3).sort((x, y) => pctNum(y.callbacks, y.n) - pctNum(x.callbacks, x.n))[0];
-  const backend = families.find((f) => f.label === "Backend");
-  const fullstack = families.find((f) => f.label === "Full Stack");
 
   const steps = [
     { key: "tracked", label: "Tracked" },
@@ -163,6 +159,8 @@ export function AnalyticsCharts(p: Props) {
         ))}
       </div>
 
+      {p.conversion}
+
       {p.shortlist}
 
       <Card
@@ -220,35 +218,6 @@ export function AnalyticsCharts(p: Props) {
           </div>
         </Card>
       </div>
-
-      <section>
-        <h2 className="mb-3 text-sm font-medium text-muted-foreground">Your questions, answered</h2>
-        <div className="grid gap-3 md:grid-cols-3 [&>*]:min-w-0">
-          <Answer
-            q="Which platform gives me the most interview calls?"
-            a={bestPlatform ? bestPlatform.label : "Not enough data"}
-            d={bestPlatform ? `${bestPlatform.interviews} interviews from ${bestPlatform.n} applications (${pct(bestPlatform.interviews, bestPlatform.n)})` : "Needs 3+ applications on one platform"}
-          />
-          {p.track === "software" && backend && fullstack ? (
-            <Answer
-              q="Are backend roles getting more responses than full stack?"
-              a={pctNum(backend.callbacks, backend.n) >= pctNum(fullstack.callbacks, fullstack.n) ? "Yes, backend leads" : "No, full stack leads"}
-              d={`Backend ${pct(backend.callbacks, backend.n)} callbacks (${backend.n} apps) vs full stack ${pct(fullstack.callbacks, fullstack.n)} (${fullstack.n})`}
-            />
-          ) : (
-            <Answer
-              q="Which role category gets the most callbacks?"
-              a={bestRole ? bestRole.label : "Not enough data"}
-              d={bestRole ? `${pct(bestRole.callbacks, bestRole.n)} callback rate across ${bestRole.n} applications` : "Set role categories on 3+ applications to compare"}
-            />
-          )}
-          <Answer
-            q="What share of applications lead to an assessment?"
-            a={pct(funnel.assessment, funnel.applied)}
-            d={`${funnel.assessment} reached an assessment · ${funnel.technical} reached a ${track.coreRoundLabel.toLowerCase()}`}
-          />
-        </div>
-      </section>
 
       <Card title="Platform performance" subtitle="Callbacks and interviews by where you applied">
         <div className="h-60">
@@ -451,16 +420,6 @@ function Kpi({ label, value, hint, className }: { label: string; value: string; 
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <p className="mt-2 text-2xl font-semibold tabular-nums">{value}</p>
       <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-    </div>
-  );
-}
-
-function Answer({ q, a, d }: { q: string; a: string; d: string }) {
-  return (
-    <div className="surface rounded-xl border border-border p-4">
-      <p className="text-xs text-muted-foreground">{q}</p>
-      <p className="mt-2 font-semibold">{a}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{d}</p>
     </div>
   );
 }

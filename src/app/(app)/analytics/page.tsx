@@ -1,4 +1,6 @@
 import { AnalyticsCharts } from "@/components/analytics-charts";
+import { ConversionReportCard } from "@/components/conversion-report";
+import { Experiments } from "@/components/experiments-view";
 import { PlatformReportCard } from "@/components/platform-report";
 import { PremiumGate } from "@/components/premium";
 import { ShortlistReportCard } from "@/components/shortlist-report";
@@ -35,6 +37,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
     <AnalyticsCharts
       {...a}
       goals={goals}
+      conversion={<><ConversionReportCard report={report.conversion} /><Experiments report={report.experiments} /></>}
       shortlist={<><ShortlistReportCard report={report.shortlist} /><PlatformReportCard report={report.platforms} /></>}
       discovered={Object.fromEntries(portals.map((p) => [p.name, p.jobs_discovered]))}
     />

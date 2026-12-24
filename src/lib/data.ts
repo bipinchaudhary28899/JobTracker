@@ -3,6 +3,9 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { withUser, type Tx } from "@/db";
 import { applications, portals, resumeVersions, users } from "@/db/schema";
 import { ACTIVE, INTERVIEWED, RESPONDED, SUBMITTED } from "@/lib/constants";
+import { analyseConversion } from "@/lib/conversion";
+import { analyseExperiments } from "@/lib/experiments";
+import { groupOptions, readExperiments } from "@/lib/experiments-server";
 import { analysePlatforms, type Outreach } from "@/lib/platforms";
 import { analyseShortlisting, type ShortlistApp } from "@/lib/shortlist";
 import { CORE_ROUNDS, getTrack } from "@/lib/tracks";
@@ -218,13 +221,15 @@ export async function getDayActivities(userId: string, day: string) {
 
 export async function listApplications(userId: string) {
   return withUser(userId, async (tx) => {
+    const groups = new Map((await tx.execute<{ id: string; arm: string }>(sql`
+      select application_id as id, arm_id as arm from experiment_applications`)).rows.map((x) => [x.id, x.arm]));
     const rows = await tx
       .select({ app: applications, portalName: portals.name, resumeName: resumeVersions.name })
       .from(applications)
       .leftJoin(portals, eq(portals.id, applications.portalId))
       .leftJoin(resumeVersions, eq(resumeVersions.id, applications.resumeVersionId))
       .orderBy(desc(applications.dateApplied), desc(applications.createdAt));
-    return rows.map((r) => ({ ...r.app, portalName: r.portalName, resumeName: r.resumeName }));
+    return rows.map((r) => ({ ...r.app, portalName: r.portalName, resumeName: r.resumeName, experimentGroupId: groups.get(r.app.id) ?? null }));
   });
 }
 
@@ -238,7 +243,7 @@ export async function getFormOptions(userId: string) {
       .select({ id: resumeVersions.id, name: resumeVersions.name })
       .from(resumeVersions)
       .orderBy(asc(resumeVersions.name));
-    return { portals: ps, resumes: rs };
+    return { portals: ps, resumes: rs, groups: await groupOptions(tx) };
   });
 }
 
@@ -455,7 +460,8 @@ export async function getAnalytics(userId: string, range: Range = "6m", by: Gran
 }
 
 /**
- * Why applications aren't being shortlisted, and how LinkedIn, Naukri and the other platforms are affecting it.
+ * What brings callbacks, how the student's experiments are going, why applications aren't being shortlisted, and how
+ * LinkedIn, Naukri and the other platforms are affecting it.
  * Uses every application, not a date range: callbacks are rare.
  */
 export async function getShortlistReport(userId: string) {
@@ -478,6 +484,7 @@ export async function getShortlistReport(userId: string) {
                substring(a.notes from '(?i)posted:? (?:on )?(?:the )?(?:same day|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2} [a-z]{3})') as "postedNote",
                a.experience_min::float as "experienceMin", a.experience_max::float as "experienceMax",
                a.salary_max_lpa::float as "salaryMaxLpa", a.tech_stack as "techStack", v.name as resume,
+               a.job_level as "jobLevel", (select x.arm_id from experiment_applications x where x.application_id = a.id) as "armId",
                exists(select 1 from referrals f where f.application_id = a.id and (f.status = 'referred' or f.referral_link is not null)) as referred,
                exists(select 1 from activities t where t.application_id = a.id and t.type = 'followed_up'
                       and t.occurred_at < coalesce(e.called_back_at, now())) as "followedUp"
@@ -529,6 +536,8 @@ export async function getShortlistReport(userId: string) {
         experienceYears: me?.years ?? null, expectedCtcLpa: me?.ctc ?? null, skills: me?.skills ?? [],
         resumeText: latest.tex, resumesStored: latest.stored, resumesDistinct: latest.distinct_texts,
       }, p.today),
+      conversion: analyseConversion(apps, p.track, p.today),
+      experiments: analyseExperiments(await readExperiments(tx), apps, p.today),
       platforms: analysePlatforms(apps, { ...people, habits, watched }, p.today),
     };
   });

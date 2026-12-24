@@ -42,6 +42,10 @@ export type ShortlistApp = {
   techStack: string[];
   resume: string | null;
   referred: boolean;
+  /** The level picked on the application, when there is one. */
+  jobLevel?: string | null;
+  /** The experiment group it belongs to (migration 024). */
+  armId?: string | null;
 };
 
 export type ShortlistMe = {
@@ -145,7 +149,7 @@ export function postingAge(a: PostingFields): number | null {
 }
 
 /** "Node.js", "NodeJS" and "node" are one skill. */
-const skillKey = (s: string) => {
+export const skillKey = (s: string) => {
   const k = s.toLowerCase().replace(/[\s.\-_/]/g, "");
   return k.length > 4 && k.endsWith("js") ? k.slice(0, -2) : k;
 };
@@ -201,6 +205,7 @@ export function validateRecords(all: ShortlistApp[], today: string): { apps: Sho
       first.rejected ||= a.rejected;
       first.referred ||= a.referred;
       first.followedUp ||= a.followedUp;
+      first.armId ??= a.armId;
       continue;
     }
     if (key) seen.set(key, a);
@@ -244,7 +249,7 @@ export const group = (label: string, apps: ShortlistApp[]): Group => ({ label, n
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** How often luck alone would give this gap. Picking the best of several groups gives luck several tries. */
-const luck = (worse: Group, better: Group, tries: number) => Math.min(1, chanceOfGap(worse, better) * tries);
+export const luck = (worse: Group, better: Group, tries: number) => Math.min(1, chanceOfGap(worse, better) * tries);
 
 export const luckText = (worse: Group, better: Group, tries = 1) =>
   `With so few callbacks, luck alone would give a gap this big about ${Math.max(5, Math.round(luck(worse, better, tries) * 20) * 5)}% of the time.`;
@@ -337,10 +342,10 @@ function timing(apps: ShortlistApp[]): Cause {
   });
 }
 
-const wordIn = (text: string, word: string) =>
+export const wordIn = (text: string, word: string) =>
   new RegExp(`(^|[^a-z0-9])${word.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(text.toLowerCase());
 // Skill names that are also everyday words in job titles.
-const AMBIGUOUS = new Set(["go", "express", "swift", "excel"]);
+export const AMBIGUOUS = new Set(["go", "express", "swift", "excel"]);
 
 function skills(apps: ShortlistApp[], me: ShortlistMe): Cause {
   const listed = apps.filter((a) => a.techStack.length > 0);

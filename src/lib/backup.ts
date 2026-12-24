@@ -26,6 +26,13 @@ export async function buildBackup(userId: string) {
     const acts = await tx.select().from(activities).orderBy(asc(activities.occurredAt));
     const states = await tx.select().from(notificationStates);
     const [profile] = await tx.select().from(candidateProfiles);
+    const experiments = (await tx.execute<{ createdAt: string } & Record<string, unknown>>(sql`
+      select e.name, e.target, e.status, to_char(e.started_on, 'YYYY-MM-DD') as "startedOn", to_char(e.ended_on, 'YYYY-MM-DD') as "endedOn",
+             e.conclusion, e.created_at as "createdAt",
+             (select json_agg(json_build_object('label', g.label, 'details', g.details, 'applicationIds',
+                       coalesce((select json_agg(x.application_id) from experiment_applications x where x.arm_id = g.id), '[]'::json)) order by g.position)
+              from experiment_arms g where g.experiment_id = e.id) as groups
+      from experiments e order by e.created_at`)).rows;
     return {
       app: "jobtracker",
       version: BACKUP_VERSION,
@@ -77,6 +84,7 @@ export async function buildBackup(userId: string) {
         key: s.key, readAt: iso(s.readAt), dismissedAt: iso(s.dismissedAt), snoozedUntil: iso(s.snoozedUntil),
       })),
       candidateProfile: profile ? profileFromRow(profile) : null,
+      experiments: experiments.map((e) => ({ ...e, createdAt: new Date(e.createdAt).toISOString() })),
     };
   });
 }
@@ -154,6 +162,23 @@ export async function restoreBackup(userId: string, b: Backup) {
     await insertChunked([...states.entries()], 1000, (chunk) => tx.insert(notificationStates).values(chunk.map(([key, s]) => ({
       key, readAt: atOrNull(s.readAt), dismissedAt: atOrNull(s.dismissedAt), snoozedUntil: atOrNull(s.snoozedUntil),
     }))));
+
+    // Deleting the applications emptied the groups. A backup from before experiments leaves the experiments themselves alone.
+    if (b.experiments) {
+      await tx.execute(sql`delete from experiments where ${me}`);
+      for (const e of b.experiments) {
+        const made = await tx.execute<{ id: string }>(sql`
+          insert into experiments (name, target, status, started_on, ended_on, conclusion, created_at)
+          values (${e.name}, ${e.target}, ${e.status}, ${e.startedOn}, ${e.endedOn}, ${e.conclusion}, ${e.createdAt}) returning id`);
+        for (const [i, g] of e.groups.entries()) {
+          const arm = await tx.execute<{ id: string }>(sql`
+            insert into experiment_arms (experiment_id, label, details, position) values (${made.rows[0].id}, ${g.label}, ${g.details}, ${i}) returning id`);
+          await insertChunked(g.applicationIds, 500, (chunk) => tx.execute(sql`
+            insert into experiment_applications (application_id, arm_id)
+            values ${sql.join(chunk.map((a) => sql`(${ids.get(a)!}, ${arm.rows[0].id})`), sql`, `)}`));
+        }
+      }
+    }
 
     // Older backups have no profile: leave the current one alone. A backup taken before
     // the profile was filled in (null) clears it, like every other table.

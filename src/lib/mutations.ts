@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withUser, type Tx } from "@/db";
 import { applications, portals } from "@/db/schema";
+import { assignGroup } from "@/lib/experiments-server";
 import { ACTIVITY_KEYS, EMPLOYMENT_TYPES, JOB_LEVELS, OUTCOME_KEYS, ROUND_KEYS, STATUS_KEYS, SUBMITTED, WORK_MODES, roundMeta, type StatusKey } from "@/lib/constants";
 
 // Writes that both the signed-in app (server actions in actions.ts) and the AI connector
@@ -126,6 +127,8 @@ export async function autoActivity(
 
 /**
  * Creates (id null) or replaces an application. Throws ZodError on invalid input.
+ * experimentGroupId puts it in an experiment group ("" takes it out). Unlike the other fields, leaving it out
+ * changes nothing, so an app from before experiments can't clear it.
  * newId is the id the Add form picked for a new application: when the connection drops after the
  * save but before the reply, trying again finds that id and updates it instead of adding a second one.
  */
@@ -134,6 +137,7 @@ export async function saveApplicationFor(
 ): Promise<string> {
   let id = existingId;
   const v = ApplicationSchema.parse(input);
+  const armId = "experimentGroupId" in input ? optUuid.parse(input.experimentGroupId) ?? null : undefined;
   const newId = await withUser(userId, async (tx) => {
     const t = await today(tx);
     const row = toRow(v);
@@ -156,13 +160,17 @@ export async function saveApplicationFor(
           applicationId: created.id, portalId: row.portalId,
         });
       }
-      if (created) return created.id;
+      if (created) {
+        if (armId) await assignGroup(tx, created.id, armId);
+        return created.id;
+      }
     }
     if (!id) throw new Error("Not found");
 
     const [before] = await tx.select({ status: applications.status }).from(applications).where(eq(applications.id, id));
     if (!before) throw new Error("Not found");
     await tx.update(applications).set(row).where(eq(applications.id, id));
+    if (armId !== undefined) await assignGroup(tx, id, armId);
     await statusSideEffects(tx, id, before.status as StatusKey, v.status, v.company, v.title, row.portalId);
     if (before.status !== "applied") await applyDefaultFollowUp(tx, id);
     return id;

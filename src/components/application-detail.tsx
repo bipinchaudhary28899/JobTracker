@@ -25,7 +25,7 @@ import { useQuickActions } from "@/components/quick-actions";
 import { cn } from "@/lib/utils";
 import { safe } from "@/lib/safe-call";
 
-type App = Application & { portalName: string | null; resumeName: string | null };
+type App = Application & { portalName: string | null; resumeName: string | null; experimentGroupId: string | null };
 type Detail = NonNullable<Awaited<ReturnType<typeof fetchApplicationDetail>>>;
 type Round = Detail["rounds"][number];
 
@@ -50,6 +50,8 @@ export function ApplicationDetail({
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loading, start] = useTransition();
   const [roundForm, setRoundForm] = useState<{ round: Round | null } | null>(null);
+  const { options } = useQuickActions();
+  const group = options.groups.find((g) => g.id === app?.experimentGroupId);
   const appId = app?.id;
 
   const load = useCallback(() => {
@@ -110,6 +112,7 @@ export function ApplicationDetail({
               <Item label="Salary">{app.salaryMinLpa || app.salaryMaxLpa ? `${app.salaryMinLpa ?? "?"}–${app.salaryMaxLpa ?? "?"} LPA` : "—"}</Item>
               <Item label="Experience">{app.experienceMin != null || app.experienceMax != null ? `${app.experienceMin ?? "?"}–${app.experienceMax ?? "?"} yrs` : "—"}</Item>
               <Item label="Resume sent">{app.resumeName ?? "—"}</Item>
+              {group && <Item label="Experiment">{group.label}</Item>}
               <Item label="Next follow-up">{fmtDate(app.nextFollowUp)}</Item>
             </dl>
             {app.techStack.length > 0 && (
