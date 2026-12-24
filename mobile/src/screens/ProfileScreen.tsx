@@ -3,11 +3,11 @@ import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { useState } from "react";
 import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, apiUrl, errorMessage, getServerUrl, privacyNoticeUrl, getToken, type Achievements, type ProfileAnswer, type ProfileOverview } from "../api";
 import { useAuth } from "../auth";
+import { UpdateLink } from "../components/AppUpdate";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
-import { useTabBarSpace } from "../components/TabBar";
 import { TopBadges } from "../components/TopBadges";
 import { Text } from "../components/Typography";
 import { Button, Chip, ErrorBox, Field, Muted, Sheet, useToast } from "../components/ui";
@@ -46,7 +46,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 export function ProfileScreen() {
   const nav = useNav();
   const toast = useToast();
-  const bottom = useTabBarSpace();
+  const insets = useSafeAreaInsets();
   const { me, signOut, deleteAccount } = useAuth();
   const [exporting, setExporting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -132,7 +132,7 @@ export function ProfileScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={[]}>
       <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 20, paddingBottom: bottom }}
+        contentContainerStyle={{ padding: 16, gap: 20, paddingBottom: insets.bottom + 32 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.primary} colors={[C.primary]} />}
       >
         <View style={st.heroCard}>
@@ -266,6 +266,7 @@ export function ProfileScreen() {
         <View style={{ alignItems: "center", gap: 2, marginTop: 4 }}>
           <Text style={{ color: C.muted, fontSize: 12, fontWeight: "600" }}>JobTracker {version}</Text>
           <Muted style={{ fontSize: 11, color: C.faint }}>Manifest Your Next Job.</Muted>
+          <UpdateLink />
         </View>
       </ScrollView>
 

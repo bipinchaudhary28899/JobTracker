@@ -4,6 +4,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, type Dashboard, type Notifications, type ProfileOverview } from "../api";
 import { questionChecklist } from "../application-questions";
+import { UpdateCard } from "../components/AppUpdate";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { Heatmap } from "../components/Heatmap";
 import { useTabBarSpace } from "../components/TabBar";
@@ -104,6 +105,8 @@ export function DashboardScreen() {
           <IconButton icon="calendar" label="Calendar" onPress={() => nav.navigate("Calendar")} />
           <IconButton icon="reminder" label="Inbox" badge={inbox?.unread} onPress={() => nav.navigate("Inbox")} />
         </View>
+
+        <UpdateCard />
 
         {questions && questions.answered < questions.total && !questionsLater ? (
           <Card style={{ gap: 8, borderColor: C.primary + "55" }}>

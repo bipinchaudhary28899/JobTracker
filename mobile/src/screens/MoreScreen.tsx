@@ -5,6 +5,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { getServerUrl } from "../api";
 import { useAuth } from "../auth";
+import { UpdateLink } from "../components/AppUpdate";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { useTabBarSpace } from "../components/TabBar";
 import { Text } from "../components/Typography";
@@ -96,6 +97,7 @@ export function MoreScreen() {
         <View style={{ alignItems: "center", gap: 2 }}>
           <Text style={{ color: C.muted, fontSize: 12, fontWeight: "600" }}>JobTracker {version}</Text>
           <Muted style={{ fontSize: 11, color: C.faint }}>Manifest Your Next Job.</Muted>
+          <UpdateLink />
         </View>
       </ScrollView>
     </SafeAreaView>

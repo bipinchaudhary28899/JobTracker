@@ -535,6 +535,10 @@ Release builds are signed with an upload key kept outside the repo and minified 
 as a GitHub release with the asset named `jobtracker.apk` (bump the version in `app.json` first), e.g.
 `gh release create v1.3.0 path/to/jobtracker.apk`. Settings always links to the latest release.
 
+The app tells people about it too: Home shows a notice when `GET /api/v1/app-version` (public) names a newer version than
+the one installed (`mobile/src/components/AppUpdate.tsx`). The server reads that version from the release's tag, within the
+hour, so the tag must be `v` plus the version in `app.json`.
+
 ## iPhone and iPad
 
 Apple only allows installable files through the App Store or TestFlight (a paid developer account), so iPhones
