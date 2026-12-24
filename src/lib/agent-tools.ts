@@ -11,6 +11,7 @@ import { CONTACT_RELATIONS, REFERRAL_STATUSES } from "@/lib/contact-types";
 import { appendContactNote, getContact, listContacts, saveContact } from "@/lib/contacts";
 import { getApplicationDetail, listApplications } from "@/lib/data";
 import { applicationPortalName, matchPortal } from "@/lib/import-map";
+import { getInterviews } from "@/lib/interviews";
 import { logActivityFor, saveApplicationFor, saveRoundFor, setApplicationStatusFor } from "@/lib/mutations";
 import { linkOpeningToApplication, listOpenings, refreshOpenings, setOpeningStatus } from "@/lib/openings";
 import { getCandidateProfile, getProfileOverview, updateCandidateProfile } from "@/lib/profile";
@@ -111,6 +112,18 @@ async function portalFor(userId: string, platform: string | undefined, company: 
 
 const optionalText = (max: number, description: string) => z.string().max(max).optional().describe(description);
 const lpa = (description: string) => z.number().min(0).max(1000).optional().describe(description);
+
+// Interview details shared by log_round and update_round.
+const RoundExtras = {
+  interviewerName: z.string().max(200).nullable().optional().describe("Who interviewed them (several names are fine)"),
+  interviewerRole: z.string().max(200).nullable().optional().describe("The interviewer's job title"),
+  interviewerLinkedin: z.url().max(2000).nullable().optional(),
+  interviewerNotes: z.string().max(5000).nullable().optional().describe("The interviewer's style, what they cared about"),
+  questionLog: z.array(z.object({
+    question: z.string().min(1).max(2000), topic: z.string().max(60).nullable().optional(),
+    result: z.enum(["solved", "partial", "missed"]).nullable().optional(), notes: z.string().max(2000).nullable().optional(),
+  })).max(100).optional().describe("Every question asked, one entry each, with its topic and how the answer went. Replaces `questions`, so send the full list. Only set result from what the user said; leave it out if unknown."),
+};
 
 const ProfileFields = z.object({
   headline: z.string().max(160).nullable().optional(),
@@ -431,6 +444,16 @@ export const TOOLS: Tool[] = [
     run: async (agent, args) => ({ data: await upcoming(agent.userId, (args.days as number | undefined) ?? 7) }),
   },
   {
+    name: "get_interview_insights",
+    title: "Interview insights",
+    description:
+      "What the user's interviews show as a whole: weak topics to work on first and why, topics that keep coming up, results per round type, and every question asked with its topic and result. Good for 'what should I study?' or 'what do they usually ask?'. An 'early' topic rests on very little evidence: say so.",
+    scope: "read",
+    input: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent) => ({ data: (await getInterviews(agent.userId)).report }),
+  },
+  {
     name: "log_round",
     title: "Add an interview round",
     description:
@@ -448,6 +471,7 @@ export const TOOLS: Tool[] = [
       performanceNotes: optionalText(5000, "How it went"),
       feedback: optionalText(5000, "Feedback received"),
       nextSteps: optionalText(5000, "What happens next"),
+      ...RoundExtras,
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     run: async (agent, args) => {
@@ -477,6 +501,7 @@ export const TOOLS: Tool[] = [
       performanceNotes: z.string().max(5000).nullable().optional(),
       feedback: z.string().max(5000).nullable().optional(),
       nextSteps: z.string().max(5000).nullable().optional(),
+      ...RoundExtras,
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     run: async (agent, args) => {

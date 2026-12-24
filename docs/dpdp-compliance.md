@@ -13,7 +13,7 @@ This is an engineering checklist, not legal advice. Have a lawyer read the notic
 
 - **Data Fiduciary**: whoever runs this deployment (set `PRIVACY_OPERATOR_NAME`). Not a Significant
   Data Fiduciary, so no DPO, impact assessment or audit is needed unless the government notifies otherwise.
-- **Data Principals**: students with accounts, and people whose details students save (recruiters).
+- **Data Principals**: students with accounts, and people whose details students save (recruiters, interviewers).
 - **Data Processors**: Supabase (database, Tokyo), Vercel (hosting, mainly US), Google (only for
   Google sign-in), and the AI apps a student connects.
 

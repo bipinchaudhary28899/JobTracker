@@ -4,6 +4,7 @@ import { z } from "zod";
 import { withUser, type Tx } from "@/db";
 import { applications, portals } from "@/db/schema";
 import { ACTIVITY_KEYS, EMPLOYMENT_TYPES, JOB_LEVELS, OUTCOME_KEYS, ROUND_KEYS, STATUS_KEYS, SUBMITTED, WORK_MODES, roundMeta, type StatusKey } from "@/lib/constants";
+import { type AskedQuestion, MAX_TEXT, questionsText, QuestionLogSchema, syncQuestions } from "@/lib/interview-questions";
 
 // Writes that both the signed-in app (server actions in actions.ts) and the AI connector
 // (/api/mcp) perform. Every function takes the student's id explicitly and runs inside
@@ -273,11 +274,26 @@ export const RoundSchema = z.object({
     (v) => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : v),
     z.array(z.string().max(60)).max(30).default([]),
   ),
-  questions: optText,
+  questions: z.preprocess(blank, z.string().trim().max(MAX_TEXT).optional()),
   performanceNotes: optText,
   feedback: optText,
   nextSteps: optText,
+  interviewerName: z.preprocess(blank, z.string().trim().max(200).optional()),
+  interviewerRole: z.preprocess(blank, z.string().trim().max(200).optional()),
+  interviewerLinkedin: optUrl,
+  interviewerNotes: optText,
+  /** Questions with topic and result. Sent as JSON text by forms. When present it replaces `questions`. */
+  questionLog: z.preprocess((v) => {
+    if (typeof v !== "string") return v ?? undefined;
+    try { return v ? JSON.parse(v) : undefined; } catch { return v; }
+  }, QuestionLogSchema.optional()),
 });
+
+// Added after the first phone app shipped: a client that doesn't send one of these leaves it as it is.
+const INTERVIEWER_COLUMNS = {
+  interviewerName: sql`interviewer_name`, interviewerRole: sql`interviewer_role`,
+  interviewerLinkedin: sql`interviewer_linkedin`, interviewerNotes: sql`interviewer_notes`,
+} as const;
 
 /**
  * Adds (id null) or updates an interview round of one of the student's applications. Moves the
@@ -292,17 +308,25 @@ export async function saveRoundFor(userId: string, id: string | null, applicatio
     if (!app) throw new Error("Not found");
     const tz = (await today(tx)).tz;
     const at = v.scheduledAt ? sql`(${v.scheduledAt}::timestamp at time zone ${tz})` : sql`null`;
+    const prev = id
+      ? (await tx.execute<{ outcome: string; question_log: AskedQuestion[] }>(sql`
+          select outcome, question_log from interview_rounds where id = ${id} and application_id = ${applicationId} for update`)).rows[0]
+      : undefined;
+    if (id && !prev) throw new Error("Not found");
+    const log = v.questionLog ?? syncQuestions(v.questions, prev?.question_log);
+    const questions = v.questionLog ? questionsText(v.questionLog) : v.questions ?? null;
+    const interviewer = (Object.keys(INTERVIEWER_COLUMNS) as (keyof typeof INTERVIEWER_COLUMNS)[])
+      .filter((k) => k in input).map((k) => sql`, ${INTERVIEWER_COLUMNS[k]} = ${v[k] ?? null}`);
     const values = sql`
       round_type = ${v.roundType}, title = ${v.title ?? null}, scheduled_at = ${at}, outcome = ${v.outcome},
-      difficulty = ${v.difficulty ?? null}, topics = ${textArray(v.topics)}, questions = ${v.questions ?? null},
-      performance_notes = ${v.performanceNotes ?? null}, feedback = ${v.feedback ?? null}, next_steps = ${v.nextSteps ?? null}`;
+      difficulty = ${v.difficulty ?? null}, topics = ${textArray(v.topics)}, questions = ${questions},
+      question_log = ${JSON.stringify(log)}::jsonb,
+      performance_notes = ${v.performanceNotes ?? null}, feedback = ${v.feedback ?? null}, next_steps = ${v.nextSteps ?? null}
+      ${sql.join(interviewer, sql``)}`;
 
     let roundId = id;
-    let wasDone = false;
+    const wasDone = !!prev && ["completed", "passed", "failed"].includes(prev.outcome);
     if (id) {
-      const prev = await tx.execute<{ outcome: string }>(sql`select outcome from interview_rounds where id = ${id} and application_id = ${applicationId}`);
-      if (!prev.rows[0]) throw new Error("Not found");
-      wasDone = ["completed", "passed", "failed"].includes(prev.rows[0].outcome);
       await tx.execute(sql`update interview_rounds set ${values} where id = ${id}`);
     } else {
       const r = await tx.execute<{ id: string }>(sql`

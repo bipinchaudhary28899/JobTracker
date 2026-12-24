@@ -6,6 +6,7 @@ import {
 } from "./constants";
 import { ReminderSettingsSchema } from "./reminder-settings";
 import { CandidateProfileSchema } from "./candidate-profile";
+import { QuestionLogSchema } from "./interview-questions";
 import { TALK_KEYS } from "./salary";
 import { TRACK_KEYS } from "./tracks";
 
@@ -84,6 +85,12 @@ const InterviewRound = z.object({
   performanceNotes: optText(50_000),
   feedback: optText(50_000),
   nextSteps: optText(50_000),
+  // Missing from backups made before these were added.
+  interviewerName: optText(200).optional(),
+  interviewerRole: optText(200).optional(),
+  interviewerLinkedin: optText(2000).optional(),
+  interviewerNotes: optText(5000).optional(),
+  questionLog: QuestionLogSchema.optional(),
   createdAt: ts,
 });
 
