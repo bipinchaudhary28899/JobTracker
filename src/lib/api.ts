@@ -48,6 +48,7 @@ export function toFormData(body: Record<string, unknown>) {
     if (v === undefined || v === null) continue;
     if (Array.isArray(v)) {
       if (k === "counted") v.forEach((x) => fd.append(k, String(x)));
+      else if (k === "questionLog") fd.set(k, JSON.stringify(v));
       else fd.set(k, v.join(","));
     } else fd.set(k, String(v));
   }

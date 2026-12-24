@@ -10,6 +10,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { AskedQuestion } from "@/lib/interview-questions";
 
 // Mirrors db/migrations/*.sql (the SQL files are the source of truth, they
 // also define row-level security, triggers and the auth functions).
@@ -193,6 +194,11 @@ export const interviewRounds = pgTable("interview_rounds", {
   performanceNotes: text("performance_notes"),
   feedback: text("feedback"),
   nextSteps: text("next_steps"),
+  interviewerName: text("interviewer_name"),
+  interviewerRole: text("interviewer_role"),
+  interviewerLinkedin: text("interviewer_linkedin"),
+  interviewerNotes: text("interviewer_notes"),
+  questionLog: jsonb("question_log").$type<AskedQuestion[]>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

@@ -3,6 +3,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { withUser, type Tx } from "@/db";
 import { applications, portals, resumeVersions, users } from "@/db/schema";
 import { ACTIVE, INTERVIEWED, RESPONDED, SUBMITTED } from "@/lib/constants";
+import type { AskedQuestion } from "@/lib/interview-questions";
 import { analysePlatforms, type Outreach } from "@/lib/platforms";
 import { analyseShortlisting, type ShortlistApp } from "@/lib/shortlist";
 import { CORE_ROUNDS, getTrack } from "@/lib/tracks";
@@ -541,10 +542,12 @@ export async function getApplicationDetail(userId: string, applicationId: string
       await tx.execute<{
         id: string; round_type: string; title: string | null; scheduled_at: string | null; outcome: string;
         difficulty: number | null; topics: string[]; questions: string | null; performance_notes: string | null;
-        feedback: string | null; next_steps: string | null;
+        feedback: string | null; next_steps: string | null; interviewer_name: string | null; interviewer_role: string | null;
+        interviewer_linkedin: string | null; interviewer_notes: string | null; question_log: AskedQuestion[];
       }>(sql`
         select id, round_type, title, scheduled_at, outcome, difficulty, topics, questions,
-               performance_notes, feedback, next_steps
+               performance_notes, feedback, next_steps,
+               interviewer_name, interviewer_role, interviewer_linkedin, interviewer_notes, question_log
         from interview_rounds where application_id = ${applicationId}
         order by coalesce(scheduled_at, created_at)`)
     ).rows;

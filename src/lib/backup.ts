@@ -63,6 +63,8 @@ export async function buildBackup(userId: string) {
         id: r.id, applicationId: r.applicationId, roundType: r.roundType, title: r.title, scheduledAt: iso(r.scheduledAt),
         outcome: r.outcome, difficulty: r.difficulty, topics: r.topics, questions: r.questions,
         performanceNotes: r.performanceNotes, feedback: r.feedback, nextSteps: r.nextSteps,
+        interviewerName: r.interviewerName, interviewerRole: r.interviewerRole, interviewerLinkedin: r.interviewerLinkedin,
+        interviewerNotes: r.interviewerNotes, questionLog: r.questionLog,
         createdAt: iso(r.createdAt), updatedAt: iso(r.updatedAt),
       })),
       statusEvents: events.map((e) => ({
@@ -142,6 +144,8 @@ export async function restoreBackup(userId: string, b: Backup) {
       id: fresh(r.id), applicationId: ids.get(r.applicationId)!, roundType: r.roundType, title: r.title,
       scheduledAt: atOrNull(r.scheduledAt), outcome: r.outcome, difficulty: r.difficulty, topics: r.topics,
       questions: r.questions, performanceNotes: r.performanceNotes, feedback: r.feedback, nextSteps: r.nextSteps,
+      interviewerName: r.interviewerName, interviewerRole: r.interviewerRole, interviewerLinkedin: r.interviewerLinkedin,
+      interviewerNotes: r.interviewerNotes, questionLog: r.questionLog,
       createdAt: at(r.createdAt),
     }))));
     await insertChunked(b.activities, 1000, (chunk) => tx.insert(activities).values(chunk.map((a) => ({
