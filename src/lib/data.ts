@@ -478,7 +478,9 @@ export async function getShortlistReport(userId: string) {
         left join ever e on e.application_id = a.id
         left join portals pt on pt.id = a.portal_id
         left join resume_versions v on v.id = a.resume_version_id
-        where a.status in (${inList(SUBMITTED)}) and a.status <> 'withdrawn' and a.date_applied is not null`)
+        where a.status in (${inList(SUBMITTED)}) and a.date_applied is not null
+          -- Withdrawn before any reply says nothing about shortlisting; withdrawn after one still counts as a callback.
+          and (a.status <> 'withdrawn' or coalesce(e.callback, false))`)
     ).rows;
     const [me] = (
       await tx.execute<{ years: number | null; ctc: number | null; skills: string[]; location: string | null }>(sql`
