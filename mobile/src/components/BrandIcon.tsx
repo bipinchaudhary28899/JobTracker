@@ -45,6 +45,9 @@ const BODY = {
   download: `<path d="M9.5 2.5V12M5.5 8L9.5 12L13.5 8M3 16H16"/>`,
   profile: `<circle cx="9.5" cy="6.5" r="3.5"/><path d="M3 16.5C3.6 13 6.1 11 9.5 11C12.9 11 15.4 13 16 16.5Z"/>`,
   copy: `<path d="M7 7H16V16H7ZM4 12V4H12"/>`,
+  alert: `<path d="M9.5 3L16.8 15.8H2.2ZM9.5 8V10.4M9.5 13H9.51"/>`,
+  info: `<circle cx="9.5" cy="9.5" r="6.5"/><path d="M9.5 9.6V12.4M9.5 6.6H9.51"/>`,
+  help: `<circle cx="9.5" cy="9.5" r="6.5"/><path d="M7.6 7.5A1.95 1.95 0 0 1 11.4 8.2C11.4 9.4 9.5 9.6 9.5 10.3M9.5 12.7H9.51"/>`,
 } as const;
 
 export type IconName = keyof typeof BODY;
