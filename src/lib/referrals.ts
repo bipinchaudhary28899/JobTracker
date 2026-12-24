@@ -278,6 +278,7 @@ export type ReferPage = {
   intro: string;
   /** Short profile headline for the banner ("Full-Stack Software Engineer · 4+ yrs · …"). */
   headline?: string | null;
+  /** Unlike the rest of the page, these follow the profile (see syncReferPageLinks). */
   links: { linkedin: string | null; resume: string | null };
   /** Open applications (a referrer can pick the exact one). */
   jobs: { key: string; company: string; role: string; jobRef: string | null }[];

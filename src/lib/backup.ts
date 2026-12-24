@@ -7,7 +7,7 @@ import {
 } from "@/db/schema";
 import { BACKUP_VERSION, type Backup } from "@/lib/backup-schema";
 import { reminderColumns, reminderSettingsOf } from "@/lib/reminder-settings";
-import { profileFromRow } from "@/lib/profile";
+import { profileFromRow, syncReferPageLinks } from "@/lib/profile";
 
 // Full-account backup and restore. Portal passwords (and their ciphertext) are
 // never exported: the Drizzle portals table doesn't even map that column.
@@ -164,6 +164,7 @@ export async function restoreBackup(userId: string, b: Backup) {
     } else if (b.candidateProfile === null) {
       await tx.execute(sql`delete from candidate_profiles where ${me}`);
     }
+    await syncReferPageLinks(tx);
 
     const st = b.settings;
     await tx.update(users).set({

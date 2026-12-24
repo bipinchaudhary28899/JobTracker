@@ -111,6 +111,24 @@ export async function updateCandidateProfile(userId: string, patch: ProfilePatch
     await tx.insert(candidateProfiles)
       .values({ userId, ...next, updatedAt: new Date() })
       .onConflictDoUpdate({ target: candidateProfiles.userId, set: { ...next, updatedAt: new Date() } });
+    if ("linkedinUrl" in fields || "resumeUrl" in fields) await syncReferPageLinks(tx);
     return next;
   });
+}
+
+/**
+ * Public "Refer me" pages carry a copy of the profile's LinkedIn and resume links. Run this in the same
+ * transaction as a profile change, so pages that are still open never send people to an old resume.
+ * (max() gives one row even when there is no profile, which clears the links.)
+ */
+export async function syncReferPageLinks(tx: Tx) {
+  await tx.execute(sql`
+    with profile as (
+      select jsonb_build_object('linkedin', max(linkedin_url), 'resume', max(resume_url)) as links
+      from candidate_profiles where user_id = app_user_id()
+    )
+    update refer_pages p set snapshot = jsonb_set(p.snapshot, '{links}', profile.links)
+    from profile
+    where p.user_id = app_user_id() and p.revoked_at is null
+      and p.snapshot->'links' is distinct from profile.links`);
 }
