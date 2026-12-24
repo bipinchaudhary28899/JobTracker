@@ -2,7 +2,7 @@ import { ChevronDown, CircleAlert, CircleCheck, CircleHelp, TriangleAlert } from
 import { SETTLE_DAYS, type Cause, type ShortlistReport, type Verdict } from "@/lib/shortlist";
 import { cn } from "@/lib/utils";
 
-const VERDICTS: Record<Verdict, { label: string; icon: typeof CircleHelp; tone: string }> = {
+export const VERDICTS: Record<Verdict, { label: string; icon: typeof CircleHelp; tone: string }> = {
   likely: { label: "Likely cause", icon: CircleAlert, tone: "text-rose-600 dark:text-rose-400" },
   possible: { label: "Possible cause", icon: TriangleAlert, tone: "text-amber-700 dark:text-amber-400" },
   unknown: { label: "Can't tell yet", icon: CircleHelp, tone: "text-muted-foreground" },
