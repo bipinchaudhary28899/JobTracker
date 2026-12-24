@@ -15,6 +15,8 @@ import { logActivityFor, saveApplicationFor, saveRoundFor, setApplicationStatusF
 import { linkOpeningToApplication, listOpenings, refreshOpenings, setOpeningStatus } from "@/lib/openings";
 import { getCandidateProfile, getProfileOverview, updateCandidateProfile } from "@/lib/profile";
 import { findResume, getResumeSource, listResumes, saveResume } from "@/lib/resumes";
+import { OUTCOME_LABEL, TALK_KEYS, negotiations, postedPay, salaryFindings } from "@/lib/salary";
+import { getSalary, saveBenchmark, saveTalk } from "@/lib/salary-server";
 import { ROUND_LIBRARY } from "@/lib/tracks";
 import { upcoming } from "@/lib/upcoming";
 import { askMessage, nudgeMessage, thankMessage } from "@/lib/referral-types";
@@ -866,6 +868,72 @@ export const TOOLS: Tool[] = [
       const pdf = pdfBase64 ? Buffer.from(pdfBase64, "base64") : null;
       const id = await saveResume(agent.userId, rest as Parameters<typeof saveResume>[1], pdf);
       return { data: { saved: true, id, name: rest.name, hasPdf: !!pdf }, log: `Saved resume ${String(rest.name)}` };
+    },
+  },
+  {
+    name: "get_salary",
+    title: "Get salary and negotiations",
+    description:
+      "Returns the user's current and expected CTC, every pay negotiation (what they asked, what was offered, the outcome), the benchmarks they saved, posted pay across their tracked jobs, and what those numbers show. All amounts are LPA. Use it before discussing pay with a recruiter or comparing offers.",
+    scope: "read",
+    input: z.object({}),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (agent) => {
+      const d = await getSalary(agent.userId);
+      return {
+        data: {
+          currentCtcLpa: d.current, expectedCtcLpa: d.expected, findings: salaryFindings(d), postedPay: postedPay(d.apps, d.expected),
+          negotiations: negotiations(d).map((n) => ({
+            applicationId: n.app.id, company: n.app.company, title: n.app.title, outcome: OUTCOME_LABEL[n.outcome],
+            hikePercent: n.hike, offerMinusExpectedLpa: n.vsExpected, steps: n.talks.map(({ applicationId: _a, ...t }) => (void _a, t)),
+          })),
+          benchmarks: d.benchmarks,
+        },
+      };
+    },
+  },
+  {
+    name: "log_salary_talk",
+    title: "Log a pay discussion or offer",
+    description:
+      "Records one step of a pay negotiation on an application: asked (the user named a figure), offered (the company did), accepted, declined, or note. Only record figures the user gave or that appear in a message from the company; never estimate one. It doesn't change the application's status: for a formal offer also call update_application with status offer.",
+    scope: "write",
+    input: z.object({
+      applicationId: z.uuid().describe("From find_application or list_applications"),
+      kind: z.enum(TALK_KEYS),
+      day: z.iso.date().describe("The day it happened, YYYY-MM-DD"),
+      ctc: lpa("Total CTC in LPA. Required for asked and offered"),
+      fixed: lpa("The fixed part of that CTC, in LPA"),
+      joining: lpa("One-time joining bonus in lakhs, not counted in ctc"),
+      note: optionalText(2000, "Who said it, deadline to reply, anything else agreed"),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (agent, args) => {
+      const { applicationId, ...v } = args as Record<string, unknown> & { applicationId: string };
+      const id = await saveTalk(agent.userId, null, applicationId, v);
+      return { data: { saved: true, id }, log: `Logged pay discussion: ${String(v.kind)}` };
+    },
+  },
+  {
+    name: "save_salary_benchmark",
+    title: "Save a salary benchmark",
+    description:
+      "Saves what a role pays according to a source (AmbitionBox, Glassdoor, Levels.fyi, an employee), to compare with the user's expected CTC. Only save figures read from the source named, with its link; never estimate one. Give at least one of low, typical and high.",
+    scope: "write",
+    input: z.object({
+      role: z.string().min(1).max(120),
+      company: optionalText(120, "Leave out for a market-wide figure"),
+      location: optionalText(120, "City or country the figure is for"),
+      experience: optionalText(40, "e.g. 3-5 years"),
+      low: lpa("Low end in LPA"), typical: lpa("Median or average in LPA"), high: lpa("High end in LPA"),
+      source: z.string().min(1).max(120),
+      sourceUrl: optionalText(2000, "Link to the page"),
+      checkedOn: z.iso.date().describe("The day the source was read, YYYY-MM-DD"),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (agent, args) => {
+      const id = await saveBenchmark(agent.userId, null, args);
+      return { data: { saved: true, id }, log: `Saved salary benchmark: ${String(args.role)}${args.company ? ` at ${String(args.company)}` : ""}` };
     },
   },
 ];

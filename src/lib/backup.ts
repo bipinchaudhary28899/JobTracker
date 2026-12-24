@@ -8,6 +8,7 @@ import {
 import { BACKUP_VERSION, type Backup } from "@/lib/backup-schema";
 import { reminderColumns, reminderSettingsOf } from "@/lib/reminder-settings";
 import { profileFromRow, syncReferPageLinks } from "@/lib/profile";
+import { readSalaryBackup, restoreSalary } from "@/lib/salary-server";
 
 // Full-account backup and restore. Portal passwords (and their ciphertext) are
 // never exported: the Drizzle portals table doesn't even map that column.
@@ -77,6 +78,7 @@ export async function buildBackup(userId: string) {
         key: s.key, readAt: iso(s.readAt), dismissedAt: iso(s.dismissedAt), snoozedUntil: iso(s.snoozedUntil),
       })),
       candidateProfile: profile ? profileFromRow(profile) : null,
+      ...(await readSalaryBackup(tx)),
     };
   });
 }
@@ -165,6 +167,8 @@ export async function restoreBackup(userId: string, b: Backup) {
       await tx.execute(sql`delete from candidate_profiles where ${me}`);
     }
     await syncReferPageLinks(tx);
+
+    await restoreSalary(tx, b, ids);
 
     const st = b.settings;
     await tx.update(users).set({

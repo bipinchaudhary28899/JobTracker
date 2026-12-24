@@ -28,6 +28,7 @@ const NAV: { href: string | null; label: string; icon: BrandIconName; soon?: boo
   { href: "/contacts", label: "Contacts", icon: "profile" },
   { href: "/activity", label: "Activity Log", icon: "activity" },
   { href: "/analytics", label: "Analytics", icon: "stats" },
+  { href: "/salary", label: "Salary", icon: "salary" },
   { href: "/achievements", label: "Achievements", icon: "trophy" },
   { href: "/calendar", label: "Calendar", icon: "calendar" },
   { href: "/profile", label: "Profile", icon: "profile" },

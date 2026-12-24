@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import {
   CalendarClock, ExternalLink, Loader2, Mail, Pencil, Plus, Star, Trash2, UserRound,
@@ -130,6 +131,7 @@ export function ApplicationDetail({
             {app.notes && <Block label="Notes">{app.notes}</Block>}
             {app.description && <Block label="Job description">{app.description}</Block>}
             <div className="flex flex-wrap gap-2">
+              <Button asChild size="sm" variant="outline"><Link href={`/salary?app=${app.id}`}>Add offer or ask</Link></Button>
               {app.jobUrl && <Button asChild size="sm" variant="outline"><a href={app.jobUrl} target="_blank" rel="noreferrer noopener">Job posting <ExternalLink /></a></Button>}
               {app.companyWebsite && <Button asChild size="sm" variant="ghost"><a href={app.companyWebsite} target="_blank" rel="noreferrer noopener">Company site <ExternalLink /></a></Button>}
             </div>

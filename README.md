@@ -90,6 +90,10 @@ Signed-in students can download both from **Settings**. The APK is a GitHub rele
   - "Why am I not getting shortlisted?" checks 13 factors (timing, skills, resume, referrals, distance, pay and
     more) against your own callbacks. Records are validated first, and a factor is only called likely when luck
     is an improbable explanation. The logic is in `src/lib/shortlist.ts`; run its tests with `npm test`.
+- **Salary (`/salary`):** current and expected CTC (kept in the profile), each application's negotiation step by
+  step (asked, offered, accepted or declined, with fixed pay and joining bonus), and benchmarks the student looked
+  up, each with its source and date. One chart compares them with the pay posted on tracked jobs. The rules are in
+  `src/lib/salary.ts`. AI agents use `get_salary`, `log_salary_talk` and `save_salary_benchmark`.
 - **Engineering goals:** weekly targets for applications, portals explored, recruiter interactions,
   coding assessments and interview prep, shown on the dashboard and in analytics.
 - **Settings:** career track (with "add suggested portals"), goals, time zone, which activity types

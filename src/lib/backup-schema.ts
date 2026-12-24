@@ -6,6 +6,7 @@ import {
 } from "./constants";
 import { ReminderSettingsSchema } from "./reminder-settings";
 import { CandidateProfileSchema } from "./candidate-profile";
+import { TALK_KEYS } from "./salary";
 import { TRACK_KEYS } from "./tracks";
 
 export const BACKUP_VERSION = 1;
@@ -113,6 +114,16 @@ const NotificationState = z.object({
   snoozedUntil: ts.nullable(),
 });
 
+const lpa = z.number().min(0).max(1000).nullable();
+const SalaryTalk = z.object({
+  applicationId: id, kind: z.enum(TALK_KEYS), day: date, ctc: lpa, fixed: lpa, joining: lpa, note: optText(2000), createdAt: ts,
+});
+const SalaryBenchmark = z.object({
+  role: z.string().trim().min(1).max(120), company: optText(120), location: optText(120), experience: optText(40),
+  low: lpa, typical: lpa, high: lpa, source: z.string().trim().min(1).max(120), sourceUrl: z.url({ protocol: /^https?$/ }).max(2000).nullable(),
+  checkedOn: date, createdAt: ts,
+});
+
 const Settings = z.object({
   timezone: z.string().min(1).max(64).refine((tz) => {
     try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; }
@@ -145,6 +156,8 @@ export const BackupSchema = z
     notificationStates: z.array(NotificationState).max(100_000),
     // Added after version 1 shipped: older backups simply don't have it.
     candidateProfile: CandidateProfileSchema.nullable().optional(),
+    salaryTalks: z.array(SalaryTalk).max(50_000).optional(),
+    salaryBenchmarks: z.array(SalaryBenchmark).max(5_000).optional(),
   })
   .superRefine((b, ctx) => {
     const ids = (rows: { id: string }[]) => new Set(rows.map((r) => r.id));
@@ -166,6 +179,7 @@ export const BackupSchema = z
       if (a.resumeVersionId && !resumes.has(a.resumeVersionId)) issue(["applications", i, "resumeVersionId"], "Unknown resume version.");
     });
     b.interviewRounds.forEach((r, i) => { if (!apps.has(r.applicationId)) issue(["interviewRounds", i, "applicationId"], "Unknown application."); });
+    b.salaryTalks?.forEach((t, i) => { if (!apps.has(t.applicationId)) issue(["salaryTalks", i, "applicationId"], "Unknown application."); });
     b.statusEvents.forEach((e, i) => { if (!apps.has(e.applicationId)) issue(["statusEvents", i, "applicationId"], "Unknown application."); });
     b.activities.forEach((a, i) => {
       if (a.applicationId && !apps.has(a.applicationId)) issue(["activities", i, "applicationId"], "Unknown application.");
