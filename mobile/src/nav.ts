@@ -15,7 +15,7 @@ export type RootStackParams = {
   ApplicationDetail: { id: string };
   /** Add, or edit when `id` is given (the full form, same fields as the web). */
   AddApplication: { id?: string } | undefined;
-  LogActivity: { day?: string } | undefined;
+  LogActivity: { day?: string; type?: string } | undefined;
   Inbox: undefined;
   Calendar: undefined;
   Reminders: undefined;
@@ -24,6 +24,7 @@ export type RootStackParams = {
   Achievements: undefined;
   Profile: undefined;
   Openings: undefined;
+  Interviews: undefined;
   Analytics: undefined;
   Resumes: undefined;
   Settings: undefined;

@@ -30,7 +30,7 @@ export function LogActivityScreen() {
   const params = useRoute<RouteProp<RootStackParams, "LogActivity">>().params ?? {};
   const { me } = useAuth();
   const today = me?.user.today ?? new Date().toISOString().slice(0, 10);
-  const [type, setType] = useState<string>("explored_portal");
+  const [type, setType] = useState<string>(params.type ?? "explored_portal");
   const [title, setTitle] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [minutes, setMinutes] = useState("");

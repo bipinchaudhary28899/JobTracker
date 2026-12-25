@@ -32,6 +32,7 @@ import { RemindersScreen } from "./screens/RemindersScreen";
 import { AdminScreen } from "./screens/AdminScreen";
 import { AnalyticsScreen } from "./screens/AnalyticsScreen";
 import { DataScreen } from "./screens/DataScreen";
+import { InterviewsScreen } from "./screens/InterviewsScreen";
 import { MoreScreen } from "./screens/MoreScreen";
 import { OpeningsScreen } from "./screens/OpeningsScreen";
 import { PortalEditScreen } from "./screens/PortalEditScreen";
@@ -164,6 +165,7 @@ export function RootNavigator() {
         <Stack.Screen name="Achievements" component={AchievementsScreen} options={{ title: "Achievements" }} />
         <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: "Profile" }} />
         <Stack.Screen name="Openings" component={OpeningsScreen} options={{ title: "Openings" }} />
+        <Stack.Screen name="Interviews" component={InterviewsScreen} options={{ title: "Interviews" }} />
         <Stack.Screen name="Analytics" component={AnalyticsScreen} options={{ title: "Analytics" }} />
         <Stack.Screen name="Resumes" component={ResumesScreen} options={{ title: "Resumes" }} />
         <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: "Settings" }} />

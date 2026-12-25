@@ -103,7 +103,7 @@ export function IconButton({
   );
 }
 
-export function Field({ label, error, hint, ...props }: TextInputProps & { label: string; error?: string; hint?: string }) {
+export function Field({ label, error, hint, ...props }: TextInputProps & { label: string; error?: string; hint?: string; ref?: React.ComponentProps<typeof TextInput>["ref"] }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: 6 }}>
@@ -327,7 +327,7 @@ export function Sheet({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       {/* The Modal is its own window, so it needs its own keyboard handling to keep inputs visible. */}
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close">
+        <Pressable style={[s.backdrop, { paddingTop: insets.top + 8 }]} onPress={onClose} accessibilityLabel="Close">
           <Pressable style={[s.sheet, { paddingBottom: insets.bottom + 20 }]} onPress={() => {}}>
             <View style={s.handle} />
             {title ? <Text style={{ color: C.text, fontSize: 17, fontWeight: "700", marginBottom: 10 }}>{title}</Text> : null}
@@ -444,6 +444,7 @@ export const s = themed(() => ({
   stateTitle: { color: C.text, fontSize: 17, fontWeight: "700" },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" },
   sheet: {
+    flexShrink: 1, // a tall form scrolls inside the space above the keyboard
     backgroundColor: C.sheet, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, paddingTop: 10,
     borderColor: C.border, borderWidth: 1,
   },

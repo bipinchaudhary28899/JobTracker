@@ -88,7 +88,8 @@ const InterviewRound = z.object({
   // Missing from backups made before these were added.
   interviewerName: optText(200).optional(),
   interviewerRole: optText(200).optional(),
-  interviewerLinkedin: optText(2000).optional(),
+  // Only web links: anything else in an edited file is dropped, not opened later.
+  interviewerLinkedin: optText(2000).optional().transform((v) => (v && !/^https?:\/\//i.test(v) ? null : v)),
   interviewerNotes: optText(5000).optional(),
   questionLog: QuestionLogSchema.optional(),
   createdAt: ts,

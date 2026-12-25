@@ -6,7 +6,7 @@ import { ACTIVE, INTERVIEWED, RESPONDED, SUBMITTED } from "@/lib/constants";
 import { analyseConversion } from "@/lib/conversion";
 import { analyseExperiments } from "@/lib/experiments";
 import { groupOptions, readExperiments } from "@/lib/experiments-server";
-import type { AskedQuestion } from "@/lib/interview-questions";
+import { type AskedQuestion, syncQuestions } from "@/lib/interview-questions";
 import { analysePlatforms, type Outreach } from "@/lib/platforms";
 import { analyseRejections, type RejectionApp } from "@/lib/rejections";
 import { analyseShortlisting, type ShortlistMe } from "@/lib/shortlist";
@@ -578,6 +578,8 @@ export async function getApplicationDetail(userId: string, applicationId: string
         select id, type, title, occurred_at from activities
         where application_id = ${applicationId} order by occurred_at`)
     ).rows;
-    return { rounds, events, activities: acts, timezone: p.timezone, today: p.today };
+    return {
+      rounds: rounds.map((r) => ({ ...r, question_log: syncQuestions(r.questions, r.question_log) })), events, activities: acts, timezone: p.timezone, today: p.today,
+    };
   });
 }
