@@ -4,6 +4,7 @@ import { withUser } from "@/db";
 import { applications, openings, portals } from "@/db/schema";
 import { htmlToText, readJob } from "@/lib/job-match";
 import { saveApplicationFor } from "@/lib/mutations";
+import { answerFor, readInTurn, type Answer } from "@/lib/read-in-turn";
 
 // Checks the student's watched companies' own job boards (portals with an `ats` feed) for new
 // roles in India that match their search, and keeps them in `openings` (migration 014).
@@ -244,27 +245,20 @@ async function readDetails(userId: string, described: Map<string, { title: strin
     if (d) keep(w, d.html);
     else if (w.slug && DETAILS[w.ats as Ats] && ask.length < DETAILS_PER_CHECK) ask.push(w);
   }
-  const one = async (w: (typeof waiting)[number]) => {
+  const one = async (w: (typeof waiting)[number]): Promise<Answer> => {
     try {
       keep(w, await DETAILS[w.ats as Ats]!(w.slug!, w.url));
-      return true;
+      return "read";
     } catch (err) {
-      // Taken down: don't ask again today. Anything else (rate limits, time-outs) is tried next time.
-      if (err instanceof Error && /^(404|410)$/.test(err.message)) found.push({ id: w.id, title: w.title, text: null });
-      return false;
+      const answer = answerFor(err);
+      if (answer === "gone") found.push({ id: w.id, title: w.title, text: null });
+      return answer;
     }
   };
   await Promise.all([
     pool(ask.filter((w) => w.ats !== "workday"), 4, one),
-    (async () => {
-      // Workday's sites share a rate limit: one at a time, and stop after two refusals in a row.
-      let refused = 0;
-      for (const w of ask.filter((x) => x.ats === "workday")) {
-        refused = (await one(w)) ? 0 : refused + 1;
-        if (refused >= 2) break;
-        await sleep(700);
-      }
-    })(),
+    // Workday's sites share a rate limit, so they're asked one at a time.
+    readInTurn(ask.filter((w) => w.ats === "workday"), (w) => w.slug!, one, { pauseMs: 700, maxMs: 120_000 }),
   ]);
   if (!found.length) return 0;
   await withUser(userId, async (tx) => {

@@ -439,7 +439,9 @@ database) and `src/lib/opening-scores.ts` runs them over a student's openings.
 - **Reading the job**: the check also saves the description (from the feed, or one request per job for
   SmartRecruiters, Workday and Eightfold, at most 60 a check) and works out required skills, "nice to
   have" skills, years, degree, and conditions such as a bond, contract or night shifts. When only the
-  title could be read there is no score, and the advice is "Read it first".
+  title could be read there is no score, and the advice is "Read it first". A job the site won't show
+  (taken down; Workday answers 403) is asked for again a day later and doesn't stop the jobs behind it
+  (`src/lib/read-in-turn.ts`).
 - **Score**: skills 35, main stack 20, experience 25, seniority 10, location 10. A gap that other
   strengths can't make up for caps the total: too few years, a main language the student doesn't
   know, a management role. "A language such as Java" is treated as an example, not a requirement.
