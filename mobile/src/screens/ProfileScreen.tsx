@@ -248,12 +248,10 @@ export function ProfileScreen() {
 
         <Group title="Your data">
           <Row icon="download" label={exporting ? "Preparing export…" : "Export applications (CSV)"} onPress={exporting ? undefined : exportCsv} />
+          <Row icon="upload" label="Backup, restore and CSV import" onPress={() => nav.navigate("Data")} />
           <Row icon="globe" label="Open JobTracker on the web" onPress={() => Linking.openURL(getServerUrl()).catch(() => toast("Couldn't open the browser.", "error"))} />
           <Row icon="notes" label="Privacy notice and your rights" onPress={() => Linking.openURL(privacyNoticeUrl()).catch(() => toast("Couldn't open the browser.", "error"))} />
         </Group>
-        <Muted style={{ fontSize: 12, marginTop: -12 }}>
-          Goals, resume versions, saved portal logins, CSV import and backups are on the web app.
-        </Muted>
 
         <Group title="Account">
           <Row icon="target" label="Career track" value={trackLabel(me.user.track)} />

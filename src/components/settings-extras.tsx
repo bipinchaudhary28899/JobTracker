@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { AlertTriangle, FileJson, Loader2 } from "lucide-react";
+import { AlertTriangle, FileJson, Info, Loader2, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { BrandIcon } from "@/components/brand-icons";
 import { ANDROID_APK_URL } from "@/lib/app-links";
@@ -14,9 +14,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { backupIssues, BackupSchema, backupSummary } from "@/lib/backup-schema";
+import { sendBackup, sendPdfs } from "@/lib/backup-client";
+import { backupIssues, BackupSchema, backupSummary, type MissingPdf } from "@/lib/backup-schema";
 import { saveReminderSettings } from "@/lib/inbox-actions";
 import type { ReminderSettings } from "@/lib/reminder-settings";
+import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------- reminders
 
@@ -128,48 +130,66 @@ function NumberInline({ name, value, min, max, onChange, disabled }: {
 
 // ---------------------------------------------------------------- data: export, backup, restore
 
-type Summary = ReturnType<typeof backupSummary>;
+type ChosenFile = {
+  name: string;
+  data: Record<string, unknown> & { resumePdfs?: Record<string, string> };
+  summary: ReturnType<typeof backupSummary>;
+};
+const and = new Intl.ListFormat("en-GB");
+const or = new Intl.ListFormat("en-GB", { type: "disjunction" });
 
-export function DataSettingsCard() {
+export function DataSettingsCard({ email }: { email: string }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<{ name: string; text: string; summary: Summary } | null>(null);
+  const [file, setFile] = useState<ChosenFile | null>(null);
   const [problems, setProblems] = useState<string[] | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [pending, start] = useTransition();
+  /** What's happening right now, while a restore runs. */
+  const [busy, setBusy] = useState<string | null>(null);
+  /** The data is back, but these resumes still wait for their PDF. */
+  const [waiting, setWaiting] = useState<MissingPdf[]>([]);
 
   async function choose(f: File) {
     setProblems(null);
     setFile(null);
-    if (f.size > 25 * 1024 * 1024) return setProblems(["The file is larger than 25 MB."]);
-    const text = await f.text();
-    let data: unknown;
-    try { data = JSON.parse(text); } catch { return setProblems(["That file isn't valid JSON."]); }
+    setWaiting([]);
+    if (f.size > 200 * 1024 * 1024) return setProblems(["The file is larger than 200 MB."]);
+    let data: ChosenFile["data"];
+    try { data = JSON.parse(await f.text()); } catch { return setProblems(["That file isn't valid JSON."]); }
     const parsed = BackupSchema.safeParse(data);
     if (!parsed.success) return setProblems(backupIssues(parsed.error));
-    setFile({ name: f.name, text, summary: backupSummary(parsed.data) });
+    setFile({ name: f.name, data, summary: backupSummary(parsed.data, email) });
   }
 
-  const restore = () =>
-    start(async () => {
-      if (!file) return;
-      try {
-        const res = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: file.text });
-        const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; issues?: string[] };
-        if (!res.ok || !body.ok) {
-          toast.error(body.error ?? "The restore failed, so nothing was changed.");
-          if (body.issues) setProblems(body.issues);
-          return;
-        }
-        toast.success("Backup restored", { description: "Your data now matches the backup." });
-        setFile(null);
-        router.refresh();
-      } catch {
-        toast.error("Couldn't reach the server. Nothing was changed.");
-      }
-    });
+  async function restore() {
+    if (!file) return;
+    setBusy("Restoring your data…");
+    try {
+      const answer = await sendBackup(file.data);
+      if (answer.ok) return await sendFiles(file, answer.missingPdfs ?? []);
+      toast.error(answer.error ?? "The restore failed, so nothing was changed.");
+      if (answer.issues) setProblems(answer.issues);
+    } catch {
+      toast.error("Couldn't reach the server.", { description: "Check your connection. It's safe to try again." });
+    } finally {
+      setBusy(null);
+    }
+  }
 
-  const c = file?.summary.counts;
+  async function sendFiles(from: ChosenFile, missing: MissingPdf[]) {
+    const tell = (done: number) => setBusy(`Sending resume PDFs: ${done} of ${missing.length}. Keep this page open.`);
+    if (missing.length) tell(0);
+    const left = await sendPdfs(missing, from.data.resumePdfs ?? {}, tell);
+    setBusy(null);
+    setWaiting(left);
+    if (!left.length) {
+      toast.success("Backup restored", from.summary.own ? { description: `Your data is back to how it was on ${dayOf(from.summary.exportedAt)}.` } : undefined);
+      setFile(null);
+    }
+    router.refresh();
+  }
+
+  const canSend = waiting.some((m) => file?.data.resumePdfs?.[m.pdf]);
   return (
     <Section id="data" title="Data" description="Take your data anywhere. Saved portal passwords are never included in exports or backups.">
       <div className="space-y-6">
@@ -187,8 +207,9 @@ export function DataSettingsCard() {
         <div className="border-t border-border pt-5">
           <h3 className="text-sm font-medium">Backup</h3>
           <p className="text-xs text-muted-foreground">
-            One JSON file with your applications, interview rounds, status history, activities, portals (with login emails
-            and usernames), resume versions, reminder state and settings.
+            One JSON file with everything you&apos;ve saved: applications, interviews, activities, portals, resumes with their PDFs
+            and versions, contacts, referrals, job openings, daily tasks, salary notes, experiments, your profile and settings.
+            Saved passwords, refer links and shared cards aren&apos;t in it.
           </p>
           <Button variant="outline" size="sm" className="mt-3" asChild>
             <a href="/api/backup" download><BrandIcon name="download" dot={false} /> Download backup</a>
@@ -198,11 +219,11 @@ export function DataSettingsCard() {
         <div className="border-t border-border pt-5">
           <h3 className="text-sm font-medium">Restore from a backup</h3>
           <p className="text-xs text-muted-foreground">
-            Replaces everything in this account with the backup, in one step: if anything fails, nothing changes.
-            Saved portal passwords can&apos;t be restored, so you&apos;ll need to add them again.
+            Puts this account back to how it was when the backup was made. Portals with a saved password keep it, with the address
+            and login it belongs to.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => input.current?.click()} disabled={pending}>
+            <Button variant="outline" size="sm" onClick={() => input.current?.click()} disabled={!!busy}>
               <BrandIcon name="upload" dot={false} /> Choose backup file
             </Button>
             <input
@@ -220,7 +241,7 @@ export function DataSettingsCard() {
               <ul className="mt-1 list-disc pl-4">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
             </div>
           )}
-          {file && c && (
+          {file && (
             <div className="mt-3 rounded-lg border border-border p-4">
               <div className="flex items-start gap-3">
                 <FileJson className="mt-0.5 size-5 text-muted-foreground" />
@@ -233,29 +254,52 @@ export function DataSettingsCard() {
                 </div>
               </div>
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
-                {([
-                  ["Applications", c.applications], ["Interview rounds", c.interviewRounds], ["Activities", c.activities],
-                  ["Portals", c.portals], ["Resume versions", c.resumeVersions], ["Status changes", c.statusEvents],
-                ] as const).map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-2">
-                    <dt className="text-muted-foreground">{k}</dt>
-                    <dd className="tabular-nums">{v}</dd>
+                {file.summary.counts.map(({ label, n }) => (
+                  <div key={label} className="flex justify-between gap-2">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="tabular-nums">{n}</dd>
                   </div>
                 ))}
               </dl>
-              <div className="mt-3 flex items-start gap-2 rounded-md bg-amber-400/10 p-2.5 text-xs text-amber-300">
-                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-                <p>
-                  Restoring deletes the applications, activities and portals in this account now and replaces them with the
-                  file&apos;s. Portal passwords aren&apos;t in backups{file.summary.portalLogins ? ` (${file.summary.portalLogins} portals have login details you'll need to re-enter passwords for)` : ""}.
-                </p>
-              </div>
-              <div className="mt-3 flex gap-2">
-                <Button size="sm" variant="destructive" onClick={() => setConfirming(true)} disabled={pending}>
-                  {pending && <Loader2 className="animate-spin" />}Restore and replace my data
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setFile(null)} disabled={pending}>Cancel</Button>
-              </div>
+              {waiting.length ? (
+                <>
+                  <Note icon={AlertTriangle} warn>
+                    Your data is restored, but {waiting.length} {waiting.length === 1 ? "resume doesn't have its" : "resumes don't have their"} PDF
+                    from the backup{canSend ? " yet: sending didn't finish." : `: the file doesn't include ${waiting.length === 1 ? "it" : "them"}.`}
+                  </Note>
+                  <div className="mt-3 flex gap-2">
+                    {canSend && (
+                      <Button size="sm" onClick={() => void sendFiles(file, waiting)} disabled={!!busy}>
+                        {busy && <Loader2 className="animate-spin" />}Send the PDFs again
+                      </Button>
+                    )}
+                    <Button size="sm" variant="ghost" onClick={() => { setFile(null); setWaiting([]); }} disabled={!!busy}>Close</Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {file.summary.kept.length > 0 && (
+                    <Note icon={Info}>
+                      This backup is from before JobTracker included everything. It has no {or.format(file.summary.kept)}, so those
+                      stay as they are now.
+                    </Note>
+                  )}
+                  <Note icon={AlertTriangle} warn>
+                    {file.summary.own
+                      ? `Restoring deletes what you've added since ${dayOf(file.summary.exportedAt)} and undoes your changes.`
+                      : "This backup isn't from this account. Restoring deletes everything here that isn't in it, including portals and their saved passwords."}{" "}
+                    <a href="/api/backup" download className="font-medium underline underline-offset-2">Download today&apos;s data</a>{" "}
+                    first if you might want it back.
+                  </Note>
+                  <div className="mt-3 flex gap-2">
+                    <Button size="sm" variant="destructive" onClick={() => setConfirming(true)} disabled={!!busy}>
+                      {busy && <Loader2 className="animate-spin" />}Restore this backup
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setFile(null)} disabled={!!busy}>Cancel</Button>
+                  </div>
+                </>
+              )}
+              {busy && <p role="status" className="mt-2 text-xs text-muted-foreground tabular-nums">{busy}</p>}
             </div>
           )}
         </div>
@@ -264,22 +308,34 @@ export function DataSettingsCard() {
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Replace all your data with this backup?</AlertDialogTitle>
+            <AlertDialogTitle>{file?.summary.own ? "Go back to this backup?" : "Replace this account's data?"}</AlertDialogTitle>
             <AlertDialogDescription>
-              Everything currently in this account (applications, rounds, activities, portals, resume versions and reminder state) is
-              deleted and replaced with the {c?.applications ?? 0} applications and {c?.activities ?? 0} activities in the file.
-              Saved portal passwords are lost. Download a backup first if you might want today&apos;s data back.
+              {file?.summary.own
+                ? `Your data goes back to how it was on ${dayOf(file.summary.exportedAt)}. Everything you've added since is deleted, including new portals and their saved passwords.`
+                : "The backup isn't from this account. Everything here that isn't in it is deleted, including portals and their saved passwords."}
+              {!!file?.summary.kept.length && ` Your ${and.format(file.summary.kept)} stay as they are now.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={restore}>
-              Replace my data
+            <AlertDialogAction variant="destructive" onClick={() => void restore()}>
+              Restore it
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </Section>
+  );
+}
+
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-US", { dateStyle: "medium" });
+
+function Note({ icon: Icon, warn, children }: { icon: LucideIcon; warn?: boolean; children: React.ReactNode }) {
+  return (
+    <div className={cn("mt-3 flex items-start gap-2 rounded-md p-2.5 text-xs", warn ? "bg-amber-400/10 text-amber-700 dark:text-amber-400" : "bg-secondary text-muted-foreground")}>
+      <Icon className="mt-0.5 size-3.5 shrink-0" />
+      <p>{children}</p>
+    </div>
   );
 }
 

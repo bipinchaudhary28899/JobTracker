@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.jobtracker.app",
-      "versionCode": 21,
+      "versionCode": 22,
       "adaptiveIcon": {
         "backgroundColor": "#0A0A0A",
         "foregroundImage": "./assets/brand/adaptive-foreground.png",

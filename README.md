@@ -134,13 +134,26 @@ Signed-in students can download both from **Settings**. The APK is a GitHub rele
     status history and an "applied" activity on their real dates. Up to 2,000 rows / 1 MB per file.
   - A CSV exported from JobTracker imports back cleanly (all columns map automatically).
 - **Backup and restore (Settings → Data):**
-  - Download backup: one JSON file (`app`, `version`, `exportedAt`, settings including reminder
-    preferences, portals with login email / username / sign-in method, resume versions, applications,
-    interview rounds, status events, activities and reminder state). No passwords or ciphertext.
-  - Restore: the file is validated (Zod) in the browser and again on the server, a summary is shown,
-    and after confirmation it **replaces** the student's data in one transaction: their rows are
-    deleted and the backup is inserted with new ids, with every reference (and reminder key)
-    remapped. If anything fails nothing changes. Saved portal passwords can't be restored.
+  - Download backup: one JSON file with everything the student saved: settings and reminder
+    preferences, portals (login email, username and sign-in method, never the password), applications,
+    interview rounds, status history, activities, reminder state, job profile, salary notes,
+    experiments, contacts, referrals, openings, daily tasks, and resumes with their PDFs, LaTeX and
+    versions. Refer links and shared cards aren't in it. Each different PDF and text is stored once,
+    under its hash. The file is streamed, since Vercel allows 4.5 MB for a complete response.
+  - Restore: the file is validated (Zod) in the browser and again on the server, a summary is shown, and
+    after confirmation the account goes **back to how it was** when the backup was made. The data comes
+    first, in one transaction (if anything fails nothing changes). The PDFs follow in requests of about
+    3 MB, which can be sent again if the connection drops.
+  - Rows that are still there are changed in place, so portals keep their saved passwords (with the address and
+    login they belong to). Portals, resumes, applications and rounds are recognised by what they say when their id
+    changed. Whatever an older file doesn't have (resume files, contacts or openings, for example) stays as it is.
+    The screen warns when a file is from another account: it replaces everything it has a section for, under new
+    ids, with every reference (and reminder key) remapped.
+  - The website compresses what it sends. The app doesn't, so it points to the website when the data besides
+    the PDFs, or a single PDF, is over 4.3 MB as text (about 3.2 MB for a PDF). A resume keeps its current PDF
+    until the one from the backup can be sent.
+  - `test/backup.test.ts` fails when a migration adds a table or column that is neither in the backup
+    nor left out on purpose.
 - **Saved portal logins:**
   - Each portal can store a login email or username, a sign-in method and a password.
   - Passwords are encrypted in the app with AES-256-GCM, using `CREDENTIALS_KEY`, before they are stored.
@@ -243,7 +256,8 @@ one per day (`id` `applied:<date>`, title "Applied to N jobs", `applicationId` s
 Web-only download routes (session cookie): `/api/export/applications?scope=all` (or the applications
 page filters `q, status, portal, mode, level, from, to, sort`), `/api/export/activities`,
 `/api/export/portals`, `/api/export/template`, `/api/export/calendar` (.ics) and `/api/backup`
-(`GET` downloads, `POST` restores; same-origin JSON only).
+(`GET` downloads, `POST` restores and answers with the resumes whose PDF is still to come, `PUT` adds
+those PDFs; same-origin only, as JSON or gzipped JSON).
 
 ## Brand
 
@@ -513,7 +527,7 @@ The Resumes page (`/resumes`) works from the LaTeX source, so a PDF alone isn't 
   (`applications.resume_revision_id`), so later edits don't take the credit. Resumes with the same text
   count as one. The version stays unknown when no text was saved by then.
 
-The full-account backup doesn't include resume files or their versions.
+The full-account backup includes the PDFs, the LaTeX, every version and the suggestions.
 
 ## Security
 
@@ -542,7 +556,7 @@ src/lib/actions.ts     server actions (validated with Zod)
 src/lib/reminders.ts   reminders computed on the fly + read / dismiss / snooze state
 src/lib/calendar.ts    calendar events and the .ics export
 src/lib/csv.ts, import-map.ts, importer.ts, exports.ts   CSV parsing, column mapping, import, exports
-src/lib/backup.ts, backup-schema.ts                     JSON backup and transactional restore
+src/lib/backup.ts, backup-schema.ts, backup-client.ts   JSON backup, transactional restore, sending a file from the browser
 src/lib/inbox-actions.ts                               server actions for reminders, settings, import
 src/app/(auth)/        login, signup
 src/app/(app)/         dashboard, applications, portals, activity, analytics, calendar, inbox, settings

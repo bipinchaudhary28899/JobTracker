@@ -48,7 +48,7 @@ export async function addRevision(tx: Tx, resumeId: string, r: NewRevision) {
   return { number, added: true };
 }
 
-const isPdf = (b: Buffer) => b.length > 4 && b.subarray(0, 5).toString("latin1") === "%PDF-";
+export const isPdf = (b: Buffer) => b.length > 4 && b.subarray(0, 5).toString("latin1") === "%PDF-";
 
 /** Creates or updates a resume by name. `pdf` replaces the stored PDF when given. */
 export async function saveResume(userId: string, input: SaveResumeInput, pdf?: Buffer | null, source: "upload" | "agent" = "upload") {
