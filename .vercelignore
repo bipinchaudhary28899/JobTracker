@@ -4,6 +4,7 @@
 /docs/
 /db/
 /scripts/
+/test/
 /public/downloads/*.apk
 *.numbers
 .env*.local
