@@ -66,6 +66,7 @@ export function MoreScreen() {
         </Pressable>
 
         <Group title="Job search" items={[
+          { icon: "streak", label: "Daily tasks", hint: "Small habits, every day, with a streak", to: "DailyTasks" },
           { icon: "interview", label: "Interviews", hint: "Weak topics, questions asked, every round", to: "Interviews" },
           { icon: "search", label: "Openings", hint: "New roles on your watched company boards", to: "Openings" },
           { icon: "target", label: "Referrals", hint: "Asks per job, thank-yous, Refer me link", to: "Referrals" },

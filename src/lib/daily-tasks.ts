@@ -18,7 +18,7 @@ export const TaskSchema = z.object({
 });
 export type TaskInput = z.infer<typeof TaskSchema>;
 
-const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.");
+const Day = z.iso.date("Use YYYY-MM-DD.");
 
 type Row = Omit<DailyTask, "week"> & { week: { day: string; count: number }[] | null };
 
@@ -90,6 +90,14 @@ export async function listTasks(userId: string, day?: string): Promise<TasksPage
 
     return { today, tasks, doneOnce: done.rows };
   });
+}
+
+/** The list for the day asked for. No day, one that doesn't exist, or one after the student's today gives today. */
+export async function tasksFor(userId: string, asked?: string | null): Promise<TasksPage & { day: string }> {
+  const day = Day.safeParse(asked).data;
+  const data = await listTasks(userId, day);
+  if (!day || day > data.today) return { ...(day ? await listTasks(userId) : data), day: data.today };
+  return { ...data, day };
 }
 
 /** Adds a task (id null) or changes one (only the fields given). Returns the task id. */

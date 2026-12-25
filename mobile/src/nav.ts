@@ -24,6 +24,7 @@ export type RootStackParams = {
   Achievements: undefined;
   Profile: undefined;
   Openings: undefined;
+  DailyTasks: undefined;
   Interviews: undefined;
   Analytics: undefined;
   Resumes: undefined;

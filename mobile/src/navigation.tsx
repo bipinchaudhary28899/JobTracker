@@ -20,6 +20,7 @@ import { ApplicationDetailScreen } from "./screens/ApplicationDetailScreen";
 import { ApplicationsScreen } from "./screens/ApplicationsScreen";
 import { LoginScreen, SignupScreen, ConsentScreen } from "./screens/AuthScreens";
 import { CalendarScreen } from "./screens/CalendarScreen";
+import { DailyTasksScreen } from "./screens/DailyTasksScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { EditProfileScreen } from "./screens/EditProfileScreen";
 import { AIConnectionsScreen } from "./screens/AIConnectionsScreen";
@@ -164,6 +165,7 @@ export function RootNavigator() {
         <Stack.Screen name="AIConnections" component={AIConnectionsScreen} options={{ title: "AI connections" }} />
         <Stack.Screen name="Achievements" component={AchievementsScreen} options={{ title: "Achievements" }} />
         <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: "Profile" }} />
+        <Stack.Screen name="DailyTasks" component={DailyTasksScreen} options={{ title: "Daily tasks" }} />
         <Stack.Screen name="Openings" component={OpeningsScreen} options={{ title: "Openings" }} />
         <Stack.Screen name="Interviews" component={InterviewsScreen} options={{ title: "Interviews" }} />
         <Stack.Screen name="Analytics" component={AnalyticsScreen} options={{ title: "Analytics" }} />

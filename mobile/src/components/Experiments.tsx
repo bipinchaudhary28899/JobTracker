@@ -61,6 +61,7 @@ function ExperimentBlock({ e, usual, onChanged }: { e: Experiment; usual: number
   const toast = useToast();
   const [ending, setEnding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
   const v = VERDICTS[e.verdict] ?? VERDICTS.early;
   const tint = colors();
   const running = e.status === "running";
@@ -69,13 +70,16 @@ function ExperimentBlock({ e, usual, onChanged }: { e: Experiment; usual: number
 
   const send = async (method: "PATCH" | "DELETE", body: unknown, done: string) => {
     setBusy(true);
+    setProblem("");
     try {
       await api(`/experiments/${e.id}`, { method, body });
       await onChanged();
       setEnding(false);
       toast(done);
     } catch (err) {
-      toast(errorMessage(err, "That didn't save. Try again."), "error");
+      const text = errorMessage(err, "That didn't save. Try again.");
+      if (ending) setProblem(text); // a toast would be hidden behind the open sheet
+      else toast(text, "error");
     } finally {
       setBusy(false);
     }
@@ -142,18 +146,19 @@ function ExperimentBlock({ e, usual, onChanged }: { e: Experiment; usual: number
         <Button small variant="ghost" title="Delete" disabled={busy} onPress={remove} />
       </View>
       <Sheet visible={ending} onClose={() => setEnding(false)} title="End this experiment?">
-        {ending ? <EndExperiment was={e.conclusion} busy={busy} onEnd={(conclusion) => send("PATCH", { status: "ended", conclusion }, "Experiment ended")} /> : null}
+        {ending ? <EndExperiment was={e.conclusion} busy={busy} problem={problem} onEnd={(conclusion) => send("PATCH", { status: "ended", conclusion }, "Experiment ended")} /> : null}
       </Sheet>
     </View>
   );
 }
 
-function EndExperiment({ was, busy, onEnd }: { was: string | null; busy: boolean; onEnd: (conclusion: string) => void }) {
+function EndExperiment({ was, busy, problem, onEnd }: { was: string | null; busy: boolean; problem: string; onEnd: (conclusion: string) => void }) {
   const [text, setText] = useState(was ?? "");
   return (
     <View style={{ gap: 14, flexShrink: 1 }}>
       <Muted style={st.body}>The result stays here, and applications still waiting for a reply keep counting. New ones can't be added.</Muted>
       <Field label="What did you learn? (optional)" value={text} onChangeText={setText} multiline maxLength={1000} placeholder="Matching the resume was worth the extra time" />
+      {problem ? <ErrorBox message={problem} /> : null}
       <Button title="End experiment" loading={busy} onPress={() => onEnd(text)} />
     </View>
   );
