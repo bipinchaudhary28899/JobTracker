@@ -57,7 +57,7 @@ export function SalaryView({ data: d, openFor }: { data: SalaryData; openFor: st
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Current CTC" value={d.current} note={<EditNumbers onClick={() => setNumbers(true)} text={d.current === null ? "Add it" : "Edit"} />} />
         <Tile label="Expected CTC" value={d.expected}
-          note={d.expected === null ? <EditNumbers onClick={() => setNumbers(true)} text="Add it" /> : wanted === null ? "Add your current CTC to see the hike" : `${hikeText(wanted)} than now`.replace("the same than now", "Same as now")} />
+          note={d.expected === null ? <EditNumbers onClick={() => setNumbers(true)} text="Add it" /> : d.current === 0 ? "Your first salary" : wanted === null ? "Add your current CTC to see the hike" : `${hikeText(wanted)} than now`.replace("the same than now", "Same as now")} />
         <Tile label="Best offer" value={best?.offer?.ctc ?? null}
           note={best ? `${best.app.company}${best.hike === null ? "" : `, ${best.hike === 0 ? "same as now" : `${hikeText(best.hike)} than now`}`}` : "No offer added yet"} />
         <Tile label="Typical posted maximum" value={posted?.typical ?? null}

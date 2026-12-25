@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/actions";
 import { requireUser } from "@/lib/auth/session";
-import { deleteBenchmark, deleteTalk, saveBenchmark, saveTalk } from "@/lib/salary-server";
+import { deleteBenchmark, deleteTalk, salaryProblem, saveBenchmark, saveTalk } from "@/lib/salary-server";
 
 const isId = (id: unknown) => z.uuid().safeParse(id).success;
 
@@ -17,9 +17,8 @@ async function change(ids: unknown[], fn: (userId: string) => Promise<unknown>):
     revalidatePath("/", "layout");
     return { ok: true };
   } catch (err) {
-    if (err instanceof z.ZodError) return { ok: false, error: err.issues[0].message, fieldErrors: z.flattenError(err).fieldErrors as Record<string, string[]> };
-    // Only our own messages reach the page; database errors carry the query.
-    if (err instanceof Error && err.constructor === Error) return { ok: false, error: err.message };
+    const problem = salaryProblem(err);
+    if (problem) return { ok: false, ...problem };
     console.error(err);
     return { ok: false, error: "Something went wrong. Please try again." };
   }

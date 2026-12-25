@@ -1,5 +1,6 @@
 // Run with: npm test
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   bestOffer, hike, hikeText, isStale, negotiations, placeIn, postedPay, quantile, rangeRows, salaryFindings,
@@ -80,4 +81,9 @@ test("the chart shows live offers, posted pay and benchmarks", () => {
   const a = app(), c = app({ status: "withdrawn" });
   const rows = rangeRows(data({ apps: [a, c], talks: [talk(a, "offered", 15), talk(c, "offered", 50)], benchmarks: [bench({ low: null, high: null })] }));
   assert.deepEqual(rows.map((r) => [r.kind, r.low, r.high]), [["offer", 15, 15], ["benchmark", 16, 16]]);
+});
+
+test("the Android app's copy is the same", () => {
+  const [web, app] = ["src/lib/salary.ts", "mobile/src/salary.ts"].map((f) => readFileSync(f, "utf8"));
+  assert.ok(app.endsWith(web), "Copy src/lib/salary.ts to mobile/src/salary.ts, under its two comment lines.");
 });

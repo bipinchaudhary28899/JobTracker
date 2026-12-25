@@ -99,7 +99,7 @@ Signed-in students can download both from **Settings**. The APK is a GitHub rele
 - **Salary (`/salary`):** current and expected CTC (kept in the profile), each application's negotiation step by
   step (asked, offered, accepted or declined, with fixed pay and joining bonus), and benchmarks the student looked
   up, each with its source and date. One chart compares them with the pay posted on tracked jobs. The rules are in
-  `src/lib/salary.ts`. AI agents use `get_salary`, `log_salary_talk` and `save_salary_benchmark`.
+  `src/lib/salary.ts` (copied to `mobile/src/salary.ts` for the Android app). AI agents use `get_salary`, `log_salary_talk` and `save_salary_benchmark`.
 - **Engineering goals:** weekly targets for applications, portals explored, recruiter interactions,
   coding assessments and interview prep, shown on the dashboard and in analytics.
 - **Settings:** career track (with "add suggested portals"), goals, time zone, which activity types
@@ -226,6 +226,9 @@ All take `Authorization: Bearer <token>` from `POST /api/v1/auth/login`.
 | `GET /api/v1/export/applications` | | `text/csv` attachment, same columns as the web export |
 | `PATCH /api/v1/applications/:id` | any subset of application fields; `null` clears one (e.g. `{ "nextFollowUp": null }`); `{ status }` alone is the quick status change | `{ ok: true, id }` |
 | `DELETE /api/v1/applications/:id` | | `{ ok: true }` |
+| `GET /api/v1/salary` | | `{ today, current, expected, talks, apps, benchmarks }` (types in `src/lib/salary.ts`); change `current` and `expected` with `PATCH /api/v1/profile` |
+| `POST /api/v1/salary/talks`, `PATCH` and `DELETE /api/v1/salary/talks/:id` | `{ applicationId, kind, day, ctc?, fixed?, joining?, note?, markOffer? }`; PATCH replaces the whole step | `{ ok: true, id }` (422 with `error` and `fieldErrors` when invalid) |
+| `POST /api/v1/salary/benchmarks`, `PATCH` and `DELETE /api/v1/salary/benchmarks/:id` | `{ role, company?, location?, experience?, low?, typical?, high?, source, sourceUrl?, checkedOn }`; PATCH replaces the whole benchmark | same |
 
 Calendar notes: `date` is the student's local day; `at` is set for timed rounds; `applied` events are
 one per day (`id` `applied:<date>`, title "Applied to N jobs", `applicationId` set only when N is 1);
