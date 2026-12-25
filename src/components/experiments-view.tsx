@@ -119,7 +119,7 @@ function ExperimentCard({ e, usual }: { e: ExperimentResult; usual: number | nul
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this experiment?</AlertDialogTitle>
-            <AlertDialogDescription>Its groups and result are removed for good. The applications in it stay. To keep the result, end it instead.</AlertDialogDescription>
+            <AlertDialogDescription>Its groups and result are removed for good. The applications in it stay.{e.status === "running" ? " To keep the result, end it instead." : ""}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

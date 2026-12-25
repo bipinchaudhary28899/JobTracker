@@ -180,9 +180,10 @@ function TaskCard({ task: t, onLog, onNote, onEdit }: { task: DailyTask; onLog: 
           </View>
         ) : null}
         {!tick && !done ? <Button small variant="ghost" title="All done" onPress={() => onLog(t.dayCount + t.target - t.progress)} /> : null}
-        <View style={{ flexGrow: 1 }} />
-        <Button small variant="ghost" title={t.dayNote ? "Edit note" : "Add note"} onPress={onNote} />
-        <Button small variant="ghost" title="Edit" onPress={onEdit} />
+        <View style={{ flexDirection: "row", marginLeft: "auto" }}>
+          <Button small variant="ghost" title={t.dayNote ? "Edit note" : "Add note"} onPress={onNote} />
+          <Button small variant="ghost" title="Edit" onPress={onEdit} />
+        </View>
       </View>
     </View>
   );

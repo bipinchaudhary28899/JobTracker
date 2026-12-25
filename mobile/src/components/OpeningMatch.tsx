@@ -33,9 +33,9 @@ const POINT: Record<string, { icon: IconName; color: "primary" | "danger" | "mut
 
 export function Score({ match: m }: { match: OpeningMatch }) {
   return (
-    <View style={{ width: 52, alignItems: "center" }} accessible accessibilityLabel={m.titleOnly ? "No score yet, only the title could be read" : `${m.score}% match`}>
-      <Text style={[st.score, { color: isWorth(m) ? C.primary : C.muted }]}>{m.titleOnly ? "?" : `${m.score}%`}</Text>
-      <Muted style={{ fontSize: 11 }}>{m.titleOnly ? "no score" : "match"}</Muted>
+    <View style={{ minWidth: 52, alignItems: "center" }} accessible accessibilityLabel={m.titleOnly ? "No score yet, only the title could be read" : `${m.score}% match`}>
+      <Text numberOfLines={1} style={[st.score, { color: isWorth(m) ? C.primary : C.muted }]}>{m.titleOnly ? "?" : `${m.score}%`}</Text>
+      <Muted numberOfLines={1} style={{ fontSize: 11 }}>{m.titleOnly ? "no score" : "match"}</Muted>
     </View>
   );
 }

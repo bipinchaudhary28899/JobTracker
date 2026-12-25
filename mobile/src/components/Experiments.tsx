@@ -84,7 +84,7 @@ function ExperimentBlock({ e, usual, onChanged }: { e: Experiment; usual: number
       setBusy(false);
     }
   };
-  const remove = () => Alert.alert("Delete this experiment?", "Its groups and result are removed for good. The applications in it stay. To keep the result, end it instead.", [
+  const remove = () => Alert.alert("Delete this experiment?", `Its groups and result are removed for good. The applications in it stay.${e.status === "running" ? " To keep the result, end it instead." : ""}`, [
     { text: "Cancel", style: "cancel" },
     { text: "Delete", style: "destructive", onPress: () => send("DELETE", undefined, "Experiment deleted") },
   ]);
