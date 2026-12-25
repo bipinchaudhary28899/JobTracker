@@ -325,7 +325,7 @@ function CauseBlock({ cause: c, suspect }: { cause: Cause; suspect?: boolean }) 
   );
 }
 
-function Heading({ title, headline, basis }: { title: string; headline: string | null; basis: string }) {
+export function Heading({ title, headline, basis }: { title: string; headline: string | null; basis: string }) {
   return (
     <View style={{ gap: 5 }}>
       <Text style={st.title} accessibilityRole="header">{title}</Text>
@@ -335,7 +335,7 @@ function Heading({ title, headline, basis }: { title: string; headline: string |
   );
 }
 
-function Figures({ rows }: { rows: { label: string; n: number; share?: string }[] }) {
+export function Figures({ rows }: { rows: { label: string; n: number; share?: string }[] }) {
   return (
     <View style={st.figures}>
       {rows.map((x) => (
@@ -365,7 +365,7 @@ function Todo({ items }: { items: string[] }) {
 }
 
 /** A row that opens to show more. */
-function Fold({ title, count, note, children }: { title: string; count?: number; note: string; children: React.ReactNode }) {
+export function Fold({ title, count, note, children }: { title: string; count?: number; note: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <View style={st.fold}>
@@ -388,7 +388,7 @@ function Fold({ title, count, note, children }: { title: string; count?: number;
   );
 }
 
-const st = themed(() => ({
+export const st = themed(() => ({
   tab: { fontVariant: ["tabular-nums"] },
   title: { color: C.text, fontSize: 15, fontWeight: "700" },
   headline: { color: C.text, fontSize: 17, fontWeight: "700", lineHeight: 23 },

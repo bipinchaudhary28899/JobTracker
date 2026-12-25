@@ -9,6 +9,7 @@ import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from "react-native-
 import { api, errorMessage } from "../api";
 import { PlatformReportCards, ShortlistReportCard, type PlatformReport, type ShortlistReport } from "../components/AnalyticsReports";
 import { BrandIcon } from "../components/BrandIcon";
+import { RejectionReportCard, type RejectionReport } from "../components/RejectionReport";
 import { Text } from "../components/Typography";
 import { Button, Card, Chip, ErrorState, Loading, Muted, Sheet, useToast } from "../components/ui";
 import { C, F, STATUSES, fmtDate, roundLabel, themed } from "../theme";
@@ -29,7 +30,7 @@ type Unlocked = {
   roundStats: RoundStat[]; topics: { topic: string; n: number }[];
   week: { start: string; current: Record<string, number>; previous: Record<string, number> }; goals: Goals;
   /** Missing on servers from before these reports. */
-  shortlist?: ShortlistReport; platforms?: PlatformReport;
+  shortlist?: ShortlistReport; rejections?: RejectionReport; platforms?: PlatformReport;
 };
 type Locked = { locked: true; access: { plan: string; requested: boolean } };
 type Loaded = { a: Unlocked | Locked; discovered: Record<string, number> };
@@ -338,6 +339,7 @@ function Charts({
 
       {/* What is holding the search back */}
       {p.shortlist ? <ShortlistReportCard report={p.shortlist} /> : null}
+      {p.rejections ? <RejectionReportCard report={p.rejections} /> : null}
       {p.platforms ? <PlatformReportCards report={p.platforms} onSaved={reload} /> : null}
 
       {/* Trend */}
