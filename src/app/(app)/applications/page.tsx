@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { ApplicationsView } from "@/components/applications-view";
 import { requireUser } from "@/lib/auth/session";
 import { getFormOptions, getProfile, listApplications } from "@/lib/data";
+
+export const metadata: Metadata = { title: "Applications" };
 
 // Per-student data: render on request.
 export const instant = false;

@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { CalendarView } from "@/components/calendar-view";
 import { requireUser } from "@/lib/auth/session";
 import { getCalendar } from "@/lib/calendar";
 import { getProfile } from "@/lib/data";
+
+export const metadata: Metadata = { title: "Calendar" };
 
 // Per-student data: render on request.
 export const instant = false;

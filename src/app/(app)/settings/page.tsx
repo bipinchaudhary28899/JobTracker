@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { AiConnections } from "@/components/ai-connections";
 import { AppearanceCard } from "@/components/appearance-card";
@@ -13,6 +14,8 @@ import { getProfile } from "@/lib/data";
 import { privacyContact } from "@/lib/privacy";
 import { getPrivacyOverview } from "@/lib/privacy-server";
 import { reminderSettingsOf } from "@/lib/reminder-settings";
+
+export const metadata: Metadata = { title: "Settings" };
 
 // Per-student data: render on request.
 export const instant = false;

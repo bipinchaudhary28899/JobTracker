@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { ActivityTimeline } from "@/components/activity-timeline";
 import { requireUser } from "@/lib/auth/session";
 import { getProfile, listActivities } from "@/lib/data";
+
+export const metadata: Metadata = { title: "Activity log" };
 
 // Per-student data: render on request.
 export const instant = false;

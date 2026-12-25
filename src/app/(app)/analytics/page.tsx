@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { AnalyticsCharts } from "@/components/analytics-charts";
 import { ConversionReportCard } from "@/components/conversion-report";
 import { Experiments } from "@/components/experiments-view";
@@ -9,6 +10,8 @@ import { featureAccess } from "@/lib/billing";
 import { featureInfo } from "@/lib/features";
 import { requireUser } from "@/lib/auth/session";
 import { getAnalytics, getProfile, getShortlistReport, listPortals, type Granularity, type Range } from "@/lib/data";
+
+export const metadata: Metadata = { title: "Analytics" };
 
 // Per-student data: render on request.
 export const instant = false;
