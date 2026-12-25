@@ -229,6 +229,12 @@ All take `Authorization: Bearer <token>` from `POST /api/v1/auth/login`.
 | `GET /api/v1/salary` | | `{ today, current, expected, talks, apps, benchmarks }` (types in `src/lib/salary.ts`); change `current` and `expected` with `PATCH /api/v1/profile` |
 | `POST /api/v1/salary/talks`, `PATCH` and `DELETE /api/v1/salary/talks/:id` | `{ applicationId, kind, day, ctc?, fixed?, joining?, note?, markOffer? }`; PATCH replaces the whole step | `{ ok: true, id }` (422 with `error` and `fieldErrors` when invalid) |
 | `POST /api/v1/salary/benchmarks`, `PATCH` and `DELETE /api/v1/salary/benchmarks/:id` | `{ role, company?, location?, experience?, low?, typical?, high?, source, sourceUrl?, checkedOn }`; PATCH replaces the whole benchmark | same |
+| `GET /api/v1/tasks?day=YYYY-MM-DD` | | `{ today, day, tasks, doneOnce }`; a day that doesn't exist or hasn't come yet gives today |
+| `POST /api/v1/tasks`, `PATCH` and `DELETE /api/v1/tasks/:id` | `{ title, details?, target?, unit?, cadence? }`; `PATCH { move: "up" \| "down" }` moves it one place | `{ ok: true, id }`; deleting keeps its history |
+| `PUT /api/v1/tasks/:id/log` | `{ day, count, note? }` | `{ ok: true }` |
+| `POST /api/v1/experiments`, `PATCH` and `DELETE /api/v1/experiments/:id` | `{ name, target, groups: [{ label, details? }] }`; PATCH takes `{ status: "ended", conclusion? }` or `{ status: "running" }` | `{ ok: true, id }`; results come with `GET /api/v1/analytics` |
+| `GET /api/v1/resumes/lab?versions=1&resume=:id` | | `{ lab, history }`: texts, jobs to match to, callbacks, and one resume's versions |
+| `POST /api/v1/resumes/lab/:action` | `match`, `preview`, `save`, `dismiss`, `compare`, `source`, `restore` or `sent`; bodies in the route file | `{ ok: true, data }` |
 
 Calendar notes: `date` is the student's local day; `at` is set for timed rounds; `applied` events are
 one per day (`id` `applied:<date>`, title "Applied to N jobs", `applicationId` set only when N is 1);
