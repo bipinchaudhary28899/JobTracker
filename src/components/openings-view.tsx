@@ -9,7 +9,7 @@ import { NativeSelect } from "@/components/native-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { setOpeningStatusAction } from "@/lib/openings-actions";
-import { ADVICE, type Advice } from "@/lib/job-advice";
+import { ADVICE, MAX_AGE_DAYS, type Advice } from "@/lib/job-advice";
 import type { Check as Point, Part, ResumeFit } from "@/lib/job-match";
 import { safe } from "@/lib/safe-call";
 import { cn } from "@/lib/utils";
@@ -28,9 +28,8 @@ const TONE: Record<Advice, string> = {
   now: "border-primary/50 bg-primary/15 text-primary", apply: "border-primary/30 text-primary",
   read: "border-border text-foreground", low: "border-border text-muted-foreground", skip: "border-border text-muted-foreground", done: "border-border text-muted-foreground",
 };
-const RECENT_DAYS = 3;
 const isWorth = (r: Row) => r.advice === "now" || r.advice === "apply";
-const isRecent = (r: Row) => r.ageDays !== null && r.ageDays <= RECENT_DAYS;
+const isRecent = (r: Row) => r.ageDays !== null && r.ageDays <= MAX_AGE_DAYS;
 
 function Score({ r }: { r: Row }) {
   const good = r.advice === "now" || r.advice === "apply";
@@ -174,7 +173,7 @@ export function OpeningsView({ status, company, counts, companies, lastChecked, 
 
       {rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          {([["Worth applying", worth, setWorth, rows.filter((r) => isWorth(r) && (!recent || isRecent(r))).length], [`Last ${RECENT_DAYS} days`, recent, setRecent, rows.filter((r) => isRecent(r) && (!worth || isWorth(r))).length]] as const).map(([label, on, set, n]) => (
+          {([["Worth applying", worth, setWorth, rows.filter((r) => isWorth(r) && (!recent || isRecent(r))).length], [`Last ${MAX_AGE_DAYS} days`, recent, setRecent, rows.filter((r) => isRecent(r) && (!worth || isWorth(r))).length]] as const).map(([label, on, set, n]) => (
             <button key={label} type="button" aria-pressed={on} onClick={() => set(!on)}
               className={cn("rounded-full border px-3 py-1", on ? "border-primary bg-primary/10 font-medium" : "border-border text-muted-foreground hover:text-foreground")}>
               {label} <span className="tabular-nums text-xs text-muted-foreground">{n}</span>

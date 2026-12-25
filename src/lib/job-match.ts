@@ -7,7 +7,7 @@
 //  - A real gap (years, main language, contract work) caps the score, however many keywords match.
 //  - "Java, Python or similar" is met by any one of them; only firm requirements count as missing.
 
-import { ADVICE, type Advice } from "./job-advice";
+import { ADVICE, MAX_AGE_DAYS, type Advice } from "./job-advice";
 
 /** Raise when reading a description changes, so saved facts are worked out again. */
 export const FACTS_VERSION = 1;
@@ -561,7 +561,7 @@ export type Chance = {
 /** Fit first, then how good the chance is: how new it is, how wanted the company, who could refer. */
 export function prioritise(m: Match, c: Chance): { advice: Advice; priority: number; why: string } {
   const undated = c.ageDays === null;
-  const days = c.ageDays ?? ((c.seenDays ?? 0) > 3 ? c.seenDays! : null);
+  const days = c.ageDays ?? ((c.seenDays ?? 0) > MAX_AGE_DAYS ? c.seenDays! : null);
   const fresh = days === null ? 0.4 : days <= 1 ? 1 : days <= 3 ? 0.9 : days <= 7 ? 0.6 : days <= 14 ? 0.3 : 0.1;
   const wanted = c.companyPriority === null ? 0.4 : Math.max(0.4, 1.1 - c.companyPriority * 0.1);
   const priority = Math.round(m.score * 0.75 + (fresh * 13 + wanted * 6 + (c.contacts ? 6 : 1)));
@@ -572,11 +572,11 @@ export function prioritise(m: Match, c: Chance): { advice: Advice; priority: num
   if (m.score < 50) return out("skip", m.blocker ?? "Too little of it matches your profile");
   if (c.applied) return out("low", `${c.applied.where}. Check it's a different role`);
   if (c.openAtCompany >= COMPANY_LIMIT) return out("low", `You already have ${c.openAtCompany} open applications here`);
-  if (days !== null && days > 7) return out("low", `${age}, so many people have applied`);
+  if (days !== null && days > MAX_AGE_DAYS) return out("low", `${age}. Jobs from the last ${MAX_AGE_DAYS} days come first`);
   if (m.titleOnly) return out("read", "Only the title could be read");
   if (m.score < 70) return out("low", m.blocker ?? "A partial match");
   const plus = c.contacts ? `. You know ${c.contacts === 1 ? "someone" : `${c.contacts} people`} here` : "";
-  if (m.score >= 80 && !m.blocker && !undated && c.ageDays! <= 3) return out("now", `Strong match. ${age}${plus}`);
+  if (m.score >= 80 && !m.blocker && !undated) return out("now", `Strong match. ${age}${plus}`);
   return out("apply", `${m.blocker ?? "Good match"}${age ? `. ${age}` : ""}${plus}`);
 }
 

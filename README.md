@@ -424,7 +424,7 @@ database) and `src/lib/opening-scores.ts` runs them over a student's openings.
   know, a management role. "A language such as Java" is treated as an example, not a requirement.
 - **Resume**: every stored resume version is compared with the job, and the best one is named.
 - **Advice** also weighs how old the posting is and open applications at that company: posted more
-  than 7 days ago, or 2 open applications there already, means Low priority.
+  than 3 days ago (`MAX_AGE_DAYS`), or 2 open applications there already, means Low priority.
 - **Duplicates**: the same job under another link or on another board is shown once, and one that was
   already applied to elsewhere is marked. Only a matching job id or description counts as certain; a
   similar title at the same company is shown as a warning.

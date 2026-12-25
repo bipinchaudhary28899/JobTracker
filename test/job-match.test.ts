@@ -167,8 +167,8 @@ test("advice: fresh strong matches first, then limits per company", () => {
   const { m } = score("Software Engineer II", posting("Requirements:", "- 3+ years of experience", "- React and Node.js"));
   const c = { ageDays: 1, companyPriority: 1, contacts: 0, openAtCompany: 0, applied: null };
   assert.equal(prioritise(m, c).advice, "now");
-  assert.equal(prioritise(m, { ...c, ageDays: 5 }).advice, "apply");
-  assert.equal(prioritise(m, { ...c, ageDays: 9 }).advice, "low");
+  assert.equal(prioritise(m, { ...c, ageDays: 3 }).advice, "now");
+  assert.equal(prioritise(m, { ...c, ageDays: 4 }).advice, "low");
   assert.equal(prioritise(m, { ...c, ageDays: null }).advice, "apply");
   assert.equal(prioritise(m, { ...c, ageDays: null, seenDays: 20 }).advice, "low");
   assert.equal(prioritise(m, { ...c, ageDays: null, seenDays: 0 }).advice, "apply");
