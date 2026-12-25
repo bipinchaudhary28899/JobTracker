@@ -1,5 +1,5 @@
-// Company resumes: one version per target company with its PDF, LaTeX source and Overleaf
-// project (mirrors the web app's resumes-card.tsx).
+// Resumes: the files (one version per target company with its PDF, LaTeX source and Overleaf project, like the
+// web app's resumes-card.tsx), and next to them matching to a job, versions and callbacks (ResumeLab.tsx).
 import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
 import * as WebBrowser from "expo-web-browser";
@@ -10,12 +10,13 @@ import { api, errorMessage, type ProfileOverview } from "../api";
 import { useAuth } from "../auth";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { Text } from "../components/Typography";
-import { Button, EmptyState, ErrorBox, ErrorState, Field, Loading, Muted, Sheet, useToast } from "../components/ui";
+import { Button, Chip, EmptyState, ErrorBox, ErrorState, Field, Loading, Muted, Sheet, useToast } from "../components/ui";
 import { C, fmtDate, themed } from "../theme";
 import { useLoad } from "../useLoad";
 import { downloadToCache, safeFileName, webAuthHeaders, webUrl } from "./DataScreen";
 import { JtLoader } from "../components/JtLoader";
 import { LIST_PERF, usePaged } from "../usePaged";
+import { ResumeLab, type LabTab } from "./ResumeLab";
 
 type Resume = {
   id: string; name: string; company: string | null; role: string | null; overleafUrl: string | null;
@@ -63,7 +64,21 @@ function FilePick({ label, hint, file, onPick, onClear }: { label: string; hint:
 
 const NO_RESUMES: never[] = [];
 
+const TABS: ["files" | LabTab, string][] = [["files", "Files"], ["match", "Match to a job"], ["versions", "Versions"], ["callbacks", "Callbacks"]];
+
 export function ResumesScreen() {
+  const [tab, setTab] = useState<"files" | LabTab>("files");
+  const [add, setAdd] = useState(false);
+  const header = (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+      {TABS.map(([key, label]) => <Chip key={key} label={label} active={tab === key} onPress={() => { setAdd(false); setTab(key); }} />)}
+    </ScrollView>
+  );
+  if (tab === "files") return <ResumeFiles header={header} addNow={add} />;
+  return <ResumeLab key={tab} tab={tab} header={header} onAdd={() => { setAdd(true); setTab("files"); }} />;
+}
+
+function ResumeFiles({ header, addNow }: { header: React.ReactNode; addNow: boolean }) {
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -78,7 +93,7 @@ export function ResumesScreen() {
   }, "Couldn't load your resumes.");
 
   const [opening, setOpening] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(addNow);
   const [form, setForm] = useState({ company: "", name: "", role: "", overleafUrl: "" });
   const [pdf, setPdf] = useState<Asset | null>(null);
   const [tex, setTex] = useState<Asset | null>(null);
@@ -202,9 +217,12 @@ export function ResumesScreen() {
         contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.primary} colors={[C.primary]} />}
         ListHeaderComponent={
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 16 }}>
-            <Muted style={{ flex: 1 }}>One version per company ({prefix}_company), kept with its PDF and the Overleaf project it came from.</Muted>
-            <Button title="Add resume" icon="upload" variant="outline" small onPress={openAdd} />
+          <View style={{ gap: 16, marginBottom: 16 }}>
+            {header}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <Muted style={{ flex: 1 }}>One version per company ({prefix}_company), kept with its PDF and the Overleaf project it came from.</Muted>
+              <Button title="Add resume" icon="upload" variant="outline" small onPress={openAdd} />
+            </View>
           </View>
         }
         ListEmptyComponent={<EmptyState icon="resume" title="No resumes yet" text="Add the PDF you send to each company so you always know which version went where." action={{ label: "Add resume", onPress: openAdd }} />}

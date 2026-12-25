@@ -299,6 +299,14 @@ export async function resumeHistory(userId: string, resumeId: string) {
 }
 export type ResumeHistory = NonNullable<Awaited<ReturnType<typeof resumeHistory>>>;
 
+/** The page's data. Without a resume asked for: one with suggestions waiting, else one with several versions, else the first. */
+export async function resumesPage(userId: string, opts: { resume?: string | null; versions?: boolean }) {
+  const lab = await getResumeLab(userId);
+  const id = lab.resumes.find((r) => r.id === opts.resume)?.id
+    ?? lab.resumes.find((r) => r.pending)?.id ?? lab.resumes.find((r) => r.number > 1)?.id ?? lab.resumes[0]?.id;
+  return { lab, history: opts.versions && id ? await resumeHistory(userId, id) : null };
+}
+
 /** One version of a resume: by its number, or the newest. */
 export type VersionRef = { resumeId: string; number?: number };
 async function revisionOf(tx: Tx, ref: VersionRef) {

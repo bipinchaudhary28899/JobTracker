@@ -79,7 +79,7 @@ export function MoreScreen() {
 
         <Group title="You" items={[
           { icon: "profile", label: "Profile", hint: "Job profile, application kit, saved answers", to: "Profile" },
-          { icon: "resume", label: "Resumes", hint: "Company resumes, PDFs and Overleaf links", to: "Resumes" },
+          { icon: "resume", label: "Resumes", hint: "Files, match to a job, versions, callbacks", to: "Resumes" },
           { icon: "upload", label: "Share my journey", hint: "Post your highlights on LinkedIn and more", to: "ShareJourney" },
         ]} />
 

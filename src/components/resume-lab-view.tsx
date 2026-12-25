@@ -184,7 +184,7 @@ function Report({ check: c, sent, onSaved }: { check: JobCheck; sent: Sent; onSa
             {c.experience.map((e) => (
               <li key={e.text} className="py-3 text-sm">
                 <p>{e.text}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{e.entry}. Shows {e.matches.join(", ")}.{e.inResume ? "" : ` Not in this resume; it's from ${e.source}.`}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{e.entry ? `${e.entry}. ` : ""}Shows {e.matches.join(", ")}.{e.inResume ? "" : ` Not in this resume; it's from ${e.source}.`}</p>
               </li>
             ))}
           </ol>
