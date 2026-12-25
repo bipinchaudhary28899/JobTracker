@@ -4,13 +4,13 @@
 //
 // It is a rule-based estimate of fit, not a chance of being shortlisted. Three things keep it honest:
 //  - What the posting doesn't say counts as "unknown" (a neutral share), never as a match.
-//  - A real gap (years, main language, contract work) caps the score, however many keywords match.
+//  - A real gap (years, main language, another field, a junior role) caps the score, however many keywords match.
 //  - "Java, Python or similar" is met by any one of them; only firm requirements count as missing.
 
 import { ADVICE, MAX_AGE_DAYS, type Advice } from "./job-advice";
 
 /** Raise when reading a description changes, so saved facts are worked out again. */
-export const FACTS_VERSION = 1;
+export const FACTS_VERSION = 2;
 
 // ---------------------------------------------------------------- skills
 
@@ -78,6 +78,7 @@ const SKILLS: Skill[] = [
 ];
 const BY_KEY = new Map(SKILLS.map((s) => [s.key, s]));
 const label = (key: string) => BY_KEY.get(key)?.label ?? key;
+const isLanguage = (k: string) => BY_KEY.get(k)?.kind === "language";
 
 /** Skills named in a text, in the order they appear. */
 function findSkills(text: string): { key: string; at: number; end: number }[] {
@@ -131,7 +132,7 @@ type Section = "must" | "nice" | "duties" | "skip";
 const HEADINGS: [Section, RegExp][] = [
   ["nice", /nice[\s-]to[\s-]have|preferred|good[\s-]to[\s-]have|bonus|desir(?:ed|able)|extra credit|added advantage|stand out|\bpluses\b/i],
   ["skip", /about (?:us|the company|our company|[A-Z]\w+)$|benefits|perks|what we offer|we offer|equal opportunit|our culture|compensation|why (?:join|work)|life at|accommodation|privacy|disclaimer/i],
-  ["must", /requirement|qualification|must[\s-]have|(?:what|who) (?:you|we)(?:'ll| will|'re| are)? ?(?:bring|need|have|looking for|look for)?$|who you are|skills|you have|you bring|you.ll (?:need|bring)|looking for|minimum|experience|expertise|ideal candidate/i],
+  ["must", /requirement|qualification|must[\s-]have|(?:what|who) (?:you|we)(?:'ll| will|'re| are)? ?(?:bring|need|have|looking for|look for)?$|who you are|skills|need to see|you have|you bring|you.ll (?:need|bring)|looking for|minimum|experience|expertise|ideal candidate/i],
   ["duties", /responsibilit|what you.?ll (?:do|be doing)|what you will do|the role|role overview|job description|key job|day[\s-]to[\s-]day|your impact|the opportunity|about the (?:job|role|team|position)/i],
 ];
 const headingOf = (line: string): Section | null => {
@@ -143,6 +144,11 @@ const headingOf = (line: string): Section | null => {
 const SOFT = /\b(?:a|an added|definite|big|strong) plus\b|\bnice to have\b|\bpreferred\b|\bpreferably\b|\bbonus\b|\badvantage(?:ous)?\b|\bdesirable\b|\bgood to have\b|\bnot (?:required|mandatory|necessary)\b|\boptional\b/i;
 /** Between sentences, but not after "e.g." or "i.e.". */
 const SENTENCE = /(?<=[.;])(?<!\b[ei]\.\s?[eg]\.)\s+(?=[A-Z(])/;
+/** Some boards send the whole posting as one paragraph: its bullets still start like this. */
+const RUN_ON = 400;
+const BULLET = /(?<=[a-z\d)+]) (?=(?:Experience|Proficien(?:cy|t)|Strong|Solid|Deep|Expertise|In-depth|Familiar(?:ity)?|Knowledge|Understanding|Hands-on|Ability|Excellent|Good|Bachelor|Master|BS\b|\d{1,2}\+? years|What You|Who You|Nice to Have|Preferred)\b)/;
+/** Outside the requirements list too, this is one. */
+const REQUIRED = /\b(?:is|are) (?:required|mandatory|a must)\b|\bmust[\s-]have\b/i;
 /** Notices about the hiring itself ("we may use machine learning to review applicants"), not the job. */
 const LEGAL = /equal (?:employment )?opportunit|reasonable accommodation|(?:recruitment|recruiting|hiring) (?:and \w+ )?process|(?:qualified|all) applicants|applicants (?:&|and) employees|regardless of (?:race|gender)/i;
 const EXAMPLES = /\b(?:such as|eg|ie|like|including|(?:one|any|some)(?: or more)? of|at least one|similar|equivalent|etc)\b/i;
@@ -181,6 +187,14 @@ function yearsIn(line: string) {
   return all.reduce((a, b) => ((either ? b.min < a.min : b.min > a.min) ? b : a));
 }
 
+/** Languages, and what is written in one of them: React, Node.js, Spring. */
+const isCoding = (k: string) => { const s = BY_KEY.get(k); return s?.kind === "frontend" || [...withImplied([k])].some(isLanguage); };
+/** "Java, Kotlin, Docker or Kubernetes": knowing Docker doesn't cover the language. */
+const choice = (keys: string[], open: boolean): Need[] => {
+  const code = keys.filter(isCoding), rest = keys.filter((k) => !isCoding(k));
+  return (code.length > 1 && rest.length ? [code, rest] : [keys]).map((any) => ({ any, ...(open ? { open: true } : {}) }));
+};
+
 /** Splits a requirement into needs: "React and Node.js" is two, "Java, Python or Go" is one. */
 function needsIn(raw: string): Need[] {
   const out: Need[] = [];
@@ -191,7 +205,7 @@ function needsIn(raw: string): Need[] {
   for (const part of parts) {
     const hits = findSkills(part);
     if (!hits.length) continue;
-    if (EXAMPLES.test(part) || /\bor\b/i.test(part)) { out.push({ any: hits.map((h) => h.key), ...(OPEN.test(part) ? { open: true } : {}) }); continue; }
+    if (EXAMPLES.test(part) || /\bor\b/i.test(part)) { out.push(...choice(hits.map((h) => h.key), OPEN.test(part))); continue; }
     // "React/Angular" is a choice; "React, Redux" is both.
     let group: string[] = [];
     hits.forEach((h, i) => {
@@ -218,24 +232,28 @@ export function readJob(title: string, description: string | null | undefined): 
   // A few lines are enough when they name the skills; "Apply on our site" isn't a description.
   const read = text.length >= 200 || (text.length >= 80 && skillsInText(text).length > 0);
   const lines = read ? text.split("\n") : [];
-  const tagged: { line: string; in: Section | null }[] = [];
+  const tagged: { line: string; in: Section | null; wanted?: boolean }[] = [];
+  let wanted = false;
   let section: Section | null = null;
   for (const line of lines) {
     const h = headingOf(line);
-    if (h) { section = h; continue; }
+    if (h) { section = h; wanted = h === "nice" && /qualification|requirement|experience|skills/i.test(line); continue; }
     if (LEGAL.test(line)) continue;
     // One bullet can hold both: "Mandatory Ruby or Go. Kafka is a plus."
-    for (const s of line.split(SENTENCE)) tagged.push({ line: s, in: section });
+    for (const s of line.split(SENTENCE)) for (const l of s.length > RUN_ON ? s.split(BULLET) : [s]) tagged.push({ line: l, in: section, wanted });
   }
   // Without a requirements heading, everything outside "about us" and "nice to have" is read as one.
   const sectioned = tagged.some((t) => t.in === "must");
-  const firm = tagged.filter((t) => (sectioned ? t.in === "must" : t.in !== "nice" && t.in !== "skip") && !SOFT.test(t.line)).map((t) => t.line);
+  // Some postings have only a "preferred" list. Then that is what they're looking for.
+  if (!sectioned && !tagged.some((t) => t.in !== "nice" && t.in !== "skip" && yearsIn(t.line))) for (const t of tagged) if (t.wanted) t.in = "must";
+  const wants = sectioned || tagged.some((t) => t.in === "must");
+  const firm = tagged.filter((t) => (wants ? t.in === "must" || (t.in !== "nice" && t.in !== "skip" && REQUIRED.test(t.line)) : t.in !== "nice" && t.in !== "skip") && !SOFT.test(t.line)).map((t) => t.line);
   const soft = tagged.filter((t) => t.in === "nice" || (t.in !== "skip" && SOFT.test(t.line))).map((t) => t.line);
   const duties = tagged.filter((t) => t.in === "duties" || t.in === null).map((t) => t.line);
 
   const needs = new Map<string, Need>();
   const single = new Set<string>();
-  for (const n of [...skillsInText(title).map((k) => ({ any: [k] })), ...(sectioned || !read ? firm.flatMap(needsIn) : firm.filter((l) => /experience|proficien|knowledge|skill|expert|hands-on|familiar|strong|must/i.test(l)).flatMap(needsIn))]) {
+  for (const n of [...skillsInText(title).map((k) => ({ any: [k] })), ...(wants || !read ? firm.flatMap(needsIn) : firm.filter((l) => /experience|proficien|knowledge|skill|expert|hands-on|familiar|strong|must/i.test(l)).flatMap(needsIn))]) {
     const any = [...new Set(n.any)];
     needs.set([...any].sort().join("|"), { any, ...("open" in n && n.open ? { open: true } : {}) });
     if (any.length === 1) single.add(any[0]);
@@ -255,14 +273,20 @@ export function readJob(title: string, description: string | null | undefined): 
   tagged.forEach((t) => {
     for (const m of t.line.matchAll(/\b(?:mostly|primarily|mainly|predominantly|largely) (?:in|with|using|on)\b([^.;]*)/gi)) skillsInText(m[1]).forEach((k) => bump(k, 4));
   });
+  // "Strong expertise in modern C++" says so too, wherever it stands.
+  tagged.forEach((t) => {
+    if (t.in === "skip") return;
+    for (const m of t.line.matchAll(/\b(?:strong|expert(?:ise)?|extensive|deep|proficien\w+|hands[\s-]on|\d\+? years)\b([^.;]*)/gi)) if (!EXAMPLES.test(m[1]) && !/\bor\b|\//i.test(m[1])) skillsInText(m[1]).slice(0, 3).forEach((k) => { if (isLanguage(k)) bump(k, 1); });
+  });
   const stack = [...weight].filter(([k, w]) => w >= 2 || must.some((n) => !n.open && n.any.length === 1 && n.any[0] === k)).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k]) => k);
 
   // The largest firm figure is the bar: "5+ years building software" outranks "2+ years of React".
   let years: JobFacts["years"] = null;
   for (const l of firm) {
-    if (!sectioned && !/experience|professional|background|working|building|developing/i.test(l)) continue;
-    if (/\b(?:founded|years ago|over the (?:last|past)|for the (?:last|past)|company|age)\b/i.test(l)) continue;
+    if (!wants && !/experience|professional|background|working|building|developing/i.test(l)) continue;
     const y = yearsIn(l);
+    const at = y ? l.indexOf(y.text) : 0;
+    if (y && /\b(?:founded|years ago|over the (?:last|past)|for the (?:last|past)|company|age)\b/i.test(l.slice(Math.max(0, at - 80), at + y.text.length + 80))) continue;
     if (y && (!years || y.min > years.min)) years = y;
   }
 
@@ -329,6 +353,18 @@ export function titleLevel(title: string): { name: string; min: number; max: num
   return null;
 }
 
+/** Kinds of engineering that need their own background, by the job's title, and the skills that show it. */
+const FIELDS: { name: string; title: RegExp; skills: string[]; says?: RegExp }[] = [
+  { name: "systems", title: /\b(?:embedded|firmware|kernel|device drivers?|bios|linux|networking)\b|^(?:(?:senior|sr\.?|staff|lead|principal|junior)\s+)?systems?[\s/]+(?:software|engineer|developer)/i, skills: ["c", "cpp", "rust"] },
+  { name: "infrastructure", title: /\bdev\s?ops\b|\bsre\b|site reliability|\bfinops\b|\bcloud (?:infrastructure|engineer|operations)|\b(?:infrastructure|platform) engineer\b/i, skills: ["terraform", "kubernetes"] },
+  { name: "data", title: /\bdata (?:(?:and|&) \w+ )?(?:engineer|scientist|analyst|architect|warehouse|systems)|\b(?:big data|etl)\b/i, skills: ["spark"] },
+  { name: "machine learning", title: /\bmachine learning\b|\bml\s?(?:ops)?\b|\bdeep learning\b|\bcomputer vision\b/i, skills: ["ml"] },
+  { name: "mobile", title: /\bandroid\b|\bios\b|\bmobile (?:app|engineer|developer|software)/i, skills: ["kotlin", "swift", "reactnative"] },
+  { name: "testing", title: /\bqa\b|\bsdet\b|\bquality (?:assurance|engineer)|\b(?:test|automation) engineer|\bengineer in test\b/i, skills: [], says: /selenium|cypress|playwright|appium|\bqa\b|test automation/i },
+];
+/** The field a title is in, unless it's web work as well ("Full Stack Engineer, ML Platform"). */
+const fieldOf = (title: string) => (/full[\s-]?stack|front[\s-]?end|back[\s-]?end|\bweb\b|react|angular|node/i.test(title) ? undefined : FIELDS.find((f) => f.title.test(title)));
+
 // ---------------------------------------------------------------- scoring
 
 export type Part = { key: "skills" | "stack" | "experience" | "seniority" | "location"; label: string; weight: number; /** 0-1, or null when the posting doesn't say. */ value: number | null; note: string };
@@ -345,6 +381,8 @@ export type Match = {
   resume: ResumeFit | null;
   /** The most serious gap, if any. */
   blocker: string | null;
+  /** What the student should look at before applying: it may not be their stack, but the posting leaves it open. */
+  doubt: string | null;
 };
 
 const UNKNOWN = 0.7;
@@ -352,7 +390,6 @@ const NEAR = 0.5;
 const yrs = (n: number) => `${n} ${n === 1 ? "year" : "years"}`;
 const listed = (xs: string[], max = 4) => (xs.length > max ? `${xs.slice(0, max).join(", ")} and ${xs.length - max} more` : xs.join(", "));
 
-const isLanguage = (k: string) => BY_KEY.get(k)?.kind === "language";
 /** 1 when one of the alternatives is known, half when something close is: MySQL for PostgreSQL, or another language when those named are examples. */
 function met(need: Need, have: Set<string>) {
   if (need.any.some((k) => have.has(k))) return 1;
@@ -433,6 +470,16 @@ export function scoreJob(job: { title: string; company: string; location: string
     caps.push({ max: isMain || !stackHave.length ? 45 : 65, why: `Needs ${lang}, which isn't in your skills` });
   }
 
+  const field = fieldOf(job.title);
+  if (field && have.size && !field.skills.some((k) => have.has(k)) && !field.says?.test(me.skills.join(", "))) {
+    const why = `${/^[aeiou]/.test(field.name) ? "An" : "A"} ${field.name} role, which your skills don't show`;
+    caps.push({ max: 60, why });
+    checks.push({ status: "gap", text: why });
+  }
+  // "A language such as Java or C++", and none of the ones named: often a Java shop, but it doesn't say so.
+  const others = languageNeeds.find((g) => g.m === NEAR);
+  const doubt = others && !stackHave.length && !languageNeeds.some((g) => g.m === 1) ? `The languages it names are ${listed(others.n.any.map(label), 3)}. You don't have any of them` : null;
+
   // Experience: the years asked for, against the years the student has.
   const y = facts.years;
   if (y && me.years !== null) {
@@ -441,7 +488,7 @@ export function scoreJob(job: { title: string; company: string; location: string
     const range = y.max ? `${y.min} to ${y.max} years` : `${y.min}+ years`;
     parts.push({ key: "experience", label: "Experience", weight: 25, value: short > 0 ? Math.max(0, 1 - short * 0.35) : over > 1 ? Math.max(0.4, 1 - over * 0.15) : 1, note: `Asks for ${range}; you have ${yrs(me.years)}.` });
     // Under a year short is close enough that many teams still look.
-    checks.push({ status: short >= 1 ? "gap" : short > 0 ? "check" : "met", text: `Experience: asks for ${range}, you have ${me.years}` });
+    checks.push({ status: short >= 1 ? "gap" : short > 0 || (y.max !== null && over > 0) ? "check" : "met", text: `Experience: asks for ${range}, you have ${me.years}` });
     if (short >= 3) caps.push({ max: 35, why: `Asks for ${range}, you have ${me.years}` });
     else if (short >= 2) caps.push({ max: 48, why: `Asks for ${range}, you have ${me.years}` });
     else if (short >= 1) caps.push({ max: 74, why: `Asks for ${range}, you have ${me.years}` });
@@ -452,6 +499,15 @@ export function scoreJob(job: { title: string; company: string; location: string
 
   // Seniority: what the title implies, even when the years look fine.
   const level = titleLevel(job.title);
+  const junior = level !== null && level.max <= 3;
+  if (y && me.years !== null && y.max !== null && me.years > y.max) {
+    const why = `Asks for ${y.min} to ${y.max} years, you have ${me.years}`;
+    // "0 to 3 years" is a job for people starting out; "1 to 3" may still take someone with 4.
+    const below = me.years - y.max > 1 || (me.years - y.max >= 1 && (y.min === 0 || junior));
+    caps.push(below ? { max: 60, why: `Below your level: ${why.charAt(0).toLowerCase()}${why.slice(1)}` } : { max: 79, why });
+  } else if (junior && me.years !== null && me.years > level.max && !(y && y.min >= 2)) {
+    caps.push({ max: 60, why: `Below your level: ${level.name === "Entry" ? "entry-level" : level.name} roles usually want ${level.min} to ${yrs(level.max)}` });
+  }
   if (level && me.years !== null) {
     const short = level.min - me.years;
     const over = me.years - level.max;
@@ -496,7 +552,7 @@ export function scoreJob(job: { title: string; company: string; location: string
   return {
     score: Math.round(Math.min(raw, cap?.max ?? 100)), titleOnly: !facts.read, parts,
     checks: checks.sort((a, b) => order[a.status] - order[b.status]), have: matched, missing,
-    resume: pickResume(facts, job.company, have, resumes), blocker: cap?.why ?? null,
+    resume: pickResume(facts, job.company, have, resumes), blocker: cap?.why ?? null, doubt,
   };
 }
 
@@ -582,6 +638,7 @@ export function prioritise(m: Match, c: Chance): { advice: Advice; priority: num
   if (days !== null && days > MAX_AGE_DAYS) return out("low", `${age}. Jobs from the last ${MAX_AGE_DAYS} days come first`);
   if (m.titleOnly) return out("read", "Only the title could be read");
   if (m.score < 70) return out("low", m.blocker ?? "A partial match");
+  if (m.doubt) return out("read", m.doubt);
   const plus = c.contacts ? `. You know ${c.contacts === 1 ? "someone" : `${c.contacts} people`} here` : "";
   if (m.score >= 80 && !m.blocker && !undated) return out("now", `Strong match. ${age}${plus}`);
   return out("apply", `${m.blocker ?? "Good match"}${age ? `. ${age}` : ""}${plus}`);

@@ -929,7 +929,7 @@ export const TOOLS: Tool[] = [
     name: "list_openings",
     title: "List openings at watched companies",
     description:
-      "Lists roles found on the user's watched (product) companies' own career boards, the best ones to apply to first. Each has a match score (0-100: skills, tech stack, experience, seniority, location), advice (now = apply immediately, apply, read = only the title could be read, low, skip, done = already applied), the reason, what's missing and the resume to use. The score is an estimate of fit, not a chance of being shortlisted. status: new (not acted on yet), saved, applied, dismissed or all.",
+      "Lists roles found on the user's watched (product) companies' own career boards, the best ones to apply to first. Each has a match score (0-100: skills, tech stack, experience, seniority, location), advice (now = apply immediately, apply, read = open it first: only its title could be read, or it names only languages the user doesn't have, low, skip, done = already applied), the reason, what's missing and the resume to use. The score is an estimate of fit, not a chance of being shortlisted. status: new (not acted on yet), saved, applied, dismissed or all.",
     scope: "read",
     input: z.object({
       status: z.enum(["new", "saved", "applied", "dismissed", "all"]).optional().describe("Default new"),

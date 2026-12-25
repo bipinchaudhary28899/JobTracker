@@ -202,3 +202,61 @@ test("a job listed twice shows the copy that was read, not the one with nothing 
   assert.equal(fold(now, { ...old, status: "saved" }).length, 2);
   assert.equal(fold(now, copy("other", "https://acme.test/job-listing/?gh_jid=8440003")).length, 2);
 });
+
+const advise = (m: ReturnType<typeof scoreJob>) => prioritise(m, { ageDays: 0, companyPriority: null, contacts: 0, openAtCompany: 0, applied: null });
+
+test("a job below the student's level isn't marked Apply", () => {
+  const text = (years: string) => posting("Requirements:", `- ${years} of experience`, "- React, Node.js and TypeScript");
+  const starter = score("Software Development Engineer I", text("0 - 3 years")).m;
+  assert.equal(advise(starter).advice, "low");
+  assert.match(advise(starter).why, /Below your level: asks for 0 to 3 years, you have 4/);
+  assert.equal(advise(score("SDE 1", posting("Requirements:", "- React, Node.js and TypeScript")).m).advice, "low", "the title is enough");
+  // A year over is close enough to apply, but not at once.
+  const near = advise(score("Frontend Engineer", text("1-3 years")).m);
+  assert.equal(near.advice, "apply");
+  assert.match(near.why, /1 to 3 years, you have 4/);
+  for (const ok of ["1 - 4 years", "3-5 years", "3+ years"]) assert.equal(advise(score("Software Engineer", text(ok)).m).advice, "now", ok);
+  const fresher = { ...me, years: 1 };
+  assert.equal(advise(score("Software Development Engineer I", text("0 - 3 years"), fresher).m).advice, "now", "right for someone starting out");
+});
+
+test("a role in another field isn't marked Apply, unless the student works in it", () => {
+  const plain = posting("Requirements:", "- 3+ years of experience", "- Strong communication");
+  for (const t of ["Data and AI Engineer", "System Software Engineer", "Senior Systems Software Engineer", "Linux Software Engineer", "Cloud Infrastructure / Platform Engineer - FinOps", "Machine Learning Engineer", "Android Developer", "SDET II", "DevOps Engineer"])
+    assert.equal(advise(score(t, plain).m).advice, "low", t);
+  for (const t of ["Software Engineer II", "Full Stack Engineer, Cloud Infrastructure", "Software Engineer - AI", "Distributed Systems Software Engineer", "Platform Software Engineer", "Software Engineer, Knowledge Catalog Data Products"])
+    assert.equal(advise(score(t, plain).m).advice, "now", t);
+  assert.equal(advise(score("DevOps Engineer", plain, { ...me, skills: [...me.skills, "Terraform"] }).m).advice, "now");
+});
+
+test("only languages the student doesn't have: read it first, not Apply", () => {
+  const { m } = score("Software Engineer", posting("Requirements:", "- 3+ years of experience", "- At least one programming language (e.g., Java, C, C++)"));
+  assert.equal(advise(m).advice, "read");
+  assert.match(advise(m).why, /Java, C, C\+\+/);
+  assert.equal(advise(score("Software Engineer", posting("Requirements:", "- 3+ years of experience", "- A language such as Java, Python or JavaScript")).m).advice, "now");
+});
+
+test("knowing Docker doesn't cover a choice of languages", () => {
+  assert.deepEqual(needs("- Java, Kotlin, Python, Docker or Kubernetes"), ["java|kotlin|python", "docker|kubernetes"]);
+  assert.deepEqual(needs("- Java, Python or Node.js"), ["java|python|node"]);
+});
+
+test("requirements outside a usual list are read", () => {
+  const above = readJob("Engineer", posting("Java development experience is required.", "Requirements:", "- 3+ years of experience"));
+  assert.deepEqual(above.must.map((n) => n.any[0]), ["java"]);
+  const preferred = readJob("Engineer", posting("Qualifications", "Preferred Qualifications:", "- 7+ year of experience in coding", "- Programming in any of C++/C#/Java"));
+  assert.equal(preferred.years?.min, 7);
+  assert.deepEqual(preferred.must.map((n) => n.any.length), [3]);
+  // With real requirements, or as a bonus list, they stay optional.
+  assert.equal(readJob("Engineer", posting("Requirements:", "- 3+ years of experience", "Preferred Qualifications:", "- 7+ years of experience")).years?.min, 3);
+  assert.equal(readJob("Engineer", posting("What we need to see:", "- 8 + years of proven experience", "Ways to stand out from the crowd:", "- Rust")).years?.min, 8);
+  const para = readJob("Engineer", `${filler} Our company grows every year. `.repeat(4) + "What we ask for BS in computer science or equivalent work experience 6+ years of cloud experience Strong fundamentals in distributed systems Proficiency in Java, Scala, Go or other languages Experience with public clouds (AWS, Azure or GCP)");
+  assert.equal(para.years?.min, 6);
+  assert.ok(para.must.some((n) => n.any.join() === "java,scala,go"), JSON.stringify(para.must));
+});
+
+test("strong wording says what the work is in, wherever it stands", () => {
+  const { m } = score("Software Engineer", posting("The ideal candidate has strong expertise in modern C++ development.", "Requirements:", "- 2+ years of experience", "Preferred Qualifications:", "- Strong proficiency in C, C++, and Python"));
+  assert.match(m.blocker ?? "", /Mainly C\+\+/);
+  assert.equal(advise(m).advice, "low");
+});

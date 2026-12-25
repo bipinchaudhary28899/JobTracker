@@ -85,7 +85,8 @@ export async function refreshOpenings(userId: string, opts: { days?: number; sin
       for (const p of fit) if (p.description) described.set(p.url.slice(0, 2000), { title: p.title, html: p.description });
       const rows = fit.filter((p) => !p.posted || p.posted.getTime() >= cutoff);
       matching += rows.length;
-      inserted += await withUser(userId, async (tx) => {
+      // Added once it's known: `inserted += await …` loses what other sites added meanwhile.
+      const added = await withUser(userId, async (tx) => {
         let n = 0;
         for (let i = 0; i < rows.length; i += 200) {
           const r = await tx.insert(openings).values(rows.slice(i, i + 200).map((p) => ({
@@ -101,6 +102,7 @@ export async function refreshOpenings(userId: string, opts: { days?: number; sin
         await tx.update(portals).set({ lastCheckedAt: new Date(), checkError: null }).where(eq(portals.id, b.id));
         return n;
       });
+      inserted += added;
       if (refused) throw refused;
       return "read";
     } catch (err) {

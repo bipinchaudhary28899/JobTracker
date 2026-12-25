@@ -482,7 +482,10 @@ database) and `src/lib/opening-scores.ts` runs them over a student's openings.
   best copy that could be read. Dismissing it dismisses every copy.
 - **Score**: skills 35, main stack 20, experience 25, seniority 10, location 10. A gap that other
   strengths can't make up for caps the total: too few years, a main language the student doesn't
-  know, a management role. "A language such as Java" is treated as an example, not a requirement.
+  know, a management role, a job for people with less experience ("0 to 3 years", SDE I), or a title
+  in another field (systems, infrastructure, data, machine learning, mobile, testing) their skills
+  don't show. "A language such as Java" is an example, not a requirement; when the student has none
+  of the languages named, the advice is "Read it first".
 - **Resume**: every stored resume version is compared with the job, and the best one is named.
 - **Advice** also weighs how old the posting is and open applications at that company: posted more
   than 3 days ago (`MAX_AGE_DAYS`), or 2 open applications there already, means Low priority.
