@@ -31,7 +31,7 @@ type AppRecord = {
   salaryMinLpa: number | string | null; salaryMaxLpa: number | string | null;
   experienceMin: number | string | null; experienceMax: number | string | null; techStack: string[] | null;
   recruiterName: string | null; recruiterEmail: string | null; recruiterLinkedin: string | null;
-  nextFollowUp: string | null; notes: string | null; description: string | null;
+  nextFollowUp: string | null; notes: string | null; description: string | null; experimentGroupId?: string | null;
 };
 
 type Form = {
@@ -40,7 +40,7 @@ type Form = {
   jobLevel: string | null; roleCategory: string | null; salaryMinLpa: string; salaryMaxLpa: string;
   experienceMin: string; experienceMax: string; techStack: string[]; jobUrl: string; companyWebsite: string;
   recruiterName: string; recruiterEmail: string; recruiterLinkedin: string; nextFollowUp: string | null;
-  notes: string; description: string;
+  notes: string; description: string; experimentGroupId: string | null;
 };
 
 type SectionKey = "role" | "skills" | "recruiter" | "followup";
@@ -64,7 +64,7 @@ function fromRecord(a: AppRecord): Form {
     experienceMin: str(a.experienceMin), experienceMax: str(a.experienceMax), techStack: a.techStack ?? [],
     jobUrl: str(a.jobUrl), companyWebsite: str(a.companyWebsite), recruiterName: str(a.recruiterName),
     recruiterEmail: str(a.recruiterEmail), recruiterLinkedin: str(a.recruiterLinkedin), nextFollowUp: a.nextFollowUp,
-    notes: str(a.notes), description: str(a.description),
+    notes: str(a.notes), description: str(a.description), experimentGroupId: a.experimentGroupId ?? null,
   };
 }
 
@@ -73,7 +73,7 @@ function blankForm(today: string): Form {
     company: "", title: "", status: "applied", dateApplied: today, portalId: null, resumeVersionId: null, location: "",
     workMode: null, employmentType: null, jobLevel: null, roleCategory: null, salaryMinLpa: "", salaryMaxLpa: "",
     experienceMin: "", experienceMax: "", techStack: [], jobUrl: "", companyWebsite: "", recruiterName: "",
-    recruiterEmail: "", recruiterLinkedin: "", nextFollowUp: null, notes: "", description: "",
+    recruiterEmail: "", recruiterLinkedin: "", nextFollowUp: null, notes: "", description: "", experimentGroupId: null,
   };
 }
 
@@ -106,7 +106,7 @@ export function AddApplicationScreen() {
 function ApplicationForm({ id, initial, today }: { id?: string; initial: Form; today: string }) {
   const nav = useNav();
   const toast = useToast();
-  const { me } = useAuth();
+  const { me, refreshMe } = useAuth();
   const editing = !!id;
   const [f, setF] = useState<Form>(initial);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
@@ -117,13 +117,15 @@ function ApplicationForm({ id, initial, today }: { id?: string; initial: Form; t
     recruiter: editing && !!(initial.recruiterName || initial.recruiterEmail || initial.recruiterLinkedin),
     followup: editing && !!(initial.nextFollowUp || initial.description),
   }));
-  const [picker, setPicker] = useState<null | "portal" | "resume" | "role">(null);
+  const [picker, setPicker] = useState<null | "portal" | "resume" | "role" | "group">(null);
   const [error, setError] = useState<string | null>(null);
   const [fe, setFe] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
 
   const portals = me?.options.portals ?? [];
   const resumes = me?.options.resumes ?? [];
+  // Running experiments only, and the group this application is already in.
+  const groups = (me?.options.groups ?? []).filter((g) => g.running || g.id === initial.experimentGroupId);
   const trackRoles = me?.track.roles ?? [];
   const skillLabel = me?.track.skillLabel ?? "Tech stack";
   const submitted = SUBMITTED.includes(f.status);
@@ -161,10 +163,12 @@ function ApplicationForm({ id, initial, today }: { id?: string; initial: Form; t
       nextFollowUp: f.nextFollowUp ?? none,
       notes: t(f.notes),
       description: t(f.description),
+      experimentGroupId: groups.length ? f.experimentGroupId ?? none : undefined,
     };
     try {
       if (editing) await api(`/applications/${id}`, { method: "PATCH", body });
       else await api("/applications", { method: "POST", body });
+      if (groups.length) refreshMe().catch(() => {}); // the "so far" counts of each group
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       const name = f.company.trim();
       toast(editing ? "Application updated" : submitted ? `Applied to ${name}. +1 on today's square` : `Saved ${name}`);
@@ -189,6 +193,7 @@ function ApplicationForm({ id, initial, today }: { id?: string; initial: Form; t
   const statuses = allStatuses ? STATUSES : STATUSES.filter((s) => QUICK_STATUSES.includes(s.key));
   const portalName = portals.find((p) => p.id === f.portalId)?.name ?? null;
   const resumeName = resumes.find((r) => r.id === f.resumeVersionId)?.name ?? null;
+  const group = groups.find((g) => g.id === f.experimentGroupId);
   const roleOptions = [...trackRoles, ...(f.roleCategory && !trackRoles.includes(f.roleCategory) ? [f.roleCategory] : [])];
   const count = (vals: unknown[]) => vals.filter((v) => (Array.isArray(v) ? v.length : !!v)).length;
   const showDate = submitted || (editing && !!f.dateApplied);
@@ -232,6 +237,9 @@ function ApplicationForm({ id, initial, today }: { id?: string; initial: Form; t
         <ChipGroup label="Work mode" options={WORK_MODES} value={f.workMode} onChange={(v) => set("workMode", v)} error={err("workMode")} />
         <Field label="Job link" value={f.jobUrl} onChangeText={(v) => set("jobUrl", v)} placeholder="https://…" autoCapitalize="none" keyboardType="url" autoCorrect={false} error={err("jobUrl")} />
         <Field label="Notes" value={f.notes} onChangeText={(v) => set("notes", v)} placeholder="Referral, salary, anything to remember" multiline error={err("notes")} />
+        {groups.length ? (
+          <SelectRow label="Experiment group" value={group?.label ?? null} placeholder="Not in an experiment" onPress={() => setPicker("group")} error={err("experimentGroupId")} />
+        ) : null}
 
         <Section
           title="Role & pay"
@@ -334,6 +342,17 @@ function ApplicationForm({ id, initial, today }: { id?: string; initial: Form; t
           searchable={resumes.length > 8}
           empty="Upload resumes from the Resumes screen."
           onPick={(v) => { set("resumeVersionId", v); setPicker(null); }}
+          onClose={() => setPicker(null)}
+        />
+      ) : null}
+      {picker === "group" ? (
+        <PickerSheet
+          title="Experiment group"
+          options={groups.map((g) => ({ value: g.id, label: `${g.label} (${g.assigned} so far)${new Set(groups.map((x) => x.experiment)).size > 1 ? `, ${g.experiment}` : ""}` }))}
+          value={f.experimentGroupId}
+          searchable={false}
+          empty="No experiment is running."
+          onPick={(v) => { set("experimentGroupId", v); setPicker(null); }}
           onClose={() => setPicker(null)}
         />
       ) : null}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, errorMessage } from "../api";
+import { AdviceLine, hasMatch, isRecent, isWorth, MAX_AGE_DAYS, Reasons, Score, type OpeningMatch } from "../components/OpeningMatch";
 import { Text } from "../components/Typography";
 import { Button, Card, Chip, EmptyState, ErrorState, Loading, Muted, useToast } from "../components/ui";
 import { useNav } from "../nav";
@@ -18,7 +19,7 @@ type Opening = {
   id: string; company: string; title: string; location: string | null; url: string; status: string;
   postedAt?: string | null; firstSeenAt?: string | null; applicationId?: string | null;
   posted_at?: string | null; first_seen_at?: string | null; application_id?: string | null;
-};
+} & Partial<OpeningMatch>;
 type Payload = { openings: Opening[]; counts: Record<string, number> };
 type RefreshResult = { ok?: boolean; boards?: number; matching?: number; new?: number; errors?: string[] };
 
@@ -37,6 +38,9 @@ export function OpeningsScreen() {
   const [company, setCompany] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [worth, setWorth] = useState(false);
+  const [recent, setRecent] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
   const statusRef = useRef(status);
   statusRef.current = status;
   const { data, setData, error, reload, refreshing, onRefresh } = useLoad(
@@ -58,10 +62,11 @@ export function OpeningsScreen() {
     reload();
   }, [status, reload]);
 
-  const rows = useMemo(() => {
+  const inCompany = useMemo(() => {
     const list = data?.status === status ? data.openings : [];
     return company ? list.filter((o) => o.company === company) : list;
   }, [data, status, company]);
+  const rows = useMemo(() => inCompany.filter((o) => (!worth || isWorth(o)) && (!recent || isRecent(o))), [inCompany, worth, recent]);
   const paged = usePaged(rows);
   const companies = useMemo(
     () => [...new Set((data?.status === status ? data.openings : []).map((o) => o.company))].sort((a, b) => a.localeCompare(b)),
@@ -128,7 +133,7 @@ export function OpeningsScreen() {
   const header = (
     <View style={{ gap: 12, paddingBottom: 4 }}>
       <Card style={{ gap: 12 }}>
-        <Muted>New software roles on the career boards of the companies you watch. Save or mark one applied and it's added to your applications.</Muted>
+        <Muted>New software roles on the career boards of the companies you watch. The best ones to apply to come first. Save or mark one applied and it's added to your applications.</Muted>
         <Button title={checking ? "Checking boards…" : "Check boards now"} icon="search" onPress={check} loading={checking} />
       </Card>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
@@ -147,6 +152,12 @@ export function OpeningsScreen() {
           <Chip label="All companies" active={!company} onPress={() => setCompany("")} />
           {companies.map((c) => <Chip key={c} label={c} active={company === c} onPress={() => setCompany(company === c ? "" : c)} />)}
         </ScrollView>
+      ) : null}
+      {inCompany.some(hasMatch) ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          <Chip label={`Worth applying ${inCompany.filter((o) => isWorth(o) && (!recent || isRecent(o))).length}`} active={worth} onPress={() => setWorth(!worth)} />
+          <Chip label={`Last ${MAX_AGE_DAYS} days ${inCompany.filter((o) => isRecent(o) && (!worth || isWorth(o))).length}`} active={recent} onPress={() => setRecent(!recent)} />
+        </View>
       ) : null}
       {switching ? <JtLoader size={40} style={{ marginTop: 24 }} /> : null}
     </View>
@@ -167,8 +178,8 @@ export function OpeningsScreen() {
         switching ? undefined : (
           <EmptyState
             icon="search"
-            title={status === "new" ? "No new openings" : "Nothing here"}
-            text={status === "new" ? "Check the boards to look for fresh roles." : undefined}
+            title={inCompany.length ? "No openings match these filters" : status === "new" ? "No new openings" : "Nothing here"}
+            text={!inCompany.length && status === "new" ? "Check the boards to look for fresh roles." : undefined}
           />
         )
       }
@@ -179,10 +190,11 @@ export function OpeningsScreen() {
         return (
           <View style={st.card}>
             <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+              {hasMatch(o) ? <Score match={o} /> : null}
               <View style={{ flex: 1, gap: 3 }}>
                 <Text style={{ color: C.text, fontWeight: "600", fontSize: 15 }} numberOfLines={2}>{o.title.trim()}</Text>
                 <Muted style={{ fontSize: 12 }} numberOfLines={2}>
-                  <Text style={{ color: C.text, fontSize: 12 }}>{o.company}</Text> · {o.location || "India"} · {when}
+                  <Text style={{ color: C.text, fontSize: 12 }}>{o.company}</Text> · {o.location || "India"} · {when}{o.copies?.length ? ` · listed ${o.copies.length + 1} times` : ""}
                 </Muted>
               </View>
               {o.status !== "new" ? (
@@ -191,6 +203,8 @@ export function OpeningsScreen() {
                 </View>
               ) : null}
             </View>
+            {hasMatch(o) ? <AdviceLine match={o} open={openId === o.id} onToggle={() => setOpenId(openId === o.id ? null : o.id)} /> : null}
+            {hasMatch(o) && openId === o.id ? <Reasons match={o} /> : null}
             <View style={st.actions}>
               <Button title="Open" icon="job-link" variant="ghost" small onPress={() => open(o)} />
               {o.status === "new" ? (

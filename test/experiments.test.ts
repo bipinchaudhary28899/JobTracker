@@ -1,8 +1,9 @@
 // Run with: npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ExperimentSchema, TEMPLATES, analyseExperiments, smallestVisible, targetAdvice, type StoredExperiment } from "../src/lib/experiments";
-import type { ShortlistApp } from "../src/lib/shortlist";
+import * as phone from "../mobile/src/experiments";
+import { ExperimentSchema, MAX_GROUPS, TEMPLATES, analyseExperiments, smallestVisible, targetAdvice, type StoredExperiment } from "../src/lib/experiments";
+import { MIN_GROUP, type ShortlistApp } from "../src/lib/shortlist";
 
 const today = "2026-12-24";
 let id = 0;
@@ -94,4 +95,9 @@ test("the form refuses experiments that can't work", () => {
   for (const bad of [{ ...ok, name: " " }, { ...ok, target: 5 }, { ...ok, groups: ok.groups.slice(0, 1) }, { ...ok, groups: [ok.groups[0], { label: "a ", details: "" }] }])
     assert.equal(ExperimentSchema.safeParse(bad).success, false);
   for (const t of TEMPLATES.slice(0, -1)) assert.ok(ExperimentSchema.safeParse({ ...t, target: 50 }).success, t.title);
+});
+
+test("the phone app's copy of the form's rules matches", () => {
+  assert.deepEqual([phone.MAX_GROUPS, phone.MIN_GROUP, phone.TEMPLATES], [MAX_GROUPS, MIN_GROUP, TEMPLATES]);
+  for (const usual of [null, 0, 1.5, 3, 12, 80]) for (const n of [5, 10, 50, 300, NaN]) assert.equal(phone.targetAdvice(usual, n), targetAdvice(usual, n));
 });

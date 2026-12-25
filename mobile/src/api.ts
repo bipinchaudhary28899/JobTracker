@@ -144,7 +144,11 @@ export const apiUrl = (path: string) => `${baseUrl}/api/v1${path}`;
 export type Me = {
   user: { id: string; name: string; email: string; timezone: string; track: string; today: string };
   track: { key: string; label: string; roles: string[]; skills: string[]; skillLabel: string; rounds: string[] };
-  options: { portals: { id: string; name: string }[]; resumes: { id: string; name: string }[] };
+  options: {
+    portals: { id: string; name: string }[]; resumes: { id: string; name: string }[];
+    /** Every experiment's groups. Missing on servers from before experiments. */
+    groups?: { id: string; label: string; experiment: string; running: boolean; assigned: number }[];
+  };
   /** Missing on servers older than 1.3.0. */
   privacy?: { consentRequired: boolean; version: string; noticePath: string };
   /** Missing on servers older than 1.5.0. */

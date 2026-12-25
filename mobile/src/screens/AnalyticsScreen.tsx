@@ -9,6 +9,8 @@ import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from "react-native-
 import { api, errorMessage } from "../api";
 import { PlatformReportCards, ShortlistReportCard, type PlatformReport, type ShortlistReport } from "../components/AnalyticsReports";
 import { BrandIcon } from "../components/BrandIcon";
+import { ConversionReportCard, type ConversionReport } from "../components/ConversionReport";
+import { ExperimentsCard, type ExperimentsReport } from "../components/Experiments";
 import { RejectionReportCard, type RejectionReport } from "../components/RejectionReport";
 import { Text } from "../components/Typography";
 import { Button, Card, Chip, ErrorState, Loading, Muted, Sheet, useToast } from "../components/ui";
@@ -31,6 +33,7 @@ type Unlocked = {
   week: { start: string; current: Record<string, number>; previous: Record<string, number> }; goals: Goals;
   /** Missing on servers from before these reports. */
   shortlist?: ShortlistReport; rejections?: RejectionReport; platforms?: PlatformReport;
+  conversion?: ConversionReport; experiments?: ExperimentsReport;
 };
 type Locked = { locked: true; access: { plan: string; requested: boolean } };
 type Loaded = { a: Unlocked | Locked; discovered: Record<string, number> };
@@ -337,7 +340,9 @@ function Charts({
         </View>
       ))}
 
-      {/* What is holding the search back */}
+      {/* What brings callbacks, and what is holding the search back */}
+      {p.conversion ? <ConversionReportCard report={p.conversion} /> : null}
+      {p.experiments ? <ExperimentsCard report={p.experiments} onChanged={reload} /> : null}
       {p.shortlist ? <ShortlistReportCard report={p.shortlist} /> : null}
       {p.rejections ? <RejectionReportCard report={p.rejections} /> : null}
       {p.platforms ? <PlatformReportCards report={p.platforms} onSaved={reload} /> : null}
