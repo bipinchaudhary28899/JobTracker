@@ -7,7 +7,7 @@ import { EMPTY_PROFILE, type CandidateProfile } from "@/lib/candidate-profile";
 import { STATUSES } from "@/lib/constants";
 import type { Advice } from "@/lib/job-advice";
 import {
-  byBest, companyKey, FACTS_VERSION, htmlToText, prioritise, rankJobs, readJob, sameJob, scoreJob, skillsInResume,
+  companyKey, FACTS_VERSION, foldCopies, htmlToText, prioritise, rankJobs, readJob, sameJob, scoreJob, skillsInResume,
   type JobFacts, type Listing, type Match, type Me, type ResumeText,
 } from "@/lib/job-match";
 import { listOpenings } from "@/lib/openings";
@@ -101,18 +101,7 @@ export async function listScoredOpenings(userId: string, opts: { status?: string
     return { ...o, facts, ageDays, ...assess(ctx, { company: o.company, title: o.title, location: o.location, url: o.url, ageDays, seenDays: age(o.firstSeenAt, now) ?? 0 }, facts, o.applicationId) };
   });
 
-  // One entry per job: the same role listed again (another city, another link) is folded into the best one.
-  const kept: typeof scored = [];
-  const byCompany = new Map<string, typeof scored>();
-  for (const o of scored.sort(byBest)) {
-    const k = companyKey(o.company);
-    const group = byCompany.get(k) ?? [];
-    const first = group.find((g) => g.status === o.status && sameJob({ ...g, print: g.facts.print }, { ...o, print: o.facts.print }) === "same");
-    if (first) { first.copies.push({ location: o.location, url: o.url }); continue; }
-    byCompany.set(k, [...group, o]);
-    kept.push(o);
-  }
-  return rankJobs(kept).slice(0, opts.limit ?? 300);
+  return rankJobs(foldCopies(scored)).slice(0, opts.limit ?? 300);
 }
 
 /** Scores a job from anywhere (LinkedIn, Naukri, a referral) without saving it. */

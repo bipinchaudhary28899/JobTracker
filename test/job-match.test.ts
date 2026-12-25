@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { htmlToText, jobId, prioritise, rankJobs, readJob, sameJob, scoreJob, skillsInResume, titleLevel, type Me, type ResumeText } from "../src/lib/job-match";
+import { foldCopies, htmlToText, jobId, prioritise, rankJobs, readJob, sameJob, scoreJob, skillsInResume, titleLevel, type Me, type ResumeText } from "../src/lib/job-match";
 
 const me: Me = {
   skills: ["React", "Node.js", "TypeScript", "JavaScript", "Next.js", "Angular", "Express", "MongoDB", "PostgreSQL", "AWS", "Docker", "CI/CD"],
@@ -180,4 +180,25 @@ test("advice: fresh strong matches first, then limits per company", () => {
   const row = (company: string, priority: number, openAtCompany = 0) => ({ company, priority, score: priority, openAtCompany, advice: "now" as const, why: "" });
   const ranked = rankJobs([row("Acme", 80), row("Acme", 90), row("Acme", 85), row("Zen", 70, 1), row("Zen", 60, 1)]);
   assert.deepEqual(ranked.map((r) => `${r.company}${r.priority}:${r.advice}`), ["Acme90:now", "Acme85:now", "Zen70:now", "Acme80:low", "Zen60:low"]);
+});
+
+test("a job listed twice shows the copy that was read, not the one with nothing known about it", () => {
+  const copy = (id: string, url: string, o: object = {}) => ({
+    id, company: "Acme", title: "Senior Engineer, Payments", location: "Bengaluru", url, status: "new", facts: {} as { print?: string | null },
+    titleOnly: false, advice: "low" as const, priority: 60, score: 70, copies: [] as { location: string | null; url: string }[], ...o,
+  });
+  const fold = (...jobs: ReturnType<typeof copy>[]) => foldCopies(jobs.map((j): ReturnType<typeof copy> => ({ ...j, copies: [] })));
+  // The company changed its links, so the board's list no longer matches the older copy and it stays unread.
+  const old = copy("old", "https://acme.test/opportunity/8440001?gh_jid=8440001", { titleOnly: true });
+  const now = copy("now", "https://acme.test/job-listing/?gh_jid=8440001", { facts: { print: "p1" }, advice: "skip", priority: 20, score: 35 });
+  for (const jobs of [[old, now], [now, old]]) {
+    const kept = fold(...jobs);
+    assert.deepEqual(kept.map((j) => [j.id, j.copies.map((c) => c.url)]), [["now", [old.url]]]);
+  }
+  // Among copies that were read, the best one still stands for the job.
+  const city = copy("city", "https://acme.test/job-listing/?gh_jid=8440002", { facts: { print: "p1" }, location: "Pune" });
+  assert.deepEqual(fold(now, city, old).map((j) => [j.id, j.copies.length]), [["city", 2]]);
+  // One saved and one new stay apart, and so do different jobs with one title.
+  assert.equal(fold(now, { ...old, status: "saved" }).length, 2);
+  assert.equal(fold(now, copy("other", "https://acme.test/job-listing/?gh_jid=8440003")).length, 2);
 });
