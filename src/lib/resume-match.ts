@@ -177,7 +177,7 @@ function suggest(matches: Match[], resume: ParsedResume, skillLines: ResumeLine[
     adds.set(best, [...(adds.get(best) ?? []), m]);
   }
 
-  for (const l of skillLines) {
+  for (const [n, l] of skillLines.entries()) {
     const items = splitSkills(l.text);
     const added = adds.get(l) ?? [];
     const place = (item: string) => Math.min(2, ...skillsIn(item).map((s) => rank.get(s.name) ?? 2));
@@ -193,7 +193,7 @@ function suggest(matches: Match[], resume: ParsedResume, skillLines: ResumeLine[
     // Three items are read at a glance whatever their order.
     if (!reasons.length || (!added.length && items.length <= 3)) continue;
     out.push({
-      id: `skills:${l.label}`, title: added.length ? `Name ${list(added.map((m) => m.skill))} in your skills` : `Lead ${l.label} with what the job asks for`,
+      id: `skills:${l.label ?? n}`, title: added.length ? `Name ${list(added.map((m) => m.skill))} in your skills` : `Lead ${l.label ?? "your skills"} with what the job asks for`,
       where: placeOf(l), edit: { type: "replace", before: l.text, after }, before: l.text, after, reason: reasons.join(" "),
       evidence: added.map((m) => m.evidence ?? { source: "This resume", quote: `${m.where[0]} includes ${m.skill}` }),
     });

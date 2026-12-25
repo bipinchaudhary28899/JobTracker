@@ -45,6 +45,60 @@ test("reads the lines of a LaTeX resume, without comments or commands", () => {
   ]);
 });
 
+test("reads skills however they are laid out, and an edit keeps the file whole", () => {
+  const doc = (body: string, heading = "Skills") => `\\begin{document}\\section{${heading}}${body}\n\\section{Education} Delhi\\end{document}`;
+  const balanced = (s: string) => {
+    let depth = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === "\\") i++;
+      else if (s[i] === "{") depth++;
+      else if (s[i] === "}" && --depth < 0) return false;
+    }
+    return depth === 0;
+  };
+  const cases: [string, [string | null, string][], string?][] = [
+    ["\nReact, Node.js, Redis", [[null, "React, Node.js, Redis"]]],
+    [" React, Redis", [[null, "React, Redis"]], "Tech Stack"],
+    ["\n\\small{React, Redis \\\\ Docker, AWS}", [[null, "React, Redis"], [null, "Docker, AWS"]]],
+    ["\nReact, \\textbf{Node.js}, Redis", [[null, "React, Node.js, Redis"]]],
+    ["\nLanguages: Go, SQL \\\\\nTools: Git", [["Languages", "Go, SQL"], ["Tools", "Git"]]],
+    ["\n\\begin{tabular}{@{}ll}\nLanguages & Go, SQL \\\\\nTools: & Git \\\\ \\end{tabular}", [["Languages", "Go, SQL"], ["Tools", "Git"]]],
+    ["\n\\cvitem{Languages}{Go, SQL}\n\\cvitem{Tools}{Git}", [["Languages", "Go, SQL"], ["Tools", "Git"]]],
+    ["\nReact, Redis \\\\\n\\textbf{Tools}: Git, Docker \\\\\nJira, Figma", [[null, "React, Redis"], ["Tools", "Git, Docker"], [null, "Jira, Figma"]]],
+    ["\n\\textbf{Tools}: \\textit{Git}, Docker \\\\\n\\textbf{Data}: SQL", [["Tools", "Git, Docker"], ["Data", "SQL"]]],
+    ["\n\\vspace{2pt}", []],
+  ];
+  for (const [body, want, heading] of cases) {
+    const tex = doc(body, heading);
+    const rows = parseResume(tex).lines;
+    assert.deepEqual(rows.map((l) => [l.kind, l.label, l.text]), want.map(([label, text]) => ["skills", label, text]), body);
+    for (const l of rows) {
+      const out = applyEdit(tex, { type: "replace", before: l.text, after: "Zig, Elm" });
+      assert.ok(balanced(out), body);
+      assert.deepEqual(parseResume(out).lines.map((x) => x.text), rows.map((x) => (x === l ? "Zig, Elm" : x.text)), body);
+    }
+  }
+  // A heading that only mentions a stack isn't a skills list.
+  assert.ok(parseResume(doc("\n\\textbf{Shop}: a store in React", "Full-Stack Projects")).lines.every((l) => l.kind !== "skills"));
+});
+
+test("an edit to an item keeps the braces around it", () => {
+  const doc = (body: string) => `\\begin{document}\\section{Skills}\n\\begin{itemize}${body}\\end{itemize}\\end{document}`;
+  const edited = (body: string) => applyEdit(doc(body), { type: "replace", before: "React, Redis", after: "Go" });
+  assert.equal(edited("\\small{\\item{React, Redis\n}}"), doc("\\small{\\item{Go\n}}"));
+  assert.equal(edited("\\item\\small{React, Redis}"), doc("\\item\\small{Go}"));
+  assert.equal(edited("\\item\\textbf{React}, Redis"), doc("\\item Go"));
+  // Moving an item leaves the group's closing brace where it is.
+  assert.equal(applyEdit(doc("\\small{\\item{A}\\item{B}}"), { type: "first", before: "B" }), doc("\\small{\\item{B}\\item{A}}"));
+});
+
+test("a skill in a plain list counts as on the resume", () => {
+  const plainList = parseResume("\\begin{document}\\section{Skills}\nReact, Redis\n\\section{Education} Delhi\\end{document}");
+  const c = compareWithJob(readJob("Requirements\n- Strong Redis and React experience\n- Docker"), plainList, [], null);
+  const state = (n: string) => c.matches.find((m) => m.skill === n)?.state;
+  assert.deepEqual([state("Redis"), state("React"), state("Docker")], ["listed", "listed", "missing"]);
+});
+
 test("an edit changes only its line, keeps links and can't run LaTeX", () => {
   const before = line("Built").text;
   const out = applyEdit(TEX, { type: "replace", before, after: "Shipped **a booking site** in React & more" });

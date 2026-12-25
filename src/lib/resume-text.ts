@@ -54,6 +54,38 @@ function groupsAfter(src: string, at: number, count: number) {
   return { groups: out, end: i };
 }
 
+/** Where the text from `from` leaves the group it is in, or `to`. */
+function leavesGroup(src: string, from: number, to: number) {
+  for (let i = from, depth = 0; i < to; i++) {
+    if (src[i] === "\\") i++;
+    else if (src[i] === "{") depth++;
+    else if (src[i] === "}" && --depth < 0) return i;
+  }
+  return to;
+}
+
+/** Where a row of text ends: at a line break, a new item or environment, or the end of its group. */
+function endOfRow(src: string, from: number, to: number) {
+  const stop = /\\\\|\n\s*\n|\\(?:begin|end|item)|\}/y;
+  for (let i = from; i < to; i++) {
+    stop.lastIndex = i;
+    if (stop.test(src)) return i;
+    if (src[i] === "\\") i++;
+    else if (src[i] === "{") {
+      const close = closeOf(src, i);
+      if (close < 0 || close > to) return i;
+      i = close - 1;
+    }
+  }
+  return to;
+}
+
+/** True when taking this piece out leaves the rest of the file with matching braces and environments. */
+function isWhole(raw: string) {
+  const envs = (raw.match(/\\begin\s*\{/g) ?? []).length - (raw.match(/\\end\s*\{/g) ?? []).length;
+  return envs === 0 && leavesGroup(raw, 0, raw.length) === raw.length && leavesGroup(raw + "}", 0, raw.length + 1) === raw.length;
+}
+
 const SYMBOLS: [RegExp, string][] = [
   [/\\rightarrow|\\to\b/g, "→"], [/\\times/g, "×"], [/\\sim/g, "~"], [/\\approx/g, "≈"], [/\\geq?\b/g, "≥"], [/\\leq?\b/g, "≤"],
   [/\\bullet|\\cdot/g, "·"], [/\\textbar(\{\})?/g, "|"], [/\\textasciitilde(\{\})?/g, "~"], [/\\ldots|\\dots/g, "…"],
@@ -82,6 +114,79 @@ export function toLatex(text: string): string {
 }
 export const withoutBold = (text: string) => text.replace(/\*\*/g, "");
 
+const SKILLS = /skill|technolog|competenc|proficienc|areas? of expertise|\btech(?:nical)? stack\b|^\s*tools\s*$/i;
+/** Environments whose name is followed by settings, not text, and how many. */
+const SETTINGS: Record<string, number> = { tabular: 1, longtable: 1, multicols: 1, minipage: 1, tabularx: 2, "tabular*": 2 };
+const FONT = /^\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|noindent|centering|raggedright|sloppy|normalfont)\b\s*/;
+
+type Range = { start: number; end: number };
+
+/**
+ * Skills written without bold labels: "React, Redis", "Backend: Node.js", or "Backend & Node.js" in a table.
+ * Each range has balanced braces, so replacing one can't break the file.
+ */
+function plainRows(src: string, from: number, to: number): (Range & { label: string | null })[] {
+  // Where one row stops and the next starts.
+  const cuts: Range[] = [];
+  const re = /\\\\(?:\[[^\]]*\])?|\n\s*\n|\\(?:item|par|newline|hline|toprule|midrule|bottomrule)\b(?:\[[^\]]*\])?|\\(begin|end)\s*\{([^{}]*)\}(?:\[[^\]]*\])?/g;
+  re.lastIndex = from;
+  for (let m = re.exec(src); m && m.index < to; m = re.exec(src)) {
+    let end = m.index + m[0].length;
+    if (m[1] === "begin" && SETTINGS[m[2]]) end = groupsAfter(src, end, SETTINGS[m[2]]).end;
+    cuts.push({ start: m.index, end });
+    re.lastIndex = end;
+  }
+  const open: number[] = [];
+  for (let i = from; i < to; i++) {
+    if (src[i] === "\\") i++;
+    else if (src[i] === "{") open.push(i);
+    else if (src[i] === "}" && open.pop() === undefined) cuts.push({ start: i, end: i + 1 });
+  }
+  // A brace is also a cut when its partner is in another row.
+  const inside = (r: Range, i: number) => i >= r.start && i < r.end;
+  const breaks = [...cuts];
+  for (const i of open) breaks.push({ start: i, end: i + 1 });
+  for (let i = from; i < to; i++) {
+    if (src[i] === "\\") { i++; continue; }
+    if (src[i] !== "{" || cuts.some((c) => inside(c, i))) continue;
+    const end = closeOf(src, i);
+    if (end > 0 && end <= to && cuts.some((c) => c.start > i && c.start < end)) breaks.push({ start: i, end: i + 1 }, { start: end - 1, end });
+  }
+  breaks.sort((a, b) => a.start - b.start);
+
+  const rows: (Range & { label: string | null })[] = [];
+  const add = (start: number, end: number, label: string | null) => {
+    for (let m = FONT.exec(src.slice(start, end).trimStart()); m; m = FONT.exec(src.slice(start, end).trimStart())) start = end - src.slice(start, end).trimStart().length + m[0].length;
+    if (/\p{L}/u.test(plain(src.slice(start, end)))) rows.push({ start, end, label });
+  };
+  const row = (start: number, end: number) => {
+    const cells: Range[] = [];
+    let at = start;
+    for (let i = start; i < end; i++) {
+      if (src[i] === "\\") i++;
+      else if (src[i] === "{") i = Math.max(i, closeOf(src, i) - 1);
+      else if (src[i] === "&") { cells.push({ start: at, end: i }); at = i + 1; }
+    }
+    cells.push({ start: at, end });
+    const text = (c: Range) => plain(src.slice(c.start, c.end));
+    if (cells.length === 2 && (/:$/.test(text(cells[0])) || text(cells[1]).includes(","))) {
+      return add(cells[1].start, end, text(cells[0]).replace(/:$/, "").trim() || null);
+    }
+    if (cells.length > 1) return cells.forEach((c) => add(c.start, c.end, null));
+    // "Backend: Node.js", with the label in italics or not. The colon in a link doesn't count.
+    const m = src.slice(start, end).match(/^([^,:]{1,80}):(?=[\s}])[\s}]*/);
+    const label = m ? plain(m[1]) : "";
+    if (m && label && label.length <= 40) add(start + m[0].length, end, label);
+    else add(start, end, null);
+  };
+  let at = from;
+  for (const b of [...breaks, { start: to, end: to }]) {
+    if (b.start > at) row(at, b.start);
+    at = Math.max(at, b.end);
+  }
+  return rows;
+}
+
 /** Commands with these names aren't lines of the resume. */
 const HEADINGS = /subheading|projectheading|cventry|entry$/i;
 
@@ -104,30 +209,56 @@ export function parseResume(tex: string): ParsedResume {
     sections.push(mark.name);
     const add = (l: Pick<ResumeLine, "kind" | "entry" | "label" | "start" | "end"> & { from?: number; to?: number }) => {
       let { start, end: e } = l;
-      while (start < e && /\s/.test(src[start])) start++;
-      while (e > start && /\s/.test(src[e - 1])) e--;
+      e = leavesGroup(src, start, e);
+      for (;;) {
+        while (start < e && /\s/.test(src[start])) start++;
+        while (e > start && /\s/.test(src[e - 1])) e--;
+        // \item{React} and \item\small{React}: the braces and the size stay when the words change.
+        const open = src.slice(start, e).match(/^(?:\\(?:tiny|scriptsize|footnotesize|small|normalsize|large)\s*)?\{/)?.[0].length;
+        if (!open || closeOf(src, start + open - 1) !== e) break;
+        start += open;
+        e--;
+      }
       const text = plain(src.slice(start, e));
       if (text) lines.push({ section: mark.name, from: start, to: e, ...l, start, end: e, text });
     };
 
-    if (/skill|technolog|competenc/i.test(mark.name)) {
-      // \textbf{Backend}{: Node.js, ...} or \textbf{Backend}: Node.js, ... \\
-      const rows = [...src.slice(mark.from, end).matchAll(/\\textbf\s*(?=\{)/g)];
+    const skills = SKILLS.test(mark.name);
+    const plainSkills = (from: number, to: number) => {
+      for (const r of plainRows(src, from, to)) add({ kind: "skills", entry: null, label: r.label, start: r.start, end: r.end });
+    };
+    if (skills) {
+      // \textbf{Backend}{: Node.js, ...} or \textbf{Backend}: Node.js, ... \\ or \cvitem{Backend}{Node.js, ...}
+      const rows = [...src.slice(mark.from, end).matchAll(/\\(textbf|cvitem|cvline|cvskill)\s*(?=\{)/g)].filter((m) => {
+        if (m[1] !== "textbf") return true;
+        // One bold word in a list, as in "React, \textbf{Node.js}, Redis", isn't a label.
+        const before = src.slice(mark.from, mark.from + m.index);
+        const after = src.slice(groupsAfter(src, mark.from + m.index + m[0].length, 1).end, end);
+        return !/^\s*,/.test(after) && !/,\s*$/.test(before) && (/\\[a-zA-Z]+\*?[ \t]*$/.test(before) || !/[\p{L}\d)][ \t]*$/u.test(before));
+      });
+      const first = lines.length;
+      let read = mark.from;
       rows.forEach((m, i) => {
-        const at = mark.from + m.index + m[0].length;
-        const g = groupsAfter(src, at, 2);
+        const from = mark.from + m.index;
+        if (from < read) return; // bold text inside the row above
+        const g = groupsAfter(src, from + m[0].length, 2);
         if (!g.groups[0]) return;
         const label = plain(src.slice(g.groups[0].start, g.groups[0].end)).replace(/:$/, "").trim();
         let range = g.groups[1];
         if (!range) {
           const rowEnd = rows[i + 1] ? mark.from + rows[i + 1].index : end;
-          const br = src.slice(g.end, rowEnd).search(/\\\\|\n\s*\n|\\end|\\item|\}/);
-          range = { start: g.end, end: br < 0 ? rowEnd : g.end + br };
+          range = { start: g.end, end: endOfRow(src, g.end, rowEnd) };
         }
-        const colon = src.slice(range.start, range.end).match(/^\s*:?\s*/)![0].length;
+        const colon = src.slice(range.start, range.end).match(/^\s*[:&]?\s*/)![0].length;
         add({ kind: "skills", entry: null, label, start: range.start + colon, end: range.end });
+        plainSkills(read, from);
+        read = Math.max(g.end, range.end);
       });
-      if (rows.length) return;
+      if (rows.length) {
+        plainSkills(read, end);
+        lines.push(...lines.splice(first).sort((a, b) => a.start - b.start));
+        return;
+      }
     }
 
     let entry: string | null = null;
@@ -152,7 +283,7 @@ export function parseResume(tex: string): ParsedResume {
         let to = after;
         if (bare) {
           const next = src.slice(after, end).search(/\\item\b|\\end\s*\{|\\begin\s*\{/);
-          to = next < 0 ? end : after + next;
+          to = leavesGroup(src, after, next < 0 ? end : after + next);
           range = { start: after, end: to };
         } else {
           const g = groupsAfter(src, after, 1);
@@ -171,7 +302,8 @@ export function parseResume(tex: string): ParsedResume {
         last = re.lastIndex = to;
       }
     }
-    if (!found && /summary|objective|profile|about/i.test(mark.name)) {
+    if (!found && skills) plainSkills(mark.from, end);
+    else if (!found && /summary|objective|profile|about/i.test(mark.name)) {
       // The text sits in \small{...}, or straight in the section.
       const m = src.slice(mark.from, end).match(/\\small\s*(?=\{)/);
       const g = m ? groupsAfter(src, mark.from + m.index! + m[0].length, 1).groups[0] : null;
@@ -208,13 +340,16 @@ export function applyEdit(tex: string, edit: Edit): string {
   const after = edit.after.trim();
   if (!after) throw new Error("The new text is empty.");
   const raw = tex.slice(line.start, line.end);
+  if (!isWhole(raw)) throw new Error("This line can't be changed here without breaking the resume's layout. Change it in the resume file instead.");
   let latex = toLatex(after);
   // A link keeps its address when its words are still there.
   for (const m of raw.matchAll(/\\href\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g)) {
     const words = toLatex(plain(m[2]));
     if (words && latex.includes(words)) latex = latex.replace(words, () => m[0]);
   }
-  return tex.slice(0, line.start) + latex + tex.slice(line.end);
+  // "\item\small React": the new text mustn't join the command before it.
+  const gap = /\\[a-zA-Z]+$/.test(tex.slice(0, line.start)) && /^[a-zA-Z]/.test(latex) ? " " : "";
+  return tex.slice(0, line.start) + gap + latex + tex.slice(line.end);
 }
 
 /** Splits a skills row on commas, leaving "AWS (S3, Lambda)" whole. */
