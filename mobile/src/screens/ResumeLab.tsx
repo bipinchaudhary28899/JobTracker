@@ -334,6 +334,18 @@ function SavePreview({ diff, name, next, canCopy, save, onSaved }: {
 const SOURCES: Record<string, string> = { upload: "uploaded", agent: "saved by a connected AI", optimizer: "edited here", restore: "restored" };
 type Ref = { resumeId: string; number?: number };
 
+function Compared({ diff }: { diff: VersionDiff }) {
+  return (
+    <View style={{ gap: 14 }}>
+      <View style={{ gap: 3 }}>
+        <Text style={st.strong}>{diff.from.name}, version {diff.from.number}, to {diff.to.name}, version {diff.to.number}</Text>
+        {diff.reasons.map((r) => <Muted key={r.number} style={st.body}>Version {r.number}: {r.reason}</Muted>)}
+      </View>
+      <DiffView diff={diff} />
+    </View>
+  );
+}
+
 function Versions({ lab, history, loading, onResume, onSaved }: { lab: Lab; history: History; loading: boolean; onResume: (id: string) => void; onSaved: () => Promise<void> }) {
   const { busy, run, toast } = useAct();
   const { resume, versions } = history;
@@ -345,11 +357,12 @@ function Versions({ lab, history, loading, onResume, onSaved }: { lab: Lab; hist
   const [to, setTo] = useState(String(latest));
   const [picker, setPicker] = useState<"resume" | "from" | "to" | null>(null);
   const [diff, setDiff] = useState<VersionDiff | null>(null);
+  const [step, setStep] = useState<VersionDiff | null>(null); // one version against the one before it
   const [ids, setIds] = useState<string[]>([]);
   const [preview, setPreview] = useState<ResumeDiff | null>(null);
 
   const ref = (key: string): Ref => { const [id, n] = key.split(":"); return { resumeId: id, number: n ? Number(n) : undefined }; };
-  const compare = (a: string, b: string) => run(async () => setDiff(await act<VersionDiff>("compare", { from: ref(a), to: { resumeId: resume.id, number: Number(b) } })));
+  const compare = (a: string, b: string, show: (d: VersionDiff) => void) => run(async () => show(await act<VersionDiff>("compare", { from: ref(a), to: { resumeId: resume.id, number: Number(b) } })));
   const froms = [
     ...versions.filter((v) => String(v.number) !== to).map((v) => ({ value: `${resume.id}:${v.number}`, label: `This resume, version ${v.number}` })),
     ...lab.resumes.filter((r) => r.id !== resume.id && r.hash !== row?.hash).map((r) => ({ value: `${r.id}:`, label: r.name })),
@@ -372,7 +385,7 @@ function Versions({ lab, history, loading, onResume, onSaved }: { lab: Lab; hist
               {[day(v.on), SOURCES[v.source], v.madeFor && !v.reason?.includes(v.madeFor) ? `for ${v.madeFor}` : "", v.sent ? `sent ${many(v.sent, "time")}, ${many(v.callbacks, "callback")}` : "not sent yet"].filter(Boolean).join(" · ")}
             </Muted>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 6 }}>
-              {v.number > 1 ? <Button small variant="outline" title="See changes" disabled={busy} onPress={() => { const a = `${resume.id}:${v.number - 1}`; setFrom(a); setTo(String(v.number)); compare(a, String(v.number)); }} /> : null}
+              {v.number > 1 ? <Button small variant="outline" title="See changes" disabled={busy} onPress={() => compare(`${resume.id}:${v.number - 1}`, String(v.number), setStep)} /> : null}
               <Button small variant="outline" icon="copy" title="LaTeX" disabled={busy}
                 onPress={() => run(async () => { await Clipboard.setStringAsync(await act<string>("source", { resumeId: resume.id, number: v.number })); toast(`Copied the LaTeX of version ${v.number}`); })} />
               {v.number !== latest ? (
@@ -402,15 +415,9 @@ function Versions({ lab, history, loading, onResume, onSaved }: { lab: Lab; hist
         <Text style={st.title}>What changed</Text>
         <SelectRow label="From" value={froms.find((f) => f.value === from)?.label ?? null} placeholder="Choose a resume" onPress={() => setPicker("from")} />
         <SelectRow label="To" value={`${resume.name}, version ${to}`} placeholder="" onPress={() => setPicker("to")} />
-        <Button title="Compare" loading={busy} disabled={!froms.some((f) => f.value === from)} onPress={() => from && compare(from, to)} />
+        <Button title="Compare" loading={busy} disabled={!froms.some((f) => f.value === from)} onPress={() => from && compare(from, to, setDiff)} />
         {diff ? (
-          <View style={st.divided}>
-            <View style={{ gap: 3 }}>
-              <Text style={st.strong}>{diff.from.name}, version {diff.from.number}, to {diff.to.name}, version {diff.to.number}</Text>
-              {diff.reasons.map((r) => <Muted key={r.number} style={st.body}>Version {r.number}: {r.reason}</Muted>)}
-            </View>
-            <DiffView diff={diff} />
-          </View>
+          <View style={st.divided}><Compared diff={diff} /></View>
         ) : null}
       </Card>
 
@@ -425,6 +432,7 @@ function Versions({ lab, history, loading, onResume, onSaved }: { lab: Lab; hist
       {picker === "to" ? (
         <PickerSheet title="Compare to" none={null} value={to} options={versions.map((v) => ({ value: String(v.number), label: `${resume.name}, version ${v.number}` }))} onPick={(v) => { if (v) setTo(v); setPicker(null); }} onClose={() => setPicker(null)} />
       ) : null}
+      <Sheet visible={!!step} onClose={() => setStep(null)} title="What changed">{step ? <Compared diff={step} /> : null}</Sheet>
       <Sheet visible={!!preview} onClose={() => setPreview(null)} title="What will change">
         {preview ? (
           <SavePreview diff={preview} name={resume.name} next={latest + 1} save={() => act("save", input)}

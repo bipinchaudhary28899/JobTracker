@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Check, CircleAlert, Copy, Loader2, Minus, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { NativeSelect } from "@/components/native-select";
@@ -331,6 +331,7 @@ function Versions({ lab, history }: { lab: ResumeLab; history: ResumeHistory }) 
   const [from, setFrom] = useState(latest > 1 ? `${resume.id}:${latest - 1}` : base ? `${base.id}:` : "");
   const [to, setTo] = useState(String(latest));
   const [diff, setDiff] = useState<VersionDiff | null>(null);
+  const changes = useRef<HTMLElement>(null);
   const [busy, start] = useTransition();
 
   const compare = (a = from, b = to) => start(async () => {
@@ -374,7 +375,7 @@ function Versions({ lab, history }: { lab: ResumeLab; history: ResumeHistory }) 
                 </p>
               </div>
               <div className="-ml-2.5 flex flex-wrap gap-1 sm:ml-0">
-                {v.number > 1 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setFrom(`${resume.id}:${v.number - 1}`); setTo(String(v.number)); compare(`${resume.id}:${v.number - 1}`, String(v.number)); }}>See changes</Button>}
+                {v.number > 1 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setFrom(`${resume.id}:${v.number - 1}`); setTo(String(v.number)); compare(`${resume.id}:${v.number - 1}`, String(v.number)); changes.current?.scrollIntoView(); }}>See changes</Button>}
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => copyTex(v.number)}><Copy /> LaTeX</Button>
                 {v.number !== latest && <Button size="sm" variant="ghost" disabled={busy} onClick={() => restore(v.number)}><RotateCcw /> Restore</Button>}
               </div>
@@ -385,7 +386,7 @@ function Versions({ lab, history }: { lab: ResumeLab; history: ResumeHistory }) 
 
       {history.pending.length > 0 && <WaitingEdits key={history.pending.map((p) => p.id).join()} resumeId={resume.id} name={resume.name} number={latest} pending={history.pending} />}
 
-      <section className={cn(card, "space-y-4")}>
+      <section ref={changes} className={cn(card, "scroll-mt-20 space-y-4")}>
         <h2 className="font-semibold">What changed</h2>
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-48 flex-1 space-y-1.5">
