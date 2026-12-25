@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Check, CircleAlert, Copy, Loader2, Minus, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { NativeSelect } from "@/components/native-select";
@@ -332,6 +332,12 @@ function Versions({ lab, history }: { lab: ResumeLab; history: ResumeHistory }) 
   const [to, setTo] = useState(String(latest));
   const [diff, setDiff] = useState<VersionDiff | null>(null);
   const changes = useRef<HTMLElement>(null);
+  // "See changes" sits in the list above, so bring the result into view once it is there.
+  const jump = useRef(false);
+  useEffect(() => {
+    if (diff && jump.current) changes.current?.scrollIntoView();
+    jump.current = false;
+  }, [diff]);
   const [busy, start] = useTransition();
 
   const compare = (a = from, b = to) => start(async () => {
@@ -375,7 +381,7 @@ function Versions({ lab, history }: { lab: ResumeLab; history: ResumeHistory }) 
                 </p>
               </div>
               <div className="-ml-2.5 flex flex-wrap gap-1 sm:ml-0">
-                {v.number > 1 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setFrom(`${resume.id}:${v.number - 1}`); setTo(String(v.number)); compare(`${resume.id}:${v.number - 1}`, String(v.number)); changes.current?.scrollIntoView(); }}>See changes</Button>}
+                {v.number > 1 && <Button size="sm" variant="ghost" disabled={busy} onClick={() => { jump.current = true; setFrom(`${resume.id}:${v.number - 1}`); setTo(String(v.number)); compare(`${resume.id}:${v.number - 1}`, String(v.number)); }}>See changes</Button>}
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => copyTex(v.number)}><Copy /> LaTeX</Button>
                 {v.number !== latest && <Button size="sm" variant="ghost" disabled={busy} onClick={() => restore(v.number)}><RotateCcw /> Restore</Button>}
               </div>
