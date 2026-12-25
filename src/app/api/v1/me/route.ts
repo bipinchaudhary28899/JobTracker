@@ -3,7 +3,7 @@ import { withUser } from "@/db";
 import { authed, json, readJson } from "@/lib/api";
 import { isAdmin } from "@/lib/admin";
 import { getFormOptions, getProfile } from "@/lib/data";
-import { hasCurrentConsent, PRIVACY_NOTICE_VERSION } from "@/lib/privacy";
+import { hasCurrentConsent, PRIVACY_NOTICE_CHANGES, PRIVACY_NOTICE_VERSION } from "@/lib/privacy";
 import { logAccess } from "@/lib/privacy-server";
 import { rateLimit, TOO_MANY } from "@/lib/rate-limit";
 import { getTrack } from "@/lib/tracks";
@@ -23,6 +23,8 @@ export async function GET(req: Request) {
         consentRequired: !hasCurrentConsent(p.privacyNoticeVersion),
         version: PRIVACY_NOTICE_VERSION,
         noticePath: "/privacy",
+        // What is new, for people who agreed to an earlier notice.
+        changes: p.privacyNoticeVersion ? PRIVACY_NOTICE_CHANGES : null,
       },
     });
   }, { withoutConsent: true });

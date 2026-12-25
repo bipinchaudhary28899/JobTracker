@@ -142,7 +142,7 @@ function ConsentCheck({ value, onChange, error, link = false }: { value: boolean
 }
 
 const SUMMARY: [string, string][] = [
-  ["What we keep", "your account details, the job-search records you enter (applications, portals, interviews, notes, salary figures), your job profile and saved answers, and a one-year log of sign-ins."],
+  ["What we keep", "your account details, the job-search records you enter (applications, portals, interviews, notes, salary figures), your resumes, your job profile and saved answers, and a one-year log of sign-ins."],
   ["Why", "only to run your tracker, reminders and any AI connections you turn on. No ads, no selling, no AI training."],
   ["Where", "stored by Supabase (Tokyo) and served by Vercel (US)."],
   ["Your control", "download, correct or delete everything at any time. Deleting takes effect at once."],
@@ -185,7 +185,7 @@ export function ConsentScreen() {
         <Muted>Signed in as {me?.user.email}. Agree to keep using JobTracker.</Muted>
       </View>
       <View style={{ gap: 10, borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 14 }}>
-        {SUMMARY.map(([k, v]) => (
+        {[...(me?.privacy?.changes ? [["What changed", me.privacy.changes]] : []), ...SUMMARY].map(([k, v]) => (
           <Text key={k} style={{ color: C.muted, lineHeight: 20 }}><Text style={{ color: C.text, fontWeight: "600" }}>{k}: </Text>{v}</Text>
         ))}
         <Text style={{ color: C.muted }}>

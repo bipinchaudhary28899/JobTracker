@@ -29,7 +29,7 @@ export function ConsentForm({ mode, name, email, next, contactEmail }: {
       <p className="mt-3 truncate text-xs text-muted-foreground">{mode === "google" ? "Signing up as" : "Signed in as"} {name} · {email}</p>
 
       <div className="mt-5 rounded-xl border border-border p-4">
-        <NoticeSummary contactEmail={contactEmail} />
+        <NoticeSummary contactEmail={contactEmail} updated={mode === "updated"} />
         <p className="mt-4 text-sm">
           <Link href="/privacy" target="_blank" className="font-medium underline underline-offset-4">Read the full privacy notice</Link>
           {" · "}

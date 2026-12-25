@@ -5,9 +5,13 @@
  * The date the current notice took effect. Bump it when the notice changes in a way people must
  * agree to again (new kinds of data, new purposes, new recipients): everyone is asked once more.
  */
-export const PRIVACY_NOTICE_VERSION = "2026-12-02";
-export const PRIVACY_NOTICE_DATE = "2 December 2026";
-export const PRIVACY_NOTICE_DATE_HI = "2 दिसंबर 2026";
+export const PRIVACY_NOTICE_VERSION = "2026-12-25";
+export const PRIVACY_NOTICE_DATE = "25 December 2026";
+export const PRIVACY_NOTICE_DATE_HI = "25 दिसंबर 2026";
+
+/** What is new in this version, for people who agreed to an earlier one. Rewrite it with every new version. */
+export const PRIVACY_NOTICE_CHANGES =
+  "the notice now also lists your resumes and their earlier versions, salary offers, daily tasks, LinkedIn and Naukri numbers, and interviewers you add. Nobody new receives your data.";
 
 /** How fast we promise to answer a privacy request. The DPDP Rules allow at most 90 days. */
 export const RESPONSE_DAYS = 30;

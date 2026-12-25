@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import {
-  BOARD_URL, PRIVACY_NOTICE_DATE, PRIVACY_NOTICE_DATE_HI, PRIVACY_NOTICE_VERSION, RESPONSE_DAYS,
+  BOARD_URL, PRIVACY_NOTICE_CHANGES, PRIVACY_NOTICE_DATE, PRIVACY_NOTICE_DATE_HI, PRIVACY_NOTICE_VERSION, RESPONSE_DAYS,
 } from "@/lib/privacy";
 
 // JobTracker's privacy notice under India's DPDP Act 2023 and DPDP Rules 2025 (Rule 3: standalone,
@@ -70,8 +70,10 @@ function NoticeEn({ contact }: { contact: Contact }) {
           "To create your account, sign you in and show who is signed in."],
         [<><strong>Settings:</strong> time zone, job track, goals and reminder choices.</>,
           "To count your streaks and remind you at the right time."],
-        [<><strong>Job-search records you enter:</strong> applications (company, role, link, location, status, dates, salary figures, notes), interview rounds, activities, daily tasks, LinkedIn and Naukri profile numbers, career portals and resume version names.</>,
+        [<><strong>Job-search records you enter:</strong> applications (company, role, link, location, status, dates, salary figures, notes), salary offers and pay ranges, interview rounds and the questions asked, activities, daily tasks, LinkedIn and Naukri profile numbers, and career portals.</>,
           "To run your tracker, calendar, analytics and reminders."],
+        [<><strong>Your resumes:</strong> their names, the files you upload, their text, and earlier versions of that text.</>,
+          "To keep them in one place, match them to jobs, and show which version brings replies."],
         [<><strong>Portal logins you choose to save:</strong> the email or username and password you use on job sites.</>,
           "So you can look them up. Passwords are encrypted with AES-256-GCM before they are stored, are never included in exports, and are never shown to AI agents."],
         [<><strong>Job profile and saved answers:</strong> current and expected salary, notice period, experience, locations, skills, links, and your answers to common application questions.</>,
@@ -91,7 +93,7 @@ function NoticeEn({ contact }: { contact: Contact }) {
 
       <H id="others">3. Other people&rsquo;s details you add</H>
       <p className="mt-3">
-        If you save a recruiter&rsquo;s name, email or LinkedIn link with an application, we keep it only so you can see it. Please add
+        If you save the name, email or LinkedIn link of a recruiter, an interviewer or someone who could refer you, or notes about them, we keep it only so you can see it. Please add
         only what you need. Anyone whose details are in JobTracker can reach us through {mail} to have them corrected or removed.
       </p>
 
@@ -198,8 +200,10 @@ function NoticeHi({ contact }: { contact: Contact }) {
           "आपका खाता बनाने, आपको साइन इन कराने और यह दिखाने के लिए कि कौन साइन इन है।"],
         [<><strong>सेटिंग्स:</strong> टाइम ज़ोन, जॉब ट्रैक, लक्ष्य और रिमाइंडर के विकल्प।</>,
           "आपकी स्ट्रीक गिनने और सही समय पर रिमाइंडर देने के लिए।"],
-        [<><strong>आपके दर्ज किए नौकरी-खोज रिकॉर्ड:</strong> आवेदन (कंपनी, पद, लिंक, स्थान, स्थिति, तारीखें, वेतन के आंकड़े, नोट्स), इंटरव्यू राउंड, गतिविधियाँ, दैनिक कार्य, LinkedIn और Naukri प्रोफ़ाइल के आंकड़े, करियर पोर्टल और रिज़्यूमे संस्करणों के नाम।</>,
+        [<><strong>आपके दर्ज किए नौकरी-खोज रिकॉर्ड:</strong> आवेदन (कंपनी, पद, लिंक, स्थान, स्थिति, तारीखें, वेतन के आंकड़े, नोट्स), वेतन के प्रस्ताव और वेतन सीमाएँ, इंटरव्यू राउंड और उनमें पूछे गए सवाल, गतिविधियाँ, दैनिक कार्य, LinkedIn और Naukri प्रोफ़ाइल के आंकड़े, और करियर पोर्टल।</>,
           "आपका ट्रैकर, कैलेंडर, एनालिटिक्स और रिमाइंडर चलाने के लिए।"],
+        [<><strong>आपके रिज़्यूमे:</strong> उनके नाम, आपकी अपलोड की गई फ़ाइलें, उनका टेक्स्ट और उस टेक्स्ट के पुराने संस्करण।</>,
+          "ताकि आप उन्हें एक जगह रख सकें, नौकरियों से मिला सकें और देख सकें कि किस संस्करण पर जवाब आते हैं।"],
         [<><strong>पोर्टल लॉगिन जिन्हें आप सहेजना चुनते हैं:</strong> जॉब साइटों पर इस्तेमाल होने वाला ईमेल या यूज़रनेम और पासवर्ड।</>,
           "ताकि आप उन्हें देख सकें। पासवर्ड सहेजने से पहले AES-256-GCM से एन्क्रिप्ट होते हैं, किसी एक्सपोर्ट में शामिल नहीं होते, और AI एजेंटों को कभी नहीं दिखाए जाते।"],
         [<><strong>जॉब प्रोफ़ाइल और सहेजे गए उत्तर:</strong> वर्तमान और अपेक्षित वेतन, नोटिस अवधि, अनुभव, स्थान, कौशल, लिंक, और आवेदन के आम सवालों के आपके उत्तर।</>,
@@ -219,7 +223,7 @@ function NoticeHi({ contact }: { contact: Contact }) {
 
       <H id="others">3. दूसरों की जानकारी जो आप जोड़ते हैं</H>
       <p className="mt-3">
-        अगर आप किसी आवेदन के साथ किसी रिक्रूटर का नाम, ईमेल या LinkedIn लिंक सहेजते हैं, तो हम उसे केवल इसलिए रखते हैं ताकि आप उसे देख
+        अगर आप किसी रिक्रूटर, इंटरव्यूअर या आपको रेफ़र कर सकने वाले व्यक्ति का नाम, ईमेल या LinkedIn लिंक, या उनके बारे में नोट्स सहेजते हैं, तो हम उसे केवल इसलिए रखते हैं ताकि आप उसे देख
         सकें। कृपया केवल उतनी ही जानकारी जोड़ें जितनी ज़रूरी हो। जिस किसी की जानकारी JobTracker में है, वह उसे सुधरवाने या हटवाने के
         लिए {mail} पर लिख सकता है।
       </p>
@@ -301,11 +305,12 @@ function NoticeHi({ contact }: { contact: Contact }) {
   );
 }
 
-/** The few lines shown on the consent step, above the "I agree" box. */
-export function NoticeSummary({ contactEmail }: { contactEmail: string | null }) {
+/** The few lines shown on the consent step, above the "I agree" box. `updated`: they agreed to an earlier notice. */
+export function NoticeSummary({ contactEmail, updated }: { contactEmail: string | null; updated?: boolean }) {
   return (
     <ul className="space-y-2.5 text-sm text-muted-foreground">
-      <li><strong className="text-foreground">What we keep:</strong> your account details, the job-search records you enter (applications, portals, interviews, notes, salary figures), your job profile and saved answers, and a one-year log of sign-ins.</li>
+      {updated && <li><strong className="text-foreground">What changed:</strong> {PRIVACY_NOTICE_CHANGES}</li>}
+      <li><strong className="text-foreground">What we keep:</strong> your account details, the job-search records you enter (applications, portals, interviews, notes, salary figures), your resumes, your job profile and saved answers, and a one-year log of sign-ins.</li>
       <li><strong className="text-foreground">Why:</strong> only to run your tracker, reminders and any AI connections you turn on. No ads, no selling, no AI training.</li>
       <li><strong className="text-foreground">Where:</strong> stored by Supabase (Tokyo) and served by Vercel (US). Google only if you sign in with Google.</li>
       <li><strong className="text-foreground">Your control:</strong> download, correct or delete everything at any time in Settings › Privacy. Deleting takes effect at once.</li>

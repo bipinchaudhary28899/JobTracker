@@ -150,7 +150,7 @@ export type Me = {
     groups?: { id: string; label: string; experiment: string; running: boolean; assigned: number }[];
   };
   /** Missing on servers older than 1.3.0. */
-  privacy?: { consentRequired: boolean; version: string; noticePath: string };
+  privacy?: { consentRequired: boolean; version: string; noticePath: string; changes?: string | null };
   /** Missing on servers older than 1.5.0. */
   account?: { admin: boolean; plan: "free" | "premium" };
 };
