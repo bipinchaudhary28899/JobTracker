@@ -115,7 +115,7 @@ const lpa = (description: string) => z.number().min(0).max(1000).optional().desc
 const RoundExtras = {
   interviewerName: z.string().max(200).nullable().optional().describe("Who interviewed them (several names are fine)"),
   interviewerRole: z.string().max(200).nullable().optional().describe("The interviewer's job title"),
-  interviewerLinkedin: z.url().max(2000).nullable().optional(),
+  interviewerLinkedin: z.url({ protocol: /^https?$/ }).max(2000).nullable().optional(),
   interviewerNotes: z.string().max(5000).nullable().optional().describe("The interviewer's style, what they cared about"),
   questionLog: z.array(z.object({
     question: z.string().min(1).max(2000), topic: z.string().max(60).nullable().optional(),

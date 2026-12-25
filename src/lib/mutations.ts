@@ -280,7 +280,7 @@ export const RoundSchema = z.object({
   nextSteps: optText,
   interviewerName: z.preprocess(blank, z.string().trim().max(200).optional()),
   interviewerRole: z.preprocess(blank, z.string().trim().max(200).optional()),
-  interviewerLinkedin: optUrl,
+  interviewerLinkedin: z.preprocess(blank, z.url({ protocol: /^https?$/, error: "Enter a full URL (https://...)" }).max(2000).optional()),
   interviewerNotes: optText,
   /** Questions with topic and result. Sent as JSON text by forms. When present it replaces `questions`. */
   questionLog: z.preprocess((v) => {

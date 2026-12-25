@@ -186,7 +186,12 @@ export type Round = {
   id: string; round_type: string; title: string | null; scheduled_at: string | null; outcome: string;
   difficulty: number | null; topics: string[]; questions: string | null; performance_notes: string | null;
   feedback: string | null; next_steps: string | null;
+  /** Missing on servers older than the Interviews screen. */
+  question_log?: AskedQuestion[]; interviewer_name?: string | null; interviewer_role?: string | null;
+  interviewer_linkedin?: string | null; interviewer_notes?: string | null;
 };
+export type QuestionResult = "solved" | "partial" | "missed";
+export type AskedQuestion = { question: string; topic: string | null; result: QuestionResult | null; notes: string | null };
 
 export type Portal = {
   id: string; name: string; url: string | null; category: string; last_visited: string | null; visits: number;

@@ -3,7 +3,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { withUser, type Tx } from "@/db";
 import { applications, portals, resumeVersions, users } from "@/db/schema";
 import { ACTIVE, INTERVIEWED, RESPONDED, SUBMITTED } from "@/lib/constants";
-import type { AskedQuestion } from "@/lib/interview-questions";
+import { type AskedQuestion, syncQuestions } from "@/lib/interview-questions";
 import { analysePlatforms, type Outreach } from "@/lib/platforms";
 import { analyseShortlisting, type ShortlistApp } from "@/lib/shortlist";
 import { CORE_ROUNDS, getTrack } from "@/lib/tracks";
@@ -561,6 +561,8 @@ export async function getApplicationDetail(userId: string, applicationId: string
         select id, type, title, occurred_at from activities
         where application_id = ${applicationId} order by occurred_at`)
     ).rows;
-    return { rounds, events, activities: acts, timezone: p.timezone, today: p.today };
+    return {
+      rounds: rounds.map((r) => ({ ...r, question_log: syncQuestions(r.questions, r.question_log) })), events, activities: acts, timezone: p.timezone, today: p.today,
+    };
   });
 }
