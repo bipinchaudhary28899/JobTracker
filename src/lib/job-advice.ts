@@ -8,3 +8,6 @@ export const ADVICE = {
   done: { label: "Already applied", rank: 5 },
 } as const;
 export type Advice = keyof typeof ADVICE;
+
+/** Older postings are Low priority: most people who apply have done so by then. */
+export const MAX_AGE_DAYS = 3;
