@@ -96,7 +96,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
   let res: Response;
   try {
     res = await withTimeout(
@@ -109,7 +109,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
         },
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       }),
-      20000,
+      init.timeoutMs ?? 20000,
     );
   } catch (e) {
     throw new ApiError(

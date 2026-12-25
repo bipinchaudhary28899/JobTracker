@@ -19,7 +19,6 @@ export type OpeningMatch = {
 /** Older postings are Low priority on the server too: most people who apply have done so by then. */
 export const MAX_AGE_DAYS = 3;
 export const isWorth = (m: Partial<OpeningMatch>) => m.advice === "now" || m.advice === "apply";
-export const isRecent = (m: Partial<OpeningMatch>) => typeof m.ageDays === "number" && m.ageDays <= MAX_AGE_DAYS;
 export const hasMatch = (m: Partial<OpeningMatch>): m is OpeningMatch => typeof m.score === "number" && !!m.advice && !!m.parts;
 
 const ADVICE: Record<string, string> = {

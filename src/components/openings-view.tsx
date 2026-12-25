@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { Bookmark, Check, ChevronDown, CircleAlert, CircleHelp, ExternalLink, FileText, Loader2, RefreshCw, X } from "lucide-react";
+import { Bookmark, Building2, Check, ChevronDown, CircleAlert, CircleHelp, ExternalLink, FileText, Loader2, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { NativeSelect } from "@/components/native-select";
 import { Badge } from "@/components/ui/badge";
@@ -11,12 +11,14 @@ import { Button } from "@/components/ui/button";
 import { setOpeningStatusAction } from "@/lib/openings-actions";
 import { ADVICE, MAX_AGE_DAYS, type Advice } from "@/lib/job-advice";
 import type { Check as Point, Part, ResumeFit } from "@/lib/job-match";
+import { checkAll, type CheckResult, type Progress } from "@/lib/check-all";
 import { safe } from "@/lib/safe-call";
 import { cn } from "@/lib/utils";
 import { LoadMore, useIncremental } from "@/components/load-more";
+import { WatchCompaniesDialog, type WatchItem } from "@/components/watch-companies-dialog";
 
 type Row = { id: string; company: string; title: string; location: string; url: string; status: string; posted: string | null; seen: string; applicationId: string | null;
-  ageDays: number | null; score: number; titleOnly: boolean; advice: Advice; why: string; parts: Part[]; checks: Point[];
+  ageDays: number | null; isNew: boolean; closed: boolean; score: number; titleOnly: boolean; advice: Advice; why: string; parts: Part[]; checks: Point[];
   have: string[]; missing: string[]; resume: ResumeFit | null; copies: { location: string | null; url: string }[];
 };
 
@@ -29,7 +31,7 @@ const TONE: Record<Advice, string> = {
   read: "border-border text-foreground", low: "border-border text-muted-foreground", skip: "border-border text-muted-foreground", done: "border-border text-muted-foreground",
 };
 const isWorth = (r: Row) => r.advice === "now" || r.advice === "apply";
-const isRecent = (r: Row) => r.ageDays !== null && r.ageDays <= MAX_AGE_DAYS;
+const isRecent = (r: Row) => r.isNew;
 
 function Score({ r }: { r: Row }) {
   const good = r.advice === "now" || r.advice === "apply";
@@ -98,11 +100,41 @@ function Reasons({ r }: { r: Row }) {
   );
 }
 
-export function OpeningsView({ status, company, counts, companies, lastChecked, rows }: {
-  status: string; company: string; counts: Record<string, number>; companies: string[]; lastChecked: string | null; rows: Row[];
+type Site = { name: string; url: string; note?: string };
+/** The companies whose jobs aren't in the list, why, and a link to each site. */
+function NotChecked({ missed, byHand }: { missed: Site[]; byHand: Site[] }) {
+  const n = missed.length + byHand.length;
+  const groups = ([["Not read in the last check", missed], ["Can't be read automatically", byHand]] as const).filter(([, sites]) => sites.length);
+  return (
+    <details className="surface rounded-xl border border-border px-4 py-3 text-sm">
+      <summary className="cursor-pointer font-medium">{n} {n === 1 ? "company wasn't" : "companies weren't"} checked <span className="font-normal text-muted-foreground">· see which and why</span></summary>
+      {groups.map(([title, sites]) => (
+        <div key={title} className="mt-4">
+          <h2 className="font-medium">{title} <span className="tabular-nums text-xs text-muted-foreground">{sites.length}</span></h2>
+          <ul className="mt-2 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+            {sites.map((s) => (
+              <li key={s.name}>
+                {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline-offset-2 hover:underline">{s.name} <ExternalLink className="size-3.5 text-muted-foreground" /></a> : s.name}
+                {s.note && <span className="block text-xs text-muted-foreground">{s.note}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </details>
+  );
+}
+
+export function OpeningsView({ status, company, counts, companies, missed, byHand, watchlist, lastChecked, rows }: {
+  status: string; company: string; counts: Record<string, number>; companies: string[]; missed: Site[]; byHand: Site[]; watchlist: WatchItem[]; lastChecked: string | null; rows: Row[];
 }) {
+  const [choosing, setChoosing] = useState(false);
+  const nothingWatched = !companies.length && !byHand.length;
   const [worth, setWorth] = useState(false);
-  const [recent, setRecent] = useState(false);
+  // New openings start with the last few days only; older ones are a click away.
+  const [recentChoice, setRecent] = useState<boolean | null>(null);
+  const recent = recentChoice ?? status === "new";
+  const [progress, setProgress] = useState<Progress | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   // useIncremental starts over when it gets a new array, so the filtered list has to stay the same one between renders.
   const shown = useMemo(() => rows.filter((r) => (!worth || isWorth(r)) && (!recent || isRecent(r))), [rows, worth, recent]);
@@ -115,20 +147,27 @@ export function OpeningsView({ status, company, counts, companies, lastChecked, 
 
   const check = async () => {
     setChecking(true);
+    setProgress(null);
+    let shown = 0;
     try {
-      const res = await fetch("/api/openings/refresh", { method: "POST" });
-      const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; boards?: number; new?: number; errors?: string[] };
-      if (!res.ok || !body.ok) toast.error(body.error ?? "Couldn't check the boards.");
-      else {
-        toast.success(`${body.new} new ${body.new === 1 ? "opening" : "openings"}`, {
-          description: `Checked ${body.boards} company boards${body.errors?.length ? `; ${body.errors.length} didn't answer` : ""}.`,
-        });
-        router.refresh();
-      }
-    } catch {
-      toast.error("Couldn't reach the server. Try again.");
+      const r = await checkAll(async (since) => {
+        const res = await fetch("/api/openings/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(since ? { since } : {}) });
+        const body = (await res.json().catch(() => ({}))) as CheckResult & { ok?: boolean; error?: string };
+        if (!res.ok || !body.ok) throw new Error(body.error ?? "Couldn't check the career sites.");
+        return body;
+      }, (p) => {
+        setProgress(p);
+        // Show jobs as they come in.
+        if (p.found !== shown) { shown = p.found; router.refresh(); }
+      }, (err) => err instanceof TypeError);
+      toast.success(`${r.found} new ${r.found === 1 ? "opening" : "openings"}`, {
+        description: r.failed.length ? `Read ${r.sites - r.failed.length} of ${r.sites} career sites. The rest are named above the list.` : `Read all ${r.sites} career sites.`,
+      });
+    } catch (err) {
+      toast.error(err instanceof TypeError ? "Lost the connection. What was found is saved; check again to finish." : err instanceof Error ? err.message : "Couldn't check the career sites.");
     } finally {
       setChecking(false);
+      router.refresh();
     }
   };
 
@@ -149,15 +188,27 @@ export function OpeningsView({ status, company, counts, companies, lastChecked, 
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Openings</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            New software roles in India on the career boards of the {companies.length} product companies you watch.
-            The best ones to apply to come first.
-            {lastChecked ? ` Last checked ${lastChecked}.` : " Not checked yet."}
+            {companies.length
+              ? <>Every software role in India that fits your search, from the career sites of the {companies.length} {companies.length === 1 ? "company" : "companies"} you watch. The best ones to apply to come first.{lastChecked ? ` Last checked ${lastChecked}.` : " Not checked yet."}</>
+              : "New software roles in India, read from the career sites of the companies you choose."}
           </p>
         </div>
-        <Button onClick={check} disabled={checking}>
-          {checking ? <Loader2 className="animate-spin" /> : <RefreshCw />} {checking ? "Checking boards…" : "Check for new openings"}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setChoosing(true)}><Building2 /> Companies</Button>
+          {companies.length > 0 && (
+            <Button onClick={check} disabled={checking}>
+              {checking ? <Loader2 className="animate-spin" /> : <RefreshCw />} {checking ? "Checking sites…" : "Check for new openings"}
+            </Button>
+          )}
+        </div>
       </div>
+      <WatchCompaniesDialog open={choosing} onOpenChange={setChoosing} items={watchlist} onAdded={check} />
+      {checking && <p role="status" className="text-sm text-muted-foreground">
+        {progress && progress.done === progress.sites ? `All ${progress.sites} career sites read, ${progress.found} new ${progress.found === 1 ? "opening" : "openings"}. Reading the job descriptions to score them.` : progress ? `${progress.done} of ${progress.sites} career sites read, ${progress.found} new ${progress.found === 1 ? "opening" : "openings"} so far. Some sites ask us to slow down, so the last ones take longest.` : "Reading each company's career site."} This can take several minutes. Keep this page open.
+      </p>}
+
+      {/* While a check runs, the sites still to come would show up here as missed. */}
+      {!checking && missed.length + byHand.length > 0 && <NotChecked missed={missed} byHand={byHand} />}
 
       <div className="flex flex-wrap items-center gap-2">
         {TABS.map(([k, label]) => (
@@ -184,7 +235,21 @@ export function OpeningsView({ status, company, counts, companies, lastChecked, 
 
       {shown.length === 0 ? (
         <div className="surface rounded-xl border border-border p-8 text-center text-sm text-muted-foreground">
-          {rows.length ? "No openings match these filters." : status === "new" ? "No new openings. Check the boards to look for fresh roles." : "Nothing here."}
+          {rows.length > 0 && recent && !worth ? (
+              <>
+                <p>{checking ? "Still reading. Nothing" : "Nothing"} that fits was posted in the last {MAX_AGE_DAYS} days{checking ? " so far" : ""}.</p>
+                <Button variant="outline" className="mt-4" onClick={() => setRecent(false)}>Show {rows.length} older</Button>
+              </>
+            ) : rows.length > 0 ? "No openings match these filters." : status !== "new" ? "Nothing here."
+            : nothingWatched ? (
+              <>
+                <p className="font-medium text-foreground">You&apos;re not watching any companies yet</p>
+                <p className="mt-1">Choose the companies you&apos;d like to work at. JobTracker then reads their career sites and lists the jobs that fit.</p>
+                <Button className="mt-4" onClick={() => setChoosing(true)}><Building2 /> Choose companies</Button>
+              </>
+            ) : !companies.length ? "The companies you watch can't be checked automatically. Open their sites from the list above, or choose more companies."
+            : checking ? "Reading the career sites…"
+            : lastChecked ? "No new openings since the last check." : "Not checked yet. Check for new openings to read the career sites."}
         </div>
       ) : (
         <ul className="surface divide-y divide-border rounded-xl border border-border">
@@ -195,7 +260,8 @@ export function OpeningsView({ status, company, counts, companies, lastChecked, 
               <div className="min-w-0 flex-1 basis-44 sm:basis-64">
                 <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">{r.title}</a>
                 <p className="text-xs text-muted-foreground">
-                  <span className="text-foreground">{r.company}</span> · {r.location || "India"} · {r.posted ? `posted ${r.posted}` : `found ${r.seen}`}
+                  <span className="text-foreground">{r.company}</span> · {r.location || "India"} · {r.posted ? `posted ${r.posted}` : `found ${r.seen}, no posting date given`}
+                  {r.closed ? " · no longer listed" : ""}
                   {r.copies.length > 0 ? ` · listed ${r.copies.length + 1} times` : ""}
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">

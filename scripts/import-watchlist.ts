@@ -1,24 +1,24 @@
-// Loads the product-company watchlist (~/jobs/product_companies.json, built by
-// ~/jobs/product_companies_seed.py) into a student's career portals: careers page, job-board
-// feed, product flag, group and priority. Re-running updates them; visits and logins are kept.
+// Watches every company in src/lib/watch-companies.ts for one student: careers page, how its site
+// is read, product flag, group and priority. Re-running updates them; visits and logins are kept.
+// The Openings page does the same for chosen companies; this is for the whole list at once, or for
+// a private list in a file.
 //
 //   npm run import:watchlist -- you@example.com [--target live] [--file path.json]
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { arg, openForStudent } from "./targets";
 import { findSamePortal } from "../src/lib/import-map";
+import { WATCH_COMPANIES, WATCH_GROUPS } from "../src/lib/watch-companies";
 
 type Company = { name: string; group: number; priority: number; careers_url: string; ats: string | null; ats_slug: string | null };
-const GROUPS: Record<number, string> = {
-  1: "Global tech", 2: "SaaS & enterprise", 3: "Dev tools & cloud", 4: "AI & modern SaaS", 5: "Indian product", 6: "Extended watchlist",
-};
+const GROUPS: Record<number, string> = Object.fromEntries(WATCH_GROUPS.map((g, i) => [i + 1, g]));
+const BUILT_IN: Company[] = WATCH_COMPANIES.map((c) => ({ name: c.name, group: WATCH_GROUPS.indexOf(c.group) + 1, priority: c.priority, careers_url: c.url, ats: c.ats ?? null, ats_slug: c.slug ?? null }));
 
 async function main() {
   const email = process.argv.slice(2).find((a) => a.includes("@"));
   if (!email) throw new Error("Usage: npm run import:watchlist -- you@example.com [--target live]");
   const where = arg("target") ?? "local";
-  const list = JSON.parse(readFileSync(arg("file") ?? join(homedir(), "jobs", "product_companies.json"), "utf8")) as Company[];
+  const file = arg("file");
+  const list = file ? (JSON.parse(readFileSync(file, "utf8")) as Company[]) : BUILT_IN;
   const { c } = await openForStudent(where, email);
   try {
     // A company already tracked under another name or with the same job board link is updated in

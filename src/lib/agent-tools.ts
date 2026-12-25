@@ -18,6 +18,7 @@ import { logActivityFor, saveApplicationFor, saveRoundFor, setApplicationStatusF
 import { ADVICE } from "@/lib/job-advice";
 import { listScoredOpenings, scoreAnyJob, type Scored } from "@/lib/opening-scores";
 import { linkOpeningToApplication, refreshOpenings, setOpeningStatus } from "@/lib/openings";
+import { changeWatchlist, getWatchlist } from "@/lib/watchlist";
 import { getCandidateProfile, getProfileOverview, updateCandidateProfile } from "@/lib/profile";
 import { findResume, getResumeSource, listResumes, saveResume } from "@/lib/resumes";
 import { OUTCOME_LABEL, TALK_KEYS, negotiations, postedPay, salaryFindings } from "@/lib/salary";
@@ -894,13 +895,34 @@ export const TOOLS: Tool[] = [
     name: "check_openings",
     title: "Check watched companies for new openings",
     description:
-      "Checks the job boards of every company the user watches (career portals with a job feed; their product-company target list) and stores new software roles in India that fit their search. Also reads each job's description, so it can be scored. Returns how many new openings were found. Then use list_openings.",
+      "Reads the career site of every company the user watches (their product-company target list, see watch_companies) and stores new software roles in India that fit their search. Also reads each job's description, so it can be scored. Returns how many new openings were found, and which sites didn't answer. One call reads for a minute or two: while left isn't 0, call again with since set to startedAt from the first call (wait a minute first if rest is true), until left is 0 or stops going down. If boards is 0, the user watches no companies yet: offer watch_companies. Then use list_openings.",
     scope: "write",
-    input: z.object({ days: z.number().min(1).max(60).optional().describe("Only roles posted in the last N days (default 14)") }),
+    input: z.object({ days: z.number().min(1).max(60).optional().describe("Only roles posted in the last N days (default 14)"), since: z.iso.datetime().optional().describe("startedAt from the first call, to finish that check") }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     run: async (agent, args) => {
-      const r = await refreshOpenings(agent.userId, { days: (args.days as number | undefined) ?? 14 });
+      const r = await refreshOpenings(agent.userId, { days: (args.days as number | undefined) ?? 14, since: args.since ? new Date(args.since as string) : undefined });
       return { data: r, log: `Checked ${r.boards} company boards: ${r.new} new openings` };
+    },
+  },
+  {
+    name: "watch_companies",
+    title: "See or change the companies watched for openings",
+    description:
+      "Lists the companies check_openings can watch, by group, and which of them the user watches. Pass add and/or remove (company names from the list) to change that, only as the user asks. Companies with checked: false can't be read automatically; note says why and url is the site to open.",
+    scope: "write",
+    input: z.object({
+      add: z.array(z.string().min(1).max(200)).max(300).optional().describe("Company names to start watching"),
+      remove: z.array(z.string().min(1).max(200)).max(300).optional().describe("Company names to stop watching"),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async (agent, args) => {
+      const { add = [], remove = [] } = args as { add?: string[]; remove?: string[] };
+      const { unknown } = add.length || remove.length ? await changeWatchlist(agent.userId, { add, remove }) : { unknown: [] };
+      const companies = await getWatchlist(agent.userId);
+      return {
+        data: { watching: companies.filter((c) => c.watched).length, ...(unknown.length ? { notOnTheList: unknown } : {}), companies },
+        log: add.length || remove.length ? `Changed the watched companies: ${add.length - unknown.length} added, ${remove.length} removed` : "Read the watched companies",
+      };
     },
   },
   {
@@ -913,14 +935,14 @@ export const TOOLS: Tool[] = [
       status: z.enum(["new", "saved", "applied", "dismissed", "all"]).optional().describe("Default new"),
       company: optionalText(200, "Only this company"),
       worthApplying: z.boolean().optional().describe("Only jobs advised 'now' or 'apply'"),
-      postedWithinDays: z.number().int().min(0).max(60).optional().describe("Only jobs posted in the last N days; leaves out jobs with no posting date"),
+      postedWithinDays: z.number().int().min(0).max(60).optional().describe("Only jobs posted in the last N days; a job with no posting date counts from the day it was first found"),
       limit: z.number().min(1).max(200).optional(),
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (agent, args) => {
       const { worthApplying, postedWithinDays: within, limit } = args as { worthApplying?: boolean; postedWithinDays?: number; limit?: number };
       const all = await listScoredOpenings(agent.userId, { status: (args.status as string | undefined) ?? "new", company: args.company as string | undefined, limit: 500 });
-      const rows = all.filter((o) => (!worthApplying || o.advice === "now" || o.advice === "apply") && (within === undefined || (o.ageDays !== null && o.ageDays <= within)));
+      const rows = all.filter((o) => (!worthApplying || o.advice === "now" || o.advice === "apply") && (within === undefined || (o.ageDays ?? Math.floor((Date.now() - o.firstSeenAt.getTime()) / 86400_000)) <= within));
       return { data: { count: rows.length, openings: rows.slice(0, limit ?? 50).map((o) => ({ id: o.id, company: o.company, title: o.title, location: o.location, url: o.url, posted: o.postedAt?.toISOString().slice(0, 10) ?? null, status: o.status, applicationId: o.applicationId, ...scoreFor(o), ...(o.copies.length ? { alsoListedAt: o.copies } : {}) })) } };
     },
   },

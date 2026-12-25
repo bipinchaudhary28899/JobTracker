@@ -84,6 +84,8 @@ export const portals = pgTable("portals", {
   priority: integer("priority"),
   companyGroup: text("company_group"),
   lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  // Why its site wasn't read in the last check (migration 027). Null when it was.
+  checkError: text("check_error"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -311,6 +313,8 @@ export const openings = pgTable("openings", {
   description: text("description"),
   facts: jsonb("facts").$type<JobFacts>(),
   detailsCheckedAt: timestamp("details_checked_at", { withTimezone: true }),
+  // When the company stopped listing it (migration 027). Null while it's open.
+  closedAt: timestamp("closed_at", { withTimezone: true }),
 });
 
 // Resume files: the PDF (bytea, read with SQL) and LaTeX source per resume version (migration 014).

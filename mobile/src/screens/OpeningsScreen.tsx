@@ -1,11 +1,13 @@
 import * as Haptics from "expo-haptics";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, FlatList, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, FlatList, RefreshControl, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, errorMessage } from "../api";
-import { AdviceLine, hasMatch, isRecent, isWorth, MAX_AGE_DAYS, Reasons, Score, type OpeningMatch } from "../components/OpeningMatch";
+import { api, ApiError, errorMessage } from "../api";
+import { checkAll, type CheckResult, type Progress } from "../check-all";
+import { AdviceLine, hasMatch, isWorth, MAX_AGE_DAYS, Reasons, Score, type OpeningMatch } from "../components/OpeningMatch";
 import { Text } from "../components/Typography";
+import { WatchSheet } from "../components/WatchSheet";
 import { Button, Card, Chip, EmptyState, ErrorState, Loading, Muted, useToast } from "../components/ui";
 import { useNav } from "../nav";
 import { C, fmtDate, themed } from "../theme";
@@ -18,16 +20,23 @@ type Status = "new" | "saved" | "applied" | "dismissed" | "all";
 type Opening = {
   id: string; company: string; title: string; location: string | null; url: string; status: string;
   postedAt?: string | null; firstSeenAt?: string | null; applicationId?: string | null;
-  posted_at?: string | null; first_seen_at?: string | null; application_id?: string | null;
+  closedAt?: string | null; posted_at?: string | null; first_seen_at?: string | null; application_id?: string | null;
 } & Partial<OpeningMatch>;
-type Payload = { openings: Opening[]; counts: Record<string, number> };
-type RefreshResult = { ok?: boolean; boards?: number; matching?: number; new?: number; errors?: string[] };
+type Site = { name: string; url: string; note?: string };
+/** `watching` is missing from servers older than the company picker. */
+type Watching = { companies: string[]; lastChecked: string | null; missed: (Site & { lastRead: string | null })[]; byHand: Site[] };
+type Payload = { openings: Opening[]; counts: Record<string, number>; watching?: Watching };
 
 const TABS: [Status, string][] = [["new", "New"], ["saved", "Saved"], ["applied", "Applied"], ["dismissed", "Dismissed"], ["all", "All"]];
 const STATUS_COLOR: Record<string, string> = { new: C.info, saved: C.warn, applied: C.primary, dismissed: C.faint };
 
 const posted = (o: Opening) => o.postedAt ?? o.posted_at ?? null;
 const seen = (o: Opening) => o.firstSeenAt ?? o.first_seen_at ?? null;
+/** Posted in the last few days or, where the site gives no date, first found then. Same rule as isRecentJob on the server. */
+const isRecent = (o: Opening) => {
+  const d = posted(o) ?? seen(o);
+  return !!d && Date.now() - new Date(d).getTime() < (MAX_AGE_DAYS + 1) * 86400_000;
+};
 const appId = (o: Opening) => o.applicationId ?? o.application_id ?? null;
 
 export function OpeningsScreen() {
@@ -39,8 +48,13 @@ export function OpeningsScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [worth, setWorth] = useState(false);
-  const [recent, setRecent] = useState(false);
+  // New openings start with the last few days only; older ones are a tap away.
+  const [recentChoice, setRecent] = useState<boolean | null>(null);
+  const recent = recentChoice ?? status === "new";
+  const [progress, setProgress] = useState<Progress | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [showByHand, setShowByHand] = useState(false);
   const statusRef = useRef(status);
   statusRef.current = status;
   const { data, setData, error, reload, refreshing, onRefresh } = useLoad(
@@ -108,19 +122,28 @@ export function OpeningsScreen() {
 
   const check = async () => {
     setChecking(true);
+    setProgress(null);
+    let shown = 0;
     try {
-      const r = await api<RefreshResult>("/openings/refresh", { method: "POST" });
-      const n = r.new ?? 0;
-      const failed = r.errors?.length ?? 0;
-      toast(
-        `${n} new ${n === 1 ? "opening" : "openings"} · checked ${r.boards ?? 0} boards${failed ? `; ${failed} didn't answer` : ""}`,
-        n ? "success" : "info",
+      const r = await checkAll(
+        (since) => api<CheckResult>("/openings/refresh", { method: "POST", body: since ? { since } : {}, timeoutMs: 300_000 }),
+        (p) => {
+          setProgress(p);
+          // Show jobs as they come in.
+          if (p.found !== shown) { shown = p.found; reload(); }
+        },
+        (e) => e instanceof ApiError && e.status === 0,
       );
-      reload();
+      const missed = r.failed.length > 3 ? `${r.failed.length} sites` : r.failed.map((f) => f.company).join(", ");
+      toast(
+        `${r.found} new ${r.found === 1 ? "opening" : "openings"} · read ${r.sites - r.failed.length} of ${r.sites} career sites${missed ? `; ${missed} didn't answer` : ""}`,
+        r.found ? "success" : "info",
+      );
     } catch (e) {
-      toast(errorMessage(e, "Couldn't check the boards."), "error");
+      toast(errorMessage(e, "Couldn't check the career sites."), "error");
     } finally {
       setChecking(false);
+      reload();
     }
   };
 
@@ -129,12 +152,28 @@ export function OpeningsScreen() {
 
   const counts = data.counts ?? {};
   const switching = data.status !== status;
+  const watching = data.watching;
+  const n = watching?.companies.length ?? 0;
+  // The companies whose jobs aren't in the list. While a check runs, the sites still to come would look missed.
+  const missed: Site[] = checking ? [] : (watching?.missed ?? []).map((m) => ({ ...m, note: `${m.note} ${m.lastRead ? `Last read ${fmtDate(m.lastRead)}.` : "Not read yet."}` }));
+  const byHand = watching?.byHand ?? [];
+  const notChecked = missed.length + byHand.length;
+  const nothingWatched = !!watching && !n && !byHand.length;
 
   const header = (
     <View style={{ gap: 12, paddingBottom: 4 }}>
       <Card style={{ gap: 12 }}>
-        <Muted>New software roles on the career boards of the companies you watch. The best ones to apply to come first. Save or mark one applied and it's added to your applications.</Muted>
-        <Button title={checking ? "Checking boards…" : "Check boards now"} icon="search" onPress={check} loading={checking} />
+        <Muted>
+          {!watching ? "New software roles on the career sites of the companies you watch."
+            : n ? `Every software role in India that fits your search, from the career sites of the ${n} ${n === 1 ? "company" : "companies"} you watch. ${watching.lastChecked ? `Last checked ${fmtDate(watching.lastChecked)}.` : "Not checked yet."}`
+            : "New software roles in India, read from the career sites of the companies you choose."}
+          {" "}Save or mark one applied and it&apos;s added to your applications.
+        </Muted>
+        {!watching || n ? <Button title={checking ? "Checking sites…" : "Check for new openings"} icon="search" onPress={check} loading={checking} /> : null}
+        {checking ? <Muted style={{ fontSize: 12 }}>
+          {progress && progress.done === progress.sites ? `All ${progress.sites} career sites read, ${progress.found} new ${progress.found === 1 ? "opening" : "openings"}. Reading the job descriptions to score them.` : progress ? `${progress.done} of ${progress.sites} career sites read, ${progress.found} new ${progress.found === 1 ? "opening" : "openings"} so far. Some sites ask us to slow down, so the last ones take longest.` : "Reading each company's career site."} This can take several minutes. Keep the app open.
+        </Muted> : null}
+        {watching ? <Button title="Companies" icon="company" variant="outline" onPress={() => setChoosing(true)} /> : null}
       </Card>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
         {TABS.map(([k, label]) => (
@@ -147,13 +186,30 @@ export function OpeningsScreen() {
           />
         ))}
       </ScrollView>
+      {notChecked && !checking ? (
+        <Card style={{ gap: 4 }}>
+          <Button title={`${notChecked} ${notChecked === 1 ? "company wasn't" : "companies weren't"} checked ${showByHand ? "▴" : "▾"}`} variant="ghost" small onPress={() => setShowByHand(!showByHand)} />
+          {showByHand ? ([["Not read in the last check", missed], ["Can't be read automatically", byHand]] as const).map(([title, sites]) => (sites.length ? (
+            <View key={title} style={{ gap: 4, marginTop: 6 }}>
+              <Text style={{ color: C.text, fontSize: 14, fontWeight: "600" }}>{title}</Text>
+              {sites.map((b) => (
+                <Pressable key={b.name} accessibilityRole="link" onPress={() => WebBrowser.openBrowserAsync(b.url).catch(() => toast("Couldn't open the link.", "error"))}
+                  style={({ pressed }) => [{ minHeight: 44, justifyContent: "center" }, pressed && { opacity: 0.7 }]}>
+                  <Text style={{ color: C.text, fontSize: 14 }}>{b.name}</Text>
+                  {b.note ? <Muted style={{ fontSize: 12 }}>{b.note}</Muted> : null}
+                </Pressable>
+              ))}
+            </View>
+          ) : null)) : null}
+        </Card>
+      ) : null}
       {companies.length > 1 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           <Chip label="All companies" active={!company} onPress={() => setCompany("")} />
           {companies.map((c) => <Chip key={c} label={c} active={company === c} onPress={() => setCompany(company === c ? "" : c)} />)}
         </ScrollView>
       ) : null}
-      {inCompany.some(hasMatch) ? (
+      {inCompany.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           <Chip label={`Worth applying ${inCompany.filter((o) => isWorth(o) && (!recent || isRecent(o))).length}`} active={worth} onPress={() => setWorth(!worth)} />
           <Chip label={`Last ${MAX_AGE_DAYS} days ${inCompany.filter((o) => isRecent(o) && (!worth || isWorth(o))).length}`} active={recent} onPress={() => setRecent(!recent)} />
@@ -164,6 +220,7 @@ export function OpeningsScreen() {
   );
 
   return (
+    <>
     <FlatList
       style={{ flex: 1, backgroundColor: C.bg }}
       data={switching ? [] : paged.items}
@@ -178,14 +235,18 @@ export function OpeningsScreen() {
         switching ? undefined : (
           <EmptyState
             icon="search"
-            title={inCompany.length ? "No openings match these filters" : status === "new" ? "No new openings" : "Nothing here"}
-            text={!inCompany.length && status === "new" ? "Check the boards to look for fresh roles." : undefined}
+            title={inCompany.length && recent && !worth ? `Nothing from the last ${MAX_AGE_DAYS} days` : inCompany.length ? "No openings match these filters" : status !== "new" ? "Nothing here" : nothingWatched ? "You're not watching any companies yet" : "No new openings"}
+            text={inCompany.length || status !== "new" ? undefined
+              : nothingWatched ? "Choose the companies you'd like to work at. JobTracker then reads their career sites and lists the jobs that fit."
+              : watching && !n ? "The companies you watch can't be checked automatically. Open their sites from the list above, or choose more companies."
+              : watching?.lastChecked ? "Nothing new since the last check." : "Check for new openings to read the career sites."}
+            action={inCompany.length && recent && !worth ? { label: `Show ${inCompany.length} older`, onPress: () => setRecent(false) } : !inCompany.length && status === "new" && nothingWatched ? { label: "Choose companies", onPress: () => setChoosing(true) } : undefined}
           />
         )
       }
       renderItem={({ item: o }) => {
         const busy = busyId === o.id;
-        const when = posted(o) ? `posted ${fmtDate(posted(o))}` : `found ${fmtDate(seen(o))}`;
+        const when = posted(o) ? `posted ${fmtDate(posted(o))}` : `found ${fmtDate(seen(o))}, no posting date given`;
         const linked = appId(o);
         return (
           <View style={st.card}>
@@ -194,7 +255,7 @@ export function OpeningsScreen() {
               <View style={{ flex: 1, gap: 3 }}>
                 <Text style={{ color: C.text, fontWeight: "600", fontSize: 15 }} numberOfLines={2}>{o.title.trim()}</Text>
                 <Muted style={{ fontSize: 12 }} numberOfLines={2}>
-                  <Text style={{ color: C.text, fontSize: 12 }}>{o.company}</Text> · {o.location || "India"} · {when}{o.copies?.length ? ` · listed ${o.copies.length + 1} times` : ""}
+                  <Text style={{ color: C.text, fontSize: 12 }}>{o.company}</Text> · {o.location || "India"} · {when}{o.closedAt ? " · no longer listed" : ""}{o.copies?.length ? ` · listed ${o.copies.length + 1} times` : ""}
                 </Muted>
               </View>
               {o.status !== "new" ? (
@@ -229,6 +290,8 @@ export function OpeningsScreen() {
         );
       }}
     />
+    {choosing ? <WatchSheet onClose={() => setChoosing(false)} onSaved={(added) => { setChoosing(false); if (added) check(); else { toast("Saved"); reload(); } }} /> : null}
+    </>
   );
 }
 

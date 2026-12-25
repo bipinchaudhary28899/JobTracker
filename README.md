@@ -423,12 +423,34 @@ whose level no longer exists shows the highest current level that number reaches
 
 ## Openings: watching product companies' own career boards
 
-Career portals can carry a job-board feed (`portals.ats` + `ats_slug`: Greenhouse, Lever, Ashby,
-SmartRecruiters, Workday, Amazon, Atlassian or Eightfold, all public JSON). **Openings** (`/openings`)
-checks every watched board, keeps software roles in India that fit the search (same title rules as
-`~/jobs/job_watch.py`) and lists them to save, mark applied or dismiss; saving creates the
-application. Workday boards are checked one at a time because they rate-limit. The connector has
+**Openings** (`/openings`) reads the career site of every company a student watches, keeps software
+roles in India that fit the search (same title rules as `~/jobs/job_watch.py`) and lists them to save,
+mark applied or dismiss; saving creates the application. The connector has `watch_companies`,
 `check_openings`, `list_openings`, `update_opening` and `score_job`.
+
+- **Choosing companies**: the Companies button (website and app) offers the list in
+  `src/lib/watch-companies.ts`. A watched company is a career portal with `is_product` set; `ats` and
+  `ats_slug` say how its site is read (`src/lib/watchlist.ts`). Stopping keeps the portal, its login and
+  its applications, and hides that company's new openings.
+- **Reading sites** (`src/lib/job-boards.ts`): shared hiring systems (Greenhouse, Lever, Ashby,
+  SmartRecruiters, Workday, Eightfold, Oracle, TalentBrew, MyNextHire, Rippling) and single sites (Google,
+  Apple, IBM, Amazon, Atlassian, Snap, Juspay, MakeMyTrip, Zerodha, Urban Company, Jio, Pega, Dynatrace). Only what a site
+  serves to any visitor is read. Workday sites go one at a time because they rate-limit.
+- **Sites that aren't read**: those that block automatic requests, or that we can't read yet. The page
+  names every company that wasn't checked, why, and its link: these, and any that failed in the last check
+  (`portals.check_error`). Don't work around a block.
+- **A site that changed its format** throws, so it shows up as "didn't answer" and never as "no jobs".
+- **One press reads everything**: a call to `/openings/refresh` reads for a minute or two and returns
+  `left`; the website and the app (`check-all.ts`, the same file in both) call again with
+  `since: startedAt` until it's 0, resting when a site says it's busy. Each site's jobs are saved as soon
+  as it's read. Sites that never answer are named at the end.
+- **What the list shows**: New starts on the last 3 days (`MAX_AGE_DAYS`); the filter turns off to show the
+  14 days that are kept. A job whose site gives no date counts from when it was first found. A job its
+  site has stopped listing gets `closed_at` and leaves New (saved ones say "no longer listed").
+
+To add a company, find its feed and add a line to `watch-companies.ts`. A new kind of site also needs a
+reader, a sample in `test/job-boards.test.ts`, and a migration that allows its name (like 027). Students
+already watching a company whose site becomes readable get it on their next check.
 
 ### Match score: which openings are worth applying to
 
@@ -455,7 +477,7 @@ database) and `src/lib/opening-scores.ts` runs them over a student's openings.
 It estimates fit, not the chance of being shortlisted. After changing how postings are read, raise
 `FACTS_VERSION` so saved readings are redone from the stored descriptions.
 
-Load a target list (built by `~/jobs/product_companies_seed.py`, which probes each company's board):
+Watch the whole list for one student at once, or a private list with `--file path.json`:
 
 ```bash
 npm run import:watchlist -- you@example.com [--target live]
