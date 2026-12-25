@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, getTableColumns, inArray, isNotNull, sql } from "drizzle-orm";
 import { withUser } from "@/db";
 import { applications, openings, portals } from "@/db/schema";
-import { htmlToText, readJob } from "@/lib/job-match";
+import { htmlToText, isCopy, readJob, type Listing } from "@/lib/job-match";
 import { saveApplicationFor } from "@/lib/mutations";
 import { answerFor, readInTurn, type Answer } from "@/lib/read-in-turn";
 
@@ -316,11 +316,20 @@ export async function setOpeningStatus(userId: string, id: string, status: (type
   }
   await withUser(userId, async (tx) => {
     await tx.update(openings).set({ status, applicationId }).where(eq(openings.id, id));
-    // The list shows one entry for a job posted in several cities, so dismissing it dismisses them all.
-    if (status === "dismissed" && o.facts?.print) {
-      await tx.update(openings).set({ status }).where(and(
-        eq(openings.company, o.company), eq(openings.status, "new"), sql`${openings.facts}->>'print' = ${o.facts.print}`,
-      ));
+    // The list shows one entry for a job listed more than once, so dismissing it dismisses every copy.
+    if (status === "dismissed") {
+      const others = await tx.select({ id: openings.id, company: openings.company, title: openings.title, location: openings.location, url: openings.url, facts: openings.facts })
+        .from(openings).where(and(eq(openings.company, o.company), eq(openings.status, "new")));
+      const found: Listing[] = [{ ...o, print: o.facts?.print }];
+      const copies: string[] = [];
+      // Read ones first, as in the list: an unread copy may match one of those and not `o` itself.
+      for (const c of others.sort((a, b) => Number(!a.facts) - Number(!b.facts))) {
+        const listing = { ...c, print: c.facts?.print };
+        if (!isCopy(found, listing)) continue;
+        found.push(listing);
+        copies.push(c.id);
+      }
+      if (copies.length) await tx.update(openings).set({ status }).where(inArray(openings.id, copies));
     }
   });
   return { id, status, applicationId };

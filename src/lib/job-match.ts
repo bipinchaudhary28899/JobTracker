@@ -542,6 +542,13 @@ export function sameJob(a: Listing, b: Listing): "same" | "likely" | null {
   return [...wa].every((w) => GENERIC.has(w)) ? "likely" : "same";
 }
 
+/**
+ * Whether a listing is one more copy of a job, given the copies found so far, the main one first. A
+ * shared id or text with any of them is enough; a similar title only counts against the main one.
+ */
+export const isCopy = (found: Listing[], o: Listing) =>
+  sameJob(found[0], o) === "same" || found.some((f) => (!!f.print && f.print === o.print) || (jobId(f.url) !== null && jobId(f.url) === jobId(o.url)));
+
 // ---------------------------------------------------------------- what to do about it
 
 /** More open applications than this at one company and another adds little. */
@@ -582,6 +589,30 @@ export function prioritise(m: Match, c: Chance): { advice: Advice; priority: num
 
 type Ranked = { advice: Advice; priority: number; score: number };
 export const byBest = (a: Ranked, b: Ranked) => ADVICE[a.advice].rank - ADVICE[b.advice].rank || b.priority - a.priority || b.score - a.score;
+
+type Copy = Ranked & Omit<Listing, "url" | "print"> & { url: string; status: string; titleOnly: boolean; facts: { print?: string | null }; copies: { location: string | null; url: string }[] };
+/**
+ * One entry per job: the same role listed again (another city, another link) is folded into the best
+ * copy. A copy that was read comes before one that wasn't, which only looks better for want of facts.
+ */
+export function foldCopies<T extends Copy>(jobs: T[]): T[] {
+  const listing = (o: T): Listing => ({ company: o.company, title: o.title, location: o.location, url: o.url, print: o.facts.print });
+  const kept: T[] = [];
+  const byCompany = new Map<string, { main: T; found: Listing[] }[]>();
+  for (const o of [...jobs].sort((a, b) => Number(a.titleOnly) - Number(b.titleOnly) || byBest(a, b))) {
+    const k = companyKey(o.company);
+    const jobsHere = byCompany.get(k) ?? [];
+    const job = jobsHere.find((j) => j.main.status === o.status && isCopy(j.found, listing(o)));
+    if (job) {
+      job.main.copies.push({ location: o.location, url: o.url });
+      job.found.push(listing(o));
+      continue;
+    }
+    byCompany.set(k, [...jobsHere, { main: o, found: [listing(o)] }]);
+    kept.push(o);
+  }
+  return kept;
+}
 
 /** Orders jobs by what to do first, and keeps each company to its best few. */
 export function rankJobs<T extends Ranked & { company: string; why: string; openAtCompany: number }>(jobs: T[]): T[] {

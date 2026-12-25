@@ -442,6 +442,8 @@ database) and `src/lib/opening-scores.ts` runs them over a student's openings.
   title could be read there is no score, and the advice is "Read it first". A job the site won't show
   (taken down; Workday answers 403) is asked for again a day later and doesn't stop the jobs behind it
   (`src/lib/read-in-turn.ts`).
+- **One entry per job**: a job listed twice (another city, or an old link) is one entry, shown by its
+  best copy that could be read. Dismissing it dismisses every copy.
 - **Score**: skills 35, main stack 20, experience 25, seniority 10, location 10. A gap that other
   strengths can't make up for caps the total: too few years, a main language the student doesn't
   know, a management role. "A language such as Java" is treated as an example, not a requirement.
