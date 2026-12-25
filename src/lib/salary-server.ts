@@ -150,12 +150,13 @@ export async function readSalaryBackup(tx: Tx) {
 }
 
 /**
- * Puts a backup's salary records back. `appIds` maps the backup's application ids to the new ones. The old
- * negotiations went with the applications they belonged to; benchmarks stay when an older backup has none.
+ * Puts a backup's salary records back. `appId` gives a backup's application its id in this account. An older
+ * backup has none of them: what's there stays.
  */
-export async function restoreSalary(tx: Tx, b: Backup, appIds: Map<string, string>) {
-  if (b.salaryTalks?.length) {
-    const rows = b.salaryTalks.map((t) => ({ ...t, applicationId: appIds.get(t.applicationId) }));
+export async function restoreSalary(tx: Tx, b: Backup, appId: (id: string) => string) {
+  if (b.salaryTalks) {
+    await tx.execute(sql`delete from salary_talks where user_id = app_user_id()`);
+    const rows = b.salaryTalks.map((t) => ({ ...t, applicationId: appId(t.applicationId) }));
     await tx.execute(sql`
       insert into salary_talks (application_id, kind, day, ctc_lpa, fixed_lpa, joining_lpa, note, created_at)
       select "applicationId", kind, day, ctc, fixed, joining, note, "createdAt" from jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)

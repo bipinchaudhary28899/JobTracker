@@ -8,6 +8,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, ApiError, errorMessage, getServerUrl, getToken } from "../api";
 import { useAuth } from "../auth";
+import { backupSummary, sendPdfs, type BackupSummary, type MissingPdf, type Pdfs } from "../backup";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { Text } from "../components/Typography";
 import { Button, Card, ErrorBox, Muted, useToast } from "../components/ui";
@@ -90,6 +91,14 @@ function Group({ title, children, note }: { title: string; children: React.React
   );
 }
 
+function Note({ warn, children }: { warn?: boolean; children: React.ReactNode }) {
+  return (
+    <View style={[st.note, warn && { backgroundColor: "rgba(255,176,32,0.1)" }]}>
+      <Text style={{ color: warn ? C.warn : C.muted, fontSize: 12, lineHeight: 17 }}>{children}</Text>
+    </View>
+  );
+}
+
 // ---------------------------------------------------------------- types
 
 type Plan = {
@@ -98,10 +107,9 @@ type Plan = {
 };
 type ImportResult = { ok: true; imported: number; duplicates: number; failed: { line: number; errors: string[] }[]; portalsCreated: number };
 type Picked = { name: string; text: string };
-type BackupInfo = {
-  exportedAt: string | null; account: string | null; portalLogins: number;
-  counts: { label: string; n: number }[]; applications: number; activities: number;
-};
+/** A backup file, ready to send: everything but the PDFs as text, then the PDFs. */
+type Backup = { name: string; summary: BackupSummary; data: string; pdfs: Pdfs };
+type Answer = { ok?: boolean; error?: string; issues?: string[]; missingPdfs?: MissingPdf[]; missing?: string[] };
 
 const CSV_UTI = "public.comma-separated-values-text";
 const EXPORTS: { key: string; label: string; path: string; file: (today: string) => string; mime: string; uti?: string }[] = [
@@ -112,36 +120,49 @@ const EXPORTS: { key: string; label: string; path: string; file: (today: string)
 ];
 
 const MAX_CSV = 1_000_000;
-const MAX_BACKUP = 25 * 1024 * 1024;
+const MAX_BACKUP = 60 * 1024 * 1024;
+/** The server takes at most 4.5 MB at a time. The website compresses what it sends, so it can send more. */
+const MAX_SEND = 4_300_000;
+const tooBig = (pdf: string) => pdf.length > MAX_SEND;
+/** React Native itself waits forever for a connection that went dead. */
+const GIVE_UP_MS = 120_000;
 
-const arr = (v: unknown) => (Array.isArray(v) ? v : []);
+const listed = (names: string[], word: "and" | "or") => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}`);
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-US", { dateStyle: "medium" });
 
-/** What a backup file holds (same counts as the web's backupSummary), or a reason it can't be restored. */
-function summarize(data: unknown): BackupInfo | string {
-  if (!data || typeof data !== "object" || Array.isArray(data)) return "That file isn't a JobTracker backup.";
-  const b = data as Record<string, unknown>;
-  if (!Array.isArray(b.applications) || !Array.isArray(b.activities)) return "That file isn't a JobTracker backup (no applications or activities in it).";
-  const portals = arr(b.portals) as { loginEmail?: unknown; loginUsername?: unknown }[];
-  const account = b.account && typeof b.account === "object" ? (b.account as { email?: unknown }).email : null;
-  return {
-    exportedAt: typeof b.exportedAt === "string" ? b.exportedAt : null,
-    account: typeof account === "string" ? account : null,
-    portalLogins: portals.filter((p) => p && (p.loginEmail || p.loginUsername)).length,
-    applications: b.applications.length,
-    activities: b.activities.length,
-    counts: [
-      { label: "Applications", n: b.applications.length },
-      { label: "Interview rounds", n: arr(b.interviewRounds).length },
-      { label: "Activities", n: b.activities.length },
-      { label: "Portals", n: portals.length },
-      { label: "Resume versions", n: arr(b.resumeVersions).length },
-      { label: "Status changes", n: arr(b.statusEvents).length },
-    ],
-  };
+async function send(method: "POST" | "PUT", body: string): Promise<Answer> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), GIVE_UP_MS);
+  try {
+    const res = await fetch(webUrl("/api/backup"), {
+      method, headers: { ...webAuthHeaders(), "Content-Type": "application/json", Accept: "application/json" }, body, signal: stop.signal,
+    });
+    const answer = (await res.json().catch(() => ({}))) as Answer;
+    return { ...answer, ok: res.ok && !!answer.ok };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Rows under the header, roughly (quoted line breaks aside). */
 const rowCount = (csv: string) => Math.max(0, csv.split(/\r?\n/).filter((l) => l.trim()).length - 1);
+
+/** Reads a file a few MB at a time. File.text() takes many times the file's size in memory, too much for a backup on some phones. */
+async function readText(uri: string) {
+  const file = new File(uri).open(FileMode.ReadOnly);
+  const decoder = new TextDecoder();
+  const parts: string[] = [];
+  try {
+    for (;;) {
+      const bytes = await file.readBytes(4_000_000);
+      if (!bytes.length) break;
+      parts.push(decoder.decode(bytes, { stream: true }));
+    }
+  } finally {
+    file.close();
+  }
+  return parts.join("") + decoder.decode();
+}
 
 /** Picks a .csv/.json file and reads it as text. null = cancelled; a string = why it can't be used. */
 async function pickText(ext: "csv" | "json", maxBytes: number, tooBig: string): Promise<Picked | string | null> {
@@ -151,7 +172,7 @@ async function pickText(ext: "csv" | "json", maxBytes: number, tooBig: string): 
   if (!a.name.toLowerCase().endsWith(`.${ext}`)) return `Pick a .${ext} file.`;
   if ((a.size ?? 0) > maxBytes) return tooBig;
   try {
-    return { name: a.name, text: await new File(a.uri).text() };
+    return { name: a.name, text: await readText(a.uri) };
   } catch {
     return "Couldn't read that file.";
   }
@@ -174,9 +195,12 @@ export function DataScreen() {
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [requesting, setRequesting] = useState(false);
-  const [backup, setBackup] = useState<(Picked & { info: BackupInfo }) | null>(null);
+  const [backup, setBackup] = useState<Backup | null>(null);
   const [backupErr, setBackupErr] = useState<string[] | null>(null);
-  const [restoring, setRestoring] = useState(false);
+  /** What's happening right now, while a restore runs. */
+  const [restoring, setRestoring] = useState<string | null>(null);
+  /** The data is back, but these resumes still wait for their PDF. */
+  const [waiting, setWaiting] = useState<MissingPdf[]>([]);
 
   const today = me?.user.today ?? new Date().toISOString().slice(0, 10);
   const premium = !!plan && (plan.plan === "premium" || plan.admin);
@@ -238,64 +262,68 @@ export function DataScreen() {
   const chooseBackup = async () => {
     setBackupErr(null);
     setBackup(null);
-    const r = await pickText("json", MAX_BACKUP, "The file is larger than 25 MB.");
+    setWaiting([]);
+    const r = await pickText("json", MAX_BACKUP, "The file is larger than 60 MB. Restore it on the website: Settings, then Data.");
     if (r === null) return;
     if (typeof r === "string") return setBackupErr([r]);
-    let parsed: unknown;
+    let file: Record<string, unknown> & { resumePdfs?: Pdfs };
     try {
-      parsed = JSON.parse(r.text);
+      file = JSON.parse(r.text);
     } catch {
       return setBackupErr(["That file isn't valid JSON."]);
     }
-    const info = summarize(parsed);
-    if (typeof info === "string") return setBackupErr([info]);
-    setBackup({ ...r, info });
+    const summary = backupSummary(file, me?.user.email ?? "");
+    if (!summary) return setBackupErr(["That file isn't a JobTracker backup."]);
+    const { resumePdfs: pdfs = {}, ...rest } = file;
+    const data = JSON.stringify({ ...rest, pdfNames: Object.keys(pdfs).filter((name) => !tooBig(pdfs[name])) });
+    if (new TextEncoder().encode(data).length > MAX_SEND) {
+      return setBackupErr(["It's too big to send from the app. Restore it on the website: Settings, then Data."]);
+    }
+    setBackup({ name: r.name, summary, data, pdfs });
   };
 
   const restore = async () => {
     if (!backup) return;
-    setRestoring(true);
+    setRestoring("Restoring your data…");
     try {
-      const res = await fetch(webUrl("/api/backup"), {
-        method: "POST",
-        headers: { ...webAuthHeaders(), "Content-Type": "application/json", Accept: "application/json" },
-        body: backup.text,
-      });
-      const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; issues?: string[] };
-      if (!res.ok || !body.ok) {
-        toast(body.error ?? "The restore failed, so nothing was changed.", "error");
-        if (body.issues?.length) setBackupErr(body.issues);
-        return;
-      }
-      toast("Backup restored. Your data now matches the backup.");
-      setBackup(null);
-      refreshMe().catch(() => {});
+      const answer = await send("POST", backup.data);
+      if (answer.ok) return await sendFiles(backup, answer.missingPdfs ?? []);
+      toast(answer.error ?? "The restore failed, so nothing was changed.", "error");
+      if (answer.issues?.length) setBackupErr(answer.issues);
     } catch {
-      toast("Couldn't reach the server. Nothing was changed.", "error");
+      toast("Couldn't reach the server. Check your connection. It's safe to try again.", "error");
     } finally {
-      setRestoring(false);
+      setRestoring(null);
     }
+  };
+
+  const sendFiles = async (from: Backup, missing: MissingPdf[]) => {
+    const tell = (done: number) => setRestoring(`Sending resume PDFs: ${done} of ${missing.length}. Keep the app open.`);
+    if (missing.length) tell(0);
+    const left = await sendPdfs(missing, from.pdfs, tell, async (pdfs) => (pdfs.some((p) => tooBig(p.data)) ? {} : send("PUT", JSON.stringify({ pdfs }))));
+    setRestoring(null);
+    setWaiting(left);
+    if (!left.length) {
+      toast(from.summary.own ? `Backup restored. Your data is back to how it was on ${dayOf(from.summary.exportedAt)}.` : "Backup restored.");
+      setBackup(null);
+    }
+    refreshMe().catch(() => {});
   };
 
   const confirmRestore = () => {
     if (!backup) return;
-    const { applications, activities } = backup.info;
+    const { own, exportedAt, kept } = backup.summary;
+    const losing = own
+      ? `Your data goes back to how it was on ${dayOf(exportedAt)}. Everything you've added since is deleted, including new portals and their saved passwords.`
+      : "The backup isn't from this account. Everything here that isn't in it is deleted, including portals and their saved passwords.";
     Alert.alert(
-      "Replace all your data with this backup?",
-      `Everything currently in this account (applications, rounds, activities, portals, resume versions and reminder state) is deleted and replaced with the ${applications} applications and ${activities} activities in the file. Saved portal passwords are lost.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Continue", style: "destructive",
-          onPress: () =>
-            Alert.alert("Are you sure?", "This can't be undone. Download a backup first if you might want today's data back.", [
-              { text: "Cancel", style: "cancel" },
-              { text: "Replace my data", style: "destructive", onPress: restore },
-            ]),
-        },
-      ],
+      own ? "Go back to this backup?" : "Replace this account's data?",
+      kept.length ? `${losing} Your ${listed(kept, "and")} stay as they are now.` : losing,
+      [{ text: "Cancel", style: "cancel" }, { text: "Restore it", style: "destructive", onPress: restore }],
     );
   };
+  const inFile = waiting.flatMap((m) => backup?.pdfs[m.pdf] ?? []);
+  const canSend = inFile.some((pdf) => !tooBig(pdf));
 
   return (
     <ScrollView
@@ -319,7 +347,7 @@ export function DataScreen() {
 
       <Group
         title="Backup"
-        note="One JSON file with your applications, interview rounds, status history, activities, portals (with login emails and usernames), resume versions, reminder state and settings."
+        note="One JSON file with everything you've saved: applications, interviews, activities, portals, resumes with their PDFs and versions, contacts, referrals, job openings, daily tasks, salary notes, experiments, your profile and settings. Saved passwords, refer links and shared cards aren't in it."
       >
         <Row
           icon="download"
@@ -416,8 +444,7 @@ export function DataScreen() {
         <Text style={st.groupTitle}>Restore from a backup</Text>
         <Card style={{ gap: 12 }}>
           <Muted>
-            Replaces everything in this account with the backup, in one step: if anything fails, nothing changes.
-            Saved portal passwords can't be restored, so you'll need to add them again.
+            Puts this account back to how it was when the backup was made. Portals with a saved password keep it, with the address and login it belongs to.
           </Muted>
           {!backup ? (
             <Button title="Choose backup file" icon="upload" variant="outline" small onPress={chooseBackup} style={{ alignSelf: "flex-start" }} />
@@ -435,30 +462,48 @@ export function DataScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: C.text, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>{backup.name}</Text>
                   <Muted style={{ fontSize: 12 }}>
-                    {backup.info.exportedAt
-                      ? `Exported ${new Date(backup.info.exportedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`
-                      : "Export date unknown"}
-                    {backup.info.account ? ` from ${backup.info.account}` : ""}
+                    Exported {new Date(backup.summary.exportedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
+                    {backup.summary.account ? ` from ${backup.summary.account}` : ""}
                   </Muted>
                 </View>
               </View>
               <View style={st.counts}>
-                {backup.info.counts.map((c) => (
+                {backup.summary.counts.map((c) => (
                   <View key={c.label} style={st.countRow}>
                     <Muted>{c.label}</Muted>
                     <Text style={{ color: C.text, fontSize: 13, fontWeight: "600" }}>{c.n}</Text>
                   </View>
                 ))}
               </View>
-              <View style={st.warn}>
-                <Text style={{ color: C.warn, fontSize: 12, lineHeight: 17 }}>
-                  Restoring deletes the applications, activities and portals in this account now and replaces them with the file's.
-                  Portal passwords aren't in backups
-                  {backup.info.portalLogins ? ` (${backup.info.portalLogins} portals have login details you'll need to re-enter passwords for)` : ""}.
-                </Text>
-              </View>
-              <Button title="Restore and replace my data" variant="danger" loading={restoring} onPress={confirmRestore} />
-              <Button title="Cancel" variant="ghost" disabled={restoring} onPress={() => setBackup(null)} />
+              {waiting.length ? (
+                <>
+                  <Note warn>
+                    Your data is restored, but {waiting.length} {waiting.length === 1 ? "resume doesn't have its" : "resumes don't have their"} PDF from the backup
+                    {canSend ? " yet: sending didn't finish."
+                      : inFile.length ? " yet: too big to send from the app. Restore this file on the website: Settings, then Data."
+                        : `: the file doesn't include ${waiting.length === 1 ? "it" : "them"}.`}
+                  </Note>
+                  {canSend ? <Button title="Send the PDFs again" loading={!!restoring} onPress={() => sendFiles(backup, waiting)} /> : null}
+                  <Button title="Close" variant="ghost" disabled={!!restoring} onPress={() => { setBackup(null); setWaiting([]); }} />
+                </>
+              ) : (
+                <>
+                  {backup.summary.kept.length ? (
+                    <Note>
+                      This backup is from before JobTracker included everything. It has no {listed(backup.summary.kept, "or")}, so those stay as they are now.
+                    </Note>
+                  ) : null}
+                  <Note warn>
+                    {backup.summary.own
+                      ? `Restoring deletes what you've added since ${dayOf(backup.summary.exportedAt)} and undoes your changes.`
+                      : "This backup isn't from this account. Restoring deletes everything here that isn't in it, including portals and their saved passwords."}
+                    {" "}Download a backup first if you might want today's data back.
+                  </Note>
+                  <Button title="Restore this backup" variant="danger" loading={!!restoring} onPress={confirmRestore} />
+                  <Button title="Cancel" variant="ghost" disabled={!!restoring} onPress={() => setBackup(null)} />
+                </>
+              )}
+              {restoring ? <Muted style={{ fontSize: 12, textAlign: "center" }}>{restoring}</Muted> : null}
             </View>
           ) : null}
         </Card>
@@ -479,5 +524,5 @@ const st = themed(() => ({
   failBox: { gap: 4, borderWidth: 1, borderColor: "rgba(255,90,95,0.3)", backgroundColor: "rgba(255,90,95,0.08)", borderRadius: 12, padding: 12 },
   counts: { borderWidth: 1, borderColor: C.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 6 },
   countRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 },
-  warn: { backgroundColor: "rgba(255,176,32,0.1)", borderRadius: 10, padding: 10 },
+  note: { backgroundColor: C.surface2, borderRadius: 10, padding: 10 },
 }));

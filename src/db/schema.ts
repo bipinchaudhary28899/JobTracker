@@ -43,6 +43,9 @@ export const users = pgTable("users", {
   dailyGoal: integer("daily_goal").notNull(),
   dailyReminderTime: text("daily_reminder_time").notNull(),
   defaultFollowUpDays: integer("default_follow_up_days").notNull(),
+  // What referral messages say about the student (migration 018)
+  referralIntro: text("referral_intro"),
+  referralPitch: text("referral_pitch"),
   // Privacy (migration 011)
   privacyNoticeVersion: text("privacy_notice_version"),
   privacyConsentAt: timestamp("privacy_consent_at", { withTimezone: true }),

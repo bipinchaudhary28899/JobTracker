@@ -52,7 +52,7 @@ export default async function SettingsPage() {
       <ReminderSettingsCard settings={reminderSettingsOf(profile)} />
       {(plan.paymentsEnabled || plan.admin) && <PlanCard plan={plan} />}
       <AiConnections connectorUrl={ai.connectorUrl} keys={ai.keys} events={ai.events} locked={!aiAccess.allowed} />
-      <DataSettingsCard />
+      <DataSettingsCard email={profile.email} />
       <PrivacySettingsCard overview={privacy} contactEmail={privacyContact().email} />
       <AndroidCard />
       <IphoneCard />

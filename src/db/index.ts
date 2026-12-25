@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import { Pool } from "pg";
 import * as schema from "./schema";
 
@@ -21,9 +22,9 @@ export type Tx = Parameters<Parameters<NodePgDatabase<typeof schema>["transactio
  * Runs `fn` in a transaction scoped to one student. Postgres policies read
  * `app.user_id`, so queries inside can only see and write that user's rows.
  */
-export async function withUser<T>(userId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+export async function withUser<T>(userId: string, fn: (tx: Tx) => Promise<T>, config?: PgTransactionConfig): Promise<T> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
     return fn(tx);
-  });
+  }, config);
 }

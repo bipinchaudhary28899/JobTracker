@@ -112,7 +112,7 @@ export function PrivacySettingsCard({ overview, contactEmail }: { overview: Priv
           </p>
         </Row>
 
-        <Row label="Get a copy of your data" hint="One JSON file with everything in your account except saved portal passwords. More formats under Data below.">
+        <Row label="Get a copy of your data" hint="One JSON file with everything you've saved, except portal passwords, refer links and shared cards. More formats under Data above.">
           <Button variant="outline" size="sm" asChild>
             <a href="/api/backup" download><BrandIcon name="download" dot={false} /> Download my data</a>
           </Button>

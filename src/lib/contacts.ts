@@ -53,7 +53,7 @@ export async function listContacts(userId: string, f: { company?: string; referr
       const q = "%" + f.q.toLowerCase().trim() + "%";
       where.push(sql`(lower(c.name) like ${q} or lower(coalesce(c.company, '')) like ${q} or lower(coalesce(c.role, '')) like ${q})`);
     }
-    const r = await tx.execute<Contact & { updatedAt: string | Date }>(sql`${SELECT} where ${sql.join(where, sql` and `)} order by c.updated_at desc limit 500`);
+    const r = await tx.execute<Contact & { updatedAt: string | Date }>(sql`${SELECT} where ${sql.join(where, sql` and `)} order by c.updated_at desc, c.created_at desc limit 500`);
     return r.rows.map((c) => ({ ...c, updatedAt: new Date(c.updatedAt).toISOString() }));
   });
 }
