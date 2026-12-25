@@ -46,6 +46,12 @@ export const BenchmarkSchema = z.object({
   if (known.some((x, i) => i > 0 && x < known[i - 1])) ctx.addIssue({ code: "custom", path: ["low"], message: "Amounts must go from low to high." });
 });
 
+/** What to tell the student when a save fails. Null for anything unexpected: database errors carry the query, so they never leave the server. */
+export function salaryProblem(err: unknown): { error: string; fieldErrors?: Record<string, string[]> } | null {
+  if (err instanceof z.ZodError) return { error: err.issues[0].message, fieldErrors: z.flattenError(err).fieldErrors as Record<string, string[]> };
+  return err instanceof Error && err.constructor === Error ? { error: err.message } : null;
+}
+
 async function todayOf(tx: Tx) {
   const r = await tx.execute<{ today: string }>(sql`
     select to_char((now() at time zone timezone)::date, 'YYYY-MM-DD') as today from users where id = app_user_id()`);

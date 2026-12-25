@@ -173,6 +173,7 @@ export function ApplicationDetailScreen() {
           ) : null}
           {a.notes ? <Muted style={{ lineHeight: 19 }}>{a.notes}</Muted> : null}
           {a.jobUrl ? <Button title="Open job posting" icon="job-link" variant="outline" onPress={() => open(a.jobUrl!)} /> : null}
+          <Button title="Add offer or ask" icon="salary" variant="outline" onPress={() => nav.navigate("SalaryStep", { applicationId: id })} />
           {a.companyWebsite || a.recruiterLinkedin ? (
             <View style={{ flexDirection: "row", gap: 10 }}>
               {a.companyWebsite ? <Button title="Company site" icon="globe" variant="outline" small style={{ flex: 1 }} onPress={() => open(a.companyWebsite!)} /> : null}
