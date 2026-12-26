@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
+import { AccountGuard } from "@/components/account-guard";
 import { ConsentForm } from "@/components/consent-form";
 import { withUser } from "@/db";
 import { users } from "@/db/schema";
@@ -25,13 +26,16 @@ export default async function ConsentPage({ searchParams }: PageProps<"/consent"
     if (hasCurrentConsent(s.consentVersion)) redirect(nextPath || "/");
     const [u] = await withUser(s.userId, (tx) => tx.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, s.userId)));
     return (
-      <ConsentForm
-        mode={s.consentVersion ? "updated" : "existing"}
-        name={u.name}
-        email={u.email}
-        next={nextPath}
-        contactEmail={contact.email}
-      />
+      <>
+        <AccountGuard key={s.userId} account={s.userId} email={u.email} />
+        <ConsentForm
+          mode={s.consentVersion ? "updated" : "existing"}
+          name={u.name}
+          email={u.email}
+          next={nextPath}
+          contactEmail={contact.email}
+        />
+      </>
     );
   }
 

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
+import { ACCOUNT_HEADER, fromAnotherAccount, REFUSED_HEADER, REFUSED_MESSAGE } from "@/lib/account-guard";
 
 // Optimistic redirect only; every page and action re-checks the session
 // (requireUser) and Postgres row-level security enforces tenant isolation.
@@ -29,12 +30,16 @@ export async function proxy(req: NextRequest) {
   const bearer = pathname.startsWith("/api/") ? req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1] : undefined;
   const token = req.cookies.get("cq_session")?.value ?? bearer;
   let signedIn = false;
+  let userId: unknown;
   if (token && process.env.SESSION_SECRET) {
     try {
-      await jwtVerify(token, new TextEncoder().encode(process.env.SESSION_SECRET));
+      userId = (await jwtVerify(token, new TextEncoder().encode(process.env.SESSION_SECRET))).payload.userId;
       signedIn = true;
     } catch {}
   }
+  // A page opened for one account, saving after this browser signed in to another: refuse before anything runs.
+  if (signedIn && fromAnotherAccount(req.method, req.headers.get(ACCOUNT_HEADER), userId))
+    return NextResponse.json({ ok: false, error: REFUSED_MESSAGE }, { status: 409, headers: { [REFUSED_HEADER]: "1", "Cache-Control": "no-store" } });
   if (!signedIn && !isPublic) {
     const res = NextResponse.redirect(new URL("/login", req.url));
     // Come back to the "Allow Claude?" page after signing in (read once by afterSignInPath()).

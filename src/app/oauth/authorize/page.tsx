@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { AccountGuard } from "@/components/account-guard";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { requireSignedIn, requireUser } from "@/lib/auth/session";
@@ -71,6 +72,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-6 py-10">
+      <AccountGuard key={userId} account={userId} email={me.email} />
       <Logo />
       <div className="surface mt-8 rounded-xl border border-border p-6">
         <p className="text-xs uppercase tracking-wide text-muted-foreground">Connect an AI agent</p>
