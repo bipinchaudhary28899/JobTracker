@@ -2,6 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withUser } from "@/db";
+import { ACCOUNT_HEADER, fromAnotherAccount, REFUSED_CODE, REFUSED_MESSAGE } from "@/lib/account-guard";
 import { bearerUser, sessionStillValid } from "@/lib/auth/session";
 import type { ActionResult } from "@/lib/actions";
 import { hasCurrentConsent } from "@/lib/privacy";
@@ -24,6 +25,9 @@ export const CONSENT_REQUIRED = "Review and agree to JobTracker's privacy notice
 export async function authed(req: Request, fn: (userId: string) => Promise<Response>, opts: { withoutConsent?: boolean } = {}) {
   const user = await bearerUser(req);
   if (!user) return unauthorized();
+  // The app's screens belong to another account than its sign-in: refuse the change, as the proxy does for the website.
+  if (fromAnotherAccount(req.method, req.headers.get(ACCOUNT_HEADER), user.userId))
+    return json({ error: REFUSED_MESSAGE, code: REFUSED_CODE }, 409);
   try {
     // A valid token can outlive its account (deleted); treat that as signed out.
     const found = await withUser(user.userId, (tx) =>

@@ -64,8 +64,9 @@ const navTheme = (scheme: "light" | "dark") => {
   const base = scheme === "light" ? DefaultTheme : DarkTheme;
   return { ...base, colors: { ...base.colors, background: C.bg, card: C.bg, border: C.border, primary: C.primary, text: C.text } };
 };
-// Kept across a theme switch (the tree remounts with the new colours, on the same screen).
-let savedNavState: NavigationState | undefined;
+// Kept across a theme switch (the tree remounts with the new colours, on the same screen). Only for the same
+// account: a screen can carry its data ("Edit job profile" does), which must never open for the next person.
+let savedNav: { account: string; state: NavigationState | undefined } | undefined;
 
 function Tabs() {
   return (
@@ -139,13 +140,14 @@ export function RootNavigator() {
   if (offline && !me) return <OfflineScreen />;
   if (!me) return mode === "login" ? <LoginScreen onSignup={() => setMode("signup")} /> : <SignupScreen onLogin={() => setMode("login")} />;
   if (me.privacy?.consentRequired) return <ConsentScreen />;
+  const account = me.user.id;
   return (
     <NavigationContainer
-      key={`theme-${version}`}
+      key={`${account}-theme-${version}`}
       theme={navTheme(scheme)}
       ref={navRef}
-      initialState={savedNavState}
-      onStateChange={(st) => { savedNavState = st; }}
+      initialState={savedNav?.account === account ? savedNav.state : undefined}
+      onStateChange={(state) => { savedNav = { account, state }; }}
     >
       <Stack.Navigator
         screenOptions={{

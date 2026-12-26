@@ -1,5 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, ApiError, clearToken, loadServerUrl, loadToken, saveToken, setConsentRequiredHandler, setUnauthorizedHandler, type Me } from "./api";
+import { Alert } from "react-native";
+import {
+  api, ApiError, clearToken, loadServerUrl, loadToken, saveToken, setAccountChangedHandler, setConsentRequiredHandler, setScreensAccount,
+  setUnauthorizedHandler, type Me,
+} from "./api";
 import { cancelAllReminders } from "./reminders";
 
 type SignUpBody = { name: string; email: string; password: string; confirmPassword: string; track: string; consent: boolean };
@@ -39,6 +43,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setMe(await api<Me>("/me"));
   }, []);
 
+  // Everything on screen belongs to this account (see setScreensAccount).
+  const account = me?.user.id ?? null;
+  useEffect(() => setScreensAccount(account), [account]);
+
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setMe(null);
@@ -48,6 +56,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // A newer privacy notice: reload /me so the app shows its privacy screen.
     setConsentRequiredHandler(() => {
       refreshMe().catch(() => {});
+    });
+    // Same rule and words as the website's AccountGuard. Loading /me swaps the screens to the signed-in account.
+    setAccountChangedHandler(() => {
+      Alert.alert("You're signed in to another account", "What was on screen belongs to a different account, so nothing was saved.", [
+        { text: "Continue", onPress: () => { refreshMe().catch(() => {}); } },
+      ]);
     });
     (async () => {
       try {

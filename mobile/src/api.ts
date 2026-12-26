@@ -23,6 +23,8 @@ let baseUrl = DEFAULT_API_URL;
 let memoryToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
 let onConsentRequired: (() => void) | null = null;
+let onAccountChanged: (() => void) | null = null;
+let screensFor: string | null = null;
 
 const store = {
   get: async (k: string) => (Platform.OS === "web" ? globalThis.localStorage?.getItem(k) ?? null : SecureStore.getItemAsync(k)),
@@ -83,6 +85,16 @@ export function setConsentRequiredHandler(fn: () => void) {
   onConsentRequired = fn;
 }
 
+/** The account whose data is on screen. Sent with every change, so the server refuses it if the sign-in is another account's. */
+export function setScreensAccount(id: string | null) {
+  screensFor = id;
+}
+export const accountHeader = (): Record<string, string> => (screensFor ? { "X-JT-Account": screensFor } : {});
+/** Called when the server refused a change because the sign-in is now another account's (409 account_changed). */
+export function setAccountChangedHandler(fn: () => void) {
+  onAccountChanged = fn;
+}
+
 export class ApiError extends Error {
   constructor(message: string, public status: number, public fieldErrors?: Record<string, string[]>) {
     super(message);
@@ -106,6 +118,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
           Accept: "application/json",
           ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
           ...(memoryToken ? { Authorization: `Bearer ${memoryToken}` } : {}),
+          ...(init.method && init.method !== "GET" ? accountHeader() : {}),
         },
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       }),
@@ -126,6 +139,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
     throw new ApiError("Your session ended. Sign in again.", 401);
   }
   if (res.status === 403 && data.code === "consent_required") onConsentRequired?.();
+  if (res.status === 409 && data.code === "account_changed") onAccountChanged?.();
   if (res.status === 429) throw new ApiError(data.error ?? "Too many attempts. Wait a few minutes and try again.", 429);
   if (!res.ok) {
     const msg = res.status >= 500 ? "Something went wrong on the server. Try again in a moment." : data.error ?? `Request failed (${res.status})`;

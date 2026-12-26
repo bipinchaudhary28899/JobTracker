@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
-import { ACCOUNT_HEADER, fromAnotherAccount, REFUSED_HEADER, REFUSED_MESSAGE } from "@/lib/account-guard";
+import { ACCOUNT_HEADER, fromAnotherAccount, REFUSED_CODE, REFUSED_HEADER, REFUSED_MESSAGE } from "@/lib/account-guard";
 
 // Optimistic redirect only; every page and action re-checks the session
 // (requireUser) and Postgres row-level security enforces tenant isolation.
@@ -12,7 +12,7 @@ const PUBLIC = ["/login", "/signup", "/privacy", "/consent", "/s", "/r", "/api/r
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+  "Access-Control-Allow-Headers": `Authorization, Content-Type, ${ACCOUNT_HEADER}`,
 };
 
 export async function proxy(req: NextRequest) {
@@ -39,7 +39,7 @@ export async function proxy(req: NextRequest) {
   }
   // A page opened for one account, saving after this browser signed in to another: refuse before anything runs.
   if (signedIn && fromAnotherAccount(req.method, req.headers.get(ACCOUNT_HEADER), userId))
-    return NextResponse.json({ ok: false, error: REFUSED_MESSAGE }, { status: 409, headers: { [REFUSED_HEADER]: "1", "Cache-Control": "no-store" } });
+    return NextResponse.json({ ok: false, error: REFUSED_MESSAGE, code: REFUSED_CODE }, { status: 409, headers: { [REFUSED_HEADER]: "1", "Cache-Control": "no-store" } });
   if (!signedIn && !isPublic) {
     const res = NextResponse.redirect(new URL("/login", req.url));
     // Come back to the "Allow Claude?" page after signing in (read once by afterSignInPath()).

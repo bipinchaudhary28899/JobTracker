@@ -6,7 +6,7 @@ import * as Sharing from "expo-sharing";
 import { useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, ApiError, errorMessage, getServerUrl, getToken } from "../api";
+import { accountHeader, api, ApiError, errorMessage, getServerUrl, getToken } from "../api";
 import { useAuth } from "../auth";
 import { backupSummary, sendPdfs, type BackupSummary, type MissingPdf, type Pdfs } from "../backup";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
@@ -20,7 +20,7 @@ import { useLoad } from "../useLoad";
 
 /** Auth header for the web routes outside /api/v1 (exports, backup, resumes): they accept the app's Bearer token. */
 export function webAuthHeaders(): Record<string, string> {
-  return { Authorization: `Bearer ${getToken() ?? ""}` };
+  return { Authorization: `Bearer ${getToken() ?? ""}`, ...accountHeader() };
 }
 
 export const webUrl = (path: string) => `${getServerUrl()}${path}`;

@@ -7,14 +7,17 @@
  *
  * Each signed-in page says which account it was opened for (AccountGuard). Every request it makes that
  * can change something carries that account (watchRequests, installed by instrumentation-client.ts),
- * and the proxy refuses it when the browser is now signed in to a different one.
+ * and the proxy refuses it when the browser is now signed in to a different one. The Android app sends the
+ * same header for the account its screens are showing (mobile/src/api.ts), checked by `authed` in api.ts.
  */
 
 /** Request header: the account the page was opened for. */
 export const ACCOUNT_HEADER = "x-jt-account";
 /** Response header on a refused request. */
 export const REFUSED_HEADER = "x-jt-account-changed";
-export const REFUSED_MESSAGE = "This browser is now signed in to a different account, so nothing was saved. Reload the page.";
+export const REFUSED_MESSAGE = "You're signed in to a different account now, so nothing was saved.";
+/** `code` in the refusal's JSON: the Android app shows its own notice for it (mobile/src/auth.tsx). */
+export const REFUSED_CODE = "account_changed";
 
 const changesData = (method: string | undefined) => !/^(GET|HEAD|OPTIONS)$/i.test(method ?? "GET");
 
