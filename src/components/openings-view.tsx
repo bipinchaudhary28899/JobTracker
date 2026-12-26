@@ -149,6 +149,7 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
     setChecking(true);
     setProgress(null);
     let shown = 0;
+    let soon: ReturnType<typeof setTimeout> | undefined;
     try {
       const r = await checkAll(async (since) => {
         const res = await fetch("/api/openings/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(since ? { since } : {}) });
@@ -157,8 +158,8 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
         return body;
       }, (p) => {
         setProgress(p);
-        // Show jobs as they come in.
-        if (p.found !== shown) { shown = p.found; router.refresh(); }
+        // Show jobs as they come in. A moment later, so the last call doesn't load the page twice at once.
+        if (p.found !== shown) { shown = p.found; clearTimeout(soon); soon = setTimeout(() => router.refresh(), 500); }
       }, (err) => err instanceof TypeError);
       toast.success(`${r.found} new ${r.found === 1 ? "opening" : "openings"}`, {
         description: r.failed.length ? `Read ${r.sites - r.failed.length} of ${r.sites} career sites. The rest are named above the list.` : `Read all ${r.sites} career sites.`,
@@ -166,6 +167,7 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
     } catch (err) {
       toast.error(err instanceof TypeError ? "Lost the connection. What was found is saved; check again to finish." : err instanceof Error ? err.message : "Couldn't check the career sites.");
     } finally {
+      clearTimeout(soon);
       setChecking(false);
       router.refresh();
     }
