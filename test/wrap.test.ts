@@ -1,6 +1,7 @@
 // Run with: npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { config } from "../src/proxy";
 import { wrapYear as phoneWrapYear } from "../mobile/src/wrap";
 import { buildWrap, compareFor, doorsFor, LENGTH, quotesFor, rankStandings, standing, stillAt, TIMELINE, wrapYear, type WrapMetric, type WrapRow } from "../src/lib/wrap";
 
@@ -95,4 +96,10 @@ test("quotes follow the numbers, and the second fits one word a beat", () => {
   assert.equal(q({ applications: 4 })[0], "Every big thing starts small.");
   assert.equal(q({ active_days: 90 })[1], "Effort adds up.");
   for (const x of [q({}), q({ streak: 20 }), q({ active_days: 90 })]) assert.ok(x[1].split(" ").length <= 3);
+});
+
+test("the wrap's files load without signing in, for people coming from the Android app", () => {
+  const signInRule = new RegExp(`^${config.matcher[0]}$`);
+  for (const file of ["/wrap/music.m4a", "/brand/jobtracker-logo-horizontal-tight.svg"]) assert.ok(!signInRule.test(file), file);
+  assert.ok(signInRule.test("/wrap"));
 });
