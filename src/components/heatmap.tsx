@@ -134,8 +134,9 @@ export function Heatmap({
         </div>
       </div>
 
-      <div ref={strip} className="mt-5 overflow-x-auto pb-1 scrollbar-thin" onMouseLeave={() => setTip(null)} onScroll={() => setTip(null)}>
-        <div className="min-w-[700px]">
+      {/* The strip clips whatever leaves it, so keep 4px on the right for the last week's outline and hover. */}
+      <div ref={strip} className="-mr-1 mt-5 overflow-x-auto pb-1 scrollbar-thin" onMouseLeave={() => setTip(null)} onScroll={() => setTip(null)}>
+        <div className="min-w-[704px] pr-1">
           <div className="grid gap-[3px] pl-8 text-[11px] text-muted-foreground" style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}>
             {weeks.map((_, c) => (
               <div key={c} className="h-4 whitespace-nowrap">{monthLabels.find((m) => m.col === c)?.label}</div>
