@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDownRight, ArrowUpRight, Trophy } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Play, Trophy } from "lucide-react";
 import { BrandIcon, type BrandIconName } from "@/components/brand-icons";
 import { Heatmap } from "@/components/heatmap";
 import { QuestionsNudge } from "@/components/questions-nudge";
@@ -12,6 +12,7 @@ import { MOTIVATION, STATUSES, activityMeta } from "@/lib/constants";
 import { getDashboard } from "@/lib/data";
 import { getCandidateProfile } from "@/lib/profile";
 import { cn } from "@/lib/utils";
+import { wrapYear } from "@/lib/wrap";
 
 // Per-student data: render on request.
 export const instant = false;
@@ -25,6 +26,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   const [d, candidate] = await Promise.all([getDashboard(userId, year), getCandidateProfile(userId)]);
   const questions = questionChecklist(candidate);
   const m = d.metrics;
+  const wrap = wrapYear(d.today);
 
   const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
   const responseRate = pct(m.responded, m.response_base);
@@ -63,6 +65,15 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
 
   return (
     <div className="space-y-6">
+      {wrap && (
+        <Link href="/wrap" className="flex items-center gap-4 rounded-xl bg-[#2BFF88] px-5 py-4 text-[#0A0A0A] transition-opacity hover:opacity-90">
+          <span className="min-w-0 flex-1">
+            <span className="block text-lg leading-tight font-bold tracking-tight">Your {wrap} Wrap is here</span>
+            <span className="block text-sm">Your year in 30 seconds, with music. Watch, save or share it until 31 December.</span>
+          </span>
+          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#0A0A0A] text-[#2BFF88]"><Play className="ml-0.5 size-5 fill-current" /></span>
+        </Link>
+      )}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm text-muted-foreground">

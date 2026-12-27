@@ -42,11 +42,14 @@ type User = { name: string; email: string; avatarUrl: string | null };
 // Shown only to admins (users.role = 'admin'); the page itself checks again.
 const ADMIN_NAV = { href: "/admin", label: "Admin", icon: "target" as BrandIconName };
 
-function NavLinks({ onNavigate, admin = false }: { onNavigate?: () => void; admin?: boolean }) {
+// Only in the last week of December (src/lib/wrap.ts); the page itself checks again.
+const wrapNav = (year: number) => ({ href: "/wrap", label: `${year} Wrap`, icon: "trophy" as BrandIconName });
+
+function NavLinks({ onNavigate, admin = false, wrap = null }: { onNavigate?: () => void; admin?: boolean; wrap?: number | null }) {
   const pathname = usePathname();
   return (
     <nav className="flex flex-col gap-0.5">
-      {(admin ? [...NAV, ADMIN_NAV] : NAV).map((item: (typeof NAV)[number]) => {
+      {[...(wrap ? [wrapNav(wrap)] : []), ...NAV, ...(admin ? [ADMIN_NAV] : [])].map((item: (typeof NAV)[number]) => {
         const active = item.href && (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href));
         const cls = cn(
           "group flex items-center gap-3 rounded-md px-2.5 py-2 text-sm transition-colors",
@@ -122,7 +125,7 @@ function QuickButtons({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function AppShell({ user, inbox, admin = false, children }: { user: User; inbox: InboxData; admin?: boolean; children: React.ReactNode }) {
+export function AppShell({ user, inbox, admin = false, wrap = null, children }: { user: User; inbox: InboxData; admin?: boolean; wrap?: number | null; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex min-h-dvh">
@@ -132,7 +135,7 @@ export function AppShell({ user, inbox, admin = false, children }: { user: User;
           <NotificationBell inbox={inbox} side="right" align="start" className="size-8" />
         </div>
         <QuickButtons />
-        <div className="mt-5 flex-1"><NavLinks admin={admin} /></div>
+        <div className="mt-5 flex-1"><NavLinks admin={admin} wrap={wrap} /></div>
         <UserMenu user={user} />
       </aside>
 
@@ -145,7 +148,7 @@ export function AppShell({ user, inbox, admin = false, children }: { user: User;
             <SheetContent side="left" className="w-64 bg-sidebar p-4">
               <SheetTitle className="sr-only">Navigation</SheetTitle>
               <div className="pb-5"><Logo /></div>
-              <NavLinks onNavigate={() => setOpen(false)} admin={admin} />
+              <NavLinks onNavigate={() => setOpen(false)} admin={admin} wrap={wrap} />
               <div className="mt-auto"><UserMenu user={user} /></div>
             </SheetContent>
           </Sheet>

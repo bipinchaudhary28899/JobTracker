@@ -5,6 +5,7 @@ import { QuickActionsProvider } from "@/components/quick-actions";
 import { requireUser } from "@/lib/auth/session";
 import { getFormOptions, getProfile } from "@/lib/data";
 import { getInbox } from "@/lib/reminders";
+import { wrapYear } from "@/lib/wrap";
 
 // Every page reads the session and per-student data, so render on request.
 export const instant = false;
@@ -16,7 +17,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <QuickActionsProvider key={userId} options={options} today={profile.today} track={profile.track}>
       <AccountGuard account={userId} email={profile.email} />
-      <AppShell user={{ name: profile.name, email: profile.email, avatarUrl: profile.avatarUrl }} inbox={inbox} admin={profile.role === "admin"}>
+      <AppShell user={{ name: profile.name, email: profile.email, avatarUrl: profile.avatarUrl }} inbox={inbox} admin={profile.role === "admin"} wrap={wrapYear(profile.today)}>
         {children}
         <AppPromo />
       </AppShell>

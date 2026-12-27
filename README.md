@@ -328,6 +328,9 @@ Always migrate before deploying code that depends on the new schema.
 | `021_visibility_counts.sql` | `visibility_counts`: LinkedIn and Naukri profile numbers per student, count and day, with RLS; shown in Analytics |
 | `022_opening_details.sql` | `openings.description`, `facts` (what the posting asks for) and `details_checked_at`, for the match score |
 | `023_resume_intelligence.sql` | `resume_revisions`, `resume_suggestions`, `applications.resume_revision_id` and its trigger |
+| `028_year_wrap.sql` | `wrap_year()`: a student's totals for a year and how many people did as much or more |
+| `029_year_wrap_cache.sql` | `wrap_totals` and `wrap_refreshes` (RLS, no policies): everyone's totals, kept between visits |
+| `030_year_wrap_consent.sql` | the year wrap counts only people who agreed to the notice of 28 December 2026 or later |
 
 ### Import an existing spreadsheet tracker
 
@@ -415,6 +418,31 @@ features (`src/lib/features.ts`: AI connections, Analytics, Achievements, CSV im
 There is no checkout yet: students press **Request Premium** and an admin grants it. Data export,
 deletion and privacy controls can never be premium. To add a premium feature, list it in
 `features.ts` and check `featureAccess()` / `lockedMessage()` (`src/lib/billing.ts`) where it runs.
+
+## Year wrap (25 to 31 December)
+
+`/wrap` is a 30-second video of the student's year, with music: applications, best month and day, active
+days, interviews and offers, and where they stand among everyone who sent an application that year. It and
+its menu link are there only in the last week of December (the student's time zone), for that year; the
+rest of the year the page is a 404 (`wrapYear()` in `src/lib/wrap.ts`).
+
+- **One template, no rendering on the server.** `src/components/wrap/wrap-video.ts` draws every frame on a
+  canvas from the time alone, and the student's numbers and matching quotes are filled in by their browser.
+  **Save video** records one play-through there too (MP4, or WebM in older browsers). **Share** opens the
+  phone's share menu with that file, or downloads it where the browser can't share files.
+- **Less motion:** if the device asks for it, each scene is a still picture (`stillAt()`), with a link to
+  show the animations anyway.
+- **Android:** a card on Home and a row under More, on the same days. They ask `POST /api/v1/wrap` for a link
+  (`/w/<token>`) and open it in the phone's browser, where saving and sharing work. The link shows that
+  person's wrap and nothing else, isn't a sign-in, and ends after 15 minutes (`src/lib/wrap-link.ts`).
+- **Places** come from `wrap_year()` (migrations 028 to 030). It counts across accounts but returns only the
+  caller's own totals and head counts, and no counts at all with fewer than 5 people. "Top 2%" is the share
+  of people at or above the student, so ties never flatter. Everyone's totals are kept in `wrap_totals` and
+  counted again at most once an hour (every 5 minutes below 100 people), by the first visit after that; the
+  student's own are always fresh. Only people who agreed to the notice of 28 December 2026 or later are counted.
+- **Music:** `public/wrap/music.m4a` is composed by `scripts/wrap/music.ts` (no samples or licences). It's
+  128 beats a minute, so 16 bars are exactly 30 seconds and every scene starts on a bar. Change scene
+  lengths and the music together.
 
 ## Achievements (badges that level up)
 

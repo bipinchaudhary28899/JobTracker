@@ -6,8 +6,9 @@ import { ACCOUNT_HEADER, fromAnotherAccount, REFUSED_CODE, REFUSED_HEADER, REFUS
 // (requireUser) and Postgres row-level security enforces tenant isolation.
 // /api/mcp and /api/oauth authenticate with agent keys / OAuth themselves; /.well-known is discovery metadata.
 // /privacy is the public notice and contact form; /consent finishes a first Google sign-in.
+// /w/<token> is one person's year wrap, opened from the Android app with a link that soon ends.
 // /s/<link> is a public "Share my journey" card (a signed snapshot the student chose to share).
-const PUBLIC = ["/login", "/signup", "/privacy", "/consent", "/s", "/r", "/api/r", "/api/auth", "/api/v1", "/downloads", "/api/mcp", "/api/oauth", "/.well-known"];
+const PUBLIC = ["/login", "/signup", "/privacy", "/consent", "/s", "/w", "/r", "/api/r", "/api/auth", "/api/v1", "/downloads", "/api/mcp", "/api/oauth", "/.well-known"];
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",

@@ -10,9 +10,11 @@ import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { useTabBarSpace } from "../components/TabBar";
 import { Text } from "../components/Typography";
 import { H1, Muted, useToast } from "../components/ui";
+import { useOpenWrap } from "../components/WrapCard";
 import type { RootStackParams } from "../nav";
 import { useNav } from "../nav";
 import { C, initials, themed } from "../theme";
+import { wrapYear } from "../wrap";
 
 type Item = { icon: IconName; label: string; hint?: string; to?: keyof RootStackParams; onPress?: () => void };
 
@@ -48,7 +50,9 @@ export function MoreScreen() {
   const toast = useToast();
   const bottom = useTabBarSpace();
   const { me } = useAuth();
+  const wrap = useOpenWrap();
   if (!me) return null;
+  const year = wrapYear(me.user.today); // only from 25 to 31 December
   const version = Constants.expoConfig?.version ?? "";
 
   return (
@@ -66,6 +70,7 @@ export function MoreScreen() {
         </Pressable>
 
         <Group title="Job search" items={[
+          ...(year ? [{ icon: "trophy" as IconName, label: `${year} Wrap`, hint: "Your year in a 30-second video", onPress: () => void wrap.open() }] : []),
           { icon: "streak", label: "Daily tasks", hint: "Small habits, every day, with a streak", to: "DailyTasks" },
           { icon: "interview", label: "Interviews", hint: "Weak topics, questions asked, every round", to: "Interviews" },
           { icon: "search", label: "Openings", hint: "New roles on your watched company boards", to: "Openings" },

@@ -9,6 +9,7 @@ import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { Heatmap } from "../components/Heatmap";
 import { useTabBarSpace } from "../components/TabBar";
 import { Text } from "../components/Typography";
+import { WrapCard } from "../components/WrapCard";
 import { Button, Card, Chip, ErrorState, H1, IconButton, Loading, Muted, SectionTitle, StatusBadge } from "../components/ui";
 import { useNav } from "../nav";
 import { activityMeta, C, firstName, fmtDate, relDay, STATUSES, themed } from "../theme";
@@ -107,6 +108,7 @@ export function DashboardScreen() {
         </View>
 
         <UpdateCard />
+        <WrapCard today={d.today} />
 
         {questions && questions.answered < questions.total && !questionsLater ? (
           <Card style={{ gap: 8, borderColor: C.primary + "55" }}>

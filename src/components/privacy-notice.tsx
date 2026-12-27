@@ -72,6 +72,8 @@ function NoticeEn({ contact }: { contact: Contact }) {
           "To count your streaks and remind you at the right time."],
         [<><strong>Job-search records you enter:</strong> applications (company, role, link, location, status, dates, salary figures, notes), salary offers and pay ranges, interview rounds and the questions asked, activities, daily tasks, LinkedIn and Naukri profile numbers, and career portals.</>,
           "To run your tracker, calendar, analytics and reminders."],
+        [<><strong>Yearly totals:</strong> how many applications you sent and companies you applied to, your interviews, active days, busiest day and longest streak, worked out from the records above.</>,
+          "To show you, in the last week of December, how your year compares with other JobTracker users. Others see only how many people did as much as they did or more, never your name or your numbers, and only when at least 5 people are counted."],
         [<><strong>Your resumes:</strong> their names, the files you upload, their text, and earlier versions of that text.</>,
           "To keep them in one place, match them to jobs, and show which version brings replies."],
         [<><strong>Portal logins you choose to save:</strong> the email or username and password you use on job sites.</>,
@@ -202,6 +204,8 @@ function NoticeHi({ contact }: { contact: Contact }) {
           "आपकी स्ट्रीक गिनने और सही समय पर रिमाइंडर देने के लिए।"],
         [<><strong>आपके दर्ज किए नौकरी-खोज रिकॉर्ड:</strong> आवेदन (कंपनी, पद, लिंक, स्थान, स्थिति, तारीखें, वेतन के आंकड़े, नोट्स), वेतन के प्रस्ताव और वेतन सीमाएँ, इंटरव्यू राउंड और उनमें पूछे गए सवाल, गतिविधियाँ, दैनिक कार्य, LinkedIn और Naukri प्रोफ़ाइल के आंकड़े, और करियर पोर्टल।</>,
           "आपका ट्रैकर, कैलेंडर, एनालिटिक्स और रिमाइंडर चलाने के लिए।"],
+        [<><strong>साल के कुल आंकड़े:</strong> आपने कितने आवेदन भेजे और कितनी कंपनियों में, आपके इंटरव्यू, सक्रिय दिन, सबसे व्यस्त दिन और सबसे लंबी स्ट्रीक, जो ऊपर दिए रिकॉर्ड से गिने जाते हैं।</>,
+          "दिसंबर के आखिरी हफ़्ते में आपको यह दिखाने के लिए कि JobTracker के दूसरे यूज़र्स की तुलना में आपका साल कैसा रहा। दूसरों को केवल यह दिखता है कि कितने लोगों ने उनके बराबर या उनसे ज़्यादा किया, आपका नाम या आपके आंकड़े कभी नहीं, और वह भी तभी जब कम से कम 5 लोग गिने गए हों।"],
         [<><strong>आपके रिज़्यूमे:</strong> उनके नाम, आपकी अपलोड की गई फ़ाइलें, उनका टेक्स्ट और उस टेक्स्ट के पुराने संस्करण।</>,
           "ताकि आप उन्हें एक जगह रख सकें, नौकरियों से मिला सकें और देख सकें कि किस संस्करण पर जवाब आते हैं।"],
         [<><strong>पोर्टल लॉगिन जिन्हें आप सहेजना चुनते हैं:</strong> जॉब साइटों पर इस्तेमाल होने वाला ईमेल या यूज़रनेम और पासवर्ड।</>,
@@ -311,7 +315,7 @@ export function NoticeSummary({ contactEmail, updated }: { contactEmail: string 
     <ul className="space-y-2.5 text-sm text-muted-foreground">
       {updated && <li><strong className="text-foreground">What changed:</strong> {PRIVACY_NOTICE_CHANGES}</li>}
       <li><strong className="text-foreground">What we keep:</strong> your account details, the job-search records you enter (applications, portals, interviews, notes, salary figures), your resumes, your job profile and saved answers, and a one-year log of sign-ins.</li>
-      <li><strong className="text-foreground">Why:</strong> only to run your tracker, reminders and any AI connections you turn on. No ads, no selling, no AI training.</li>
+      <li><strong className="text-foreground">Why:</strong> only to run your tracker and reminders, show how your year compares with other users (totals only, never your name or numbers), and run any AI connections you turn on. No ads, no selling, no AI training.</li>
       <li><strong className="text-foreground">Where:</strong> stored by Supabase (Tokyo) and served by Vercel (US). Google only if you sign in with Google.</li>
       <li><strong className="text-foreground">Your control:</strong> download, correct or delete everything at any time in Settings › Privacy. Deleting takes effect at once.</li>
       <li><strong className="text-foreground">Questions or complaints:</strong> {contactEmail ?? "use the contact form on the privacy notice page"}. We reply within {RESPONSE_DAYS} days.</li>
