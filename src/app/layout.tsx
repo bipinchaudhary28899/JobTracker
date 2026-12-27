@@ -11,7 +11,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL || "http://localhost:3100"),
-  title: { default: "JobTracker — Manifest Your Next Job.", template: "%s · JobTracker" },
+  title: { default: "JobTracker - Manifest Your Next Job.", template: "%s · JobTracker" },
   description: "Every application, interview and offer in one place. Keep your job-search streak alive.",
   applicationName: "JobTracker",
   // Added to an iPhone's Home Screen, the site opens full screen under this name.
