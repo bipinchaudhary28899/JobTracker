@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { Download, ImageDown, Loader2, Pause, Play, RotateCcw, Share2, Volume2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { CantMakeVideo, makeVideo } from "@/components/wrap/wrap-file";
 import { type Assets, drawWrap, H, W } from "@/components/wrap/wrap-video";
 import { cn } from "@/lib/utils";
 import { LENGTH, METRIC_LABEL, monthName, sceneAt, stillAt, TIMELINE, type WrapData, type WrapMetric } from "@/lib/wrap";
@@ -12,14 +13,6 @@ const MUSIC = "/wrap/music.m4a";
 const LOGO = "/brand/jobtracker-logo-horizontal-tight.svg";
 /** The frame shown before it plays: the finished title. */
 const COVER = TIMELINE[1].start - 0.4;
-
-/** What the browser can record, best first: MP4 plays everywhere, WebM is what older browsers have. */
-const FORMATS = [
-  { mime: "video/mp4;codecs=avc1.640028,mp4a.40.2", ext: "mp4" },
-  { mime: "video/mp4", ext: "mp4" },
-  { mime: "video/webm;codecs=vp9,opus", ext: "webm" },
-  { mime: "video/webm", ext: "webm" },
-];
 
 type State = "idle" | "playing" | "paused" | "ended" | "saving";
 type Sound = { ctx: AudioContext; gain: GainNode; music: AudioBuffer | null };
@@ -31,21 +24,27 @@ const onMotionChange = (changed: () => void) => {
   return () => q.removeEventListener("change", changed);
 };
 
-function saveFile(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
+function download(file: File) {
+  const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;
-  a.download = name;
+  a.download = file.name;
+  document.body.append(a); // some phone browsers ignore a link that isn't on the page
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+
+const canShare = (file: File) => !!navigator.canShare?.({ files: [file] });
+/** iPhones and iPads (an iPad says it's a Mac). There only the share menu can put a file in Photos. */
+const isApplePhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 export function WrapView({ data }: { data: WrapData }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const assets = useRef<Assets>({ font: "sans-serif", logo: null });
   const sound = useRef<Sound | null>(null);
   const source = useRef<AudioBufferSourceNode | null>(null);
-  const recorder = useRef<MediaRecorder | null>(null);
+  const making = useRef<AbortController | null>(null);
   const clock = useRef({ from: 0, at: 0 }); // video time `at` was showing at audio time `from`
   const frame = useRef(0);
   const time = useRef(COVER);
@@ -53,7 +52,8 @@ export function WrapView({ data }: { data: WrapData }) {
   const [state, setState] = useState<State>("idle");
   const [muted, setMuted] = useState(false);
   const [starting, setStarting] = useState(false);
-  /** The finished video, kept so saving or sharing it again needs no second recording. */
+  const [progress, setProgress] = useState(0);
+  /** The finished video, kept so saving or sharing it again takes no time. */
   const [made, setMade] = useState<{ file: File; from: WrapData } | null>(null);
   const video = made?.from === data ? made.file : null;
   // The device asks for less motion: each scene is a still picture, unless they choose to see it move.
@@ -97,7 +97,7 @@ export function WrapView({ data }: { data: WrapData }) {
 
   useEffect(() => () => {
     stopSound();
-    if (recorder.current?.state === "recording") { recorder.current.onstop = null; recorder.current.stop(); }
+    making.current?.abort();
     void sound.current?.ctx.close();
     sound.current = null;
   }, []);
@@ -125,15 +125,13 @@ export function WrapView({ data }: { data: WrapData }) {
     return s;
   }
 
-  /** Plays from `at`. `extra` also gets the music (the recorder, which ignores mute). */
-  function run(s: Sound, at: number, onEnd: () => void, extra?: AudioNode) {
+  function run(s: Sound, at: number, onEnd: () => void) {
     stopSound();
     const begin = s.ctx.currentTime + 0.06;
     if (s.music) {
       const src = s.ctx.createBufferSource();
       src.buffer = s.music;
       src.connect(s.gain);
-      if (extra) src.connect(extra);
       src.start(begin, at);
       source.current = src;
     }
@@ -189,79 +187,64 @@ export function WrapView({ data }: { data: WrapData }) {
     if (sound.current) sound.current.gain.gain.value = muted ? 1 : 0;
   }
 
-  const canShare = (file: File) => !!navigator.canShare?.({ files: [file] });
-
-  /** Records one full play-through, so it takes as long as the video. */
-  async function record(then: "save" | "share") {
-    const format = typeof MediaRecorder === "undefined" ? undefined : FORMATS.find((f) => MediaRecorder.isTypeSupported(f.mime));
-    if (!format || !canvas.current?.captureStream) return void toast.error("This browser can't save video. Save the picture instead, or open this page in Chrome.");
-    setStarting(true);
+  /** Opens the phone's share menu. Only the file: with text next to it, some apps send the text alone. */
+  async function openShare(file: File) {
     try {
-      const s = await getSound();
-      if (sound.current !== s) return;
-      const speaker = s.ctx.createMediaStreamDestination();
-      const stream = new MediaStream([...canvas.current.captureStream(30).getVideoTracks(), ...speaker.stream.getAudioTracks()]);
-      const rec = new MediaRecorder(stream, { mimeType: format.mime, videoBitsPerSecond: 4_000_000, audioBitsPerSecond: 160_000 });
-      const chunks: Blob[] = [];
-      let finished = false;
-      const end = (ok: boolean) => { finished = ok; if (rec.state !== "inactive") rec.stop(); };
-      // A hidden tab stops drawing, which would leave a frozen video.
-      const hidden = () => { if (document.hidden) { stopSound(); end(false); toast.error("Saving stopped because you left this tab. Keep it open for the 30 seconds."); } };
-      rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-      rec.onerror = () => { stopSound(); end(false); toast.error("The video couldn't be saved. Please try again."); };
-      rec.onstop = () => {
-        document.removeEventListener("visibilitychange", hidden);
-        stream.getTracks().forEach((x) => x.stop());
-        recorder.current = null;
-        setState(finished ? "ended" : "paused");
-        if (!finished) return;
-        const file = new File(chunks, `${name}.${format.ext}`, { type: format.mime.split(";")[0] });
-        setMade({ file, from: data });
-        if (then === "save") { saveFile(file, file.name); toast.success("Your video is saved."); }
-        // Browsers open the share menu only right after a tap, and the last one was 30 seconds ago.
-        else if (canShare(file)) toast.success("Your video is ready. Tap Share now.");
-        else saveInstead(file);
-      };
-      document.addEventListener("visibilitychange", hidden);
-      recorder.current = rec;
-      stopSound();
-      await settle(0);
-      if (sound.current !== s) return;
-      rec.start(1000);
-      run(s, 0, () => end(true), speaker);
-      setState("saving");
-    } catch {
-      recorder.current = null;
-      stopSound();
-      setState("paused");
-      toast.error("The video couldn't be saved. Please try again.");
-    } finally {
-      setStarting(false);
-    }
-  }
-  function saveInstead(file: File) {
-    saveFile(file, file.name);
-    toast.info("This browser can't share videos, so yours was downloaded. Post it from there.");
-  }
-  async function share() {
-    if (!video) return record("share");
-    if (!canShare(video)) return saveInstead(video);
-    try {
-      await navigator.share({ files: [video], title: `My ${data.year} job hunt`, text: `My ${data.year} job hunt, wrapped up with JobTracker.` });
+      await navigator.share({ files: [file] });
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === "AbortError")) saveInstead(video); // Closing the menu isn't a problem.
+      if (e instanceof DOMException && e.name === "AbortError") return; // They closed the menu.
+      download(file);
+      toast.info("Sharing didn't open, so the file was downloaded instead. Share it from there.");
     }
   }
-  function cancelSave() { stopSound(); recorder.current?.stop(); }
+  async function keep(file: File) {
+    if (isApplePhone() && canShare(file)) return openShare(file);
+    download(file);
+    toast.success("Saved to your downloads.");
+  }
+  async function share(file: File) {
+    if (canShare(file)) return openShare(file);
+    download(file);
+    toast.info("This browser can't share videos, so yours was downloaded. Share it from there.");
+  }
+
+  /** Makes the video file. Phones then need a new tap: they only save or share right after one. */
+  async function make() {
+    stopSound();
+    paint(COVER);
+    const stop = new AbortController();
+    making.current = stop;
+    setProgress(0);
+    setState("saving");
+    try {
+      const r = await fetch(MUSIC, { signal: stop.signal });
+      if (!r.ok) throw new Error(`music ${r.status}`);
+      const blob = await makeVideo({
+        data, assets: assets.current, music: await r.arrayBuffer(), still: still.current, signal: stop.signal,
+        onProgress: (done) => setProgress(Math.round(done * 100)),
+      });
+      const file = new File([blob], `${name}.mp4`, { type: "video/mp4" });
+      setMade({ file, from: data });
+      if (!isApplePhone() && !/Android/.test(navigator.userAgent)) await keep(file); // a computer saves without another tap
+    } catch (e) {
+      if (stop.signal.aborted) return;
+      toast.error(e instanceof CantMakeVideo
+        ? "This browser can't make videos. Open this page in Chrome or Safari, or save the picture instead."
+        : "The video couldn't be made. Please try again.");
+    } finally {
+      if (making.current === stop) { making.current = null; setState("idle"); }
+    }
+  }
 
   function savePicture() {
     const c = document.createElement("canvas");
     c.width = W; c.height = H;
     drawWrap(c.getContext("2d")!, LENGTH, data, assets.current);
-    c.toBlob((b) => (b ? saveFile(b, `${name}.png`) : toast.error("The picture couldn't be saved.")), "image/png");
+    c.toBlob((b) => (b ? void keep(new File([b], `${name}.png`, { type: "image/png" })) : toast.error("The picture couldn't be saved.")), "image/png");
   }
 
   const saving = state === "saving";
+  const applePhone = !!video && isApplePhone();
   const waiting = state === "idle" || state === "ended" || state === "paused";
   return (
     <div className="mx-auto grid max-w-5xl gap-8 lg:grid-cols-[minmax(0,400px)_1fr] lg:items-start">
@@ -281,6 +264,7 @@ export function WrapView({ data }: { data: WrapData }) {
                 {starting ? <Loader2 className="size-8 animate-spin" /> : state === "ended" ? <RotateCcw className="size-8" /> : <Play className="ml-1 size-8 fill-current" />}
               </span>
             )}
+            {saving && <span className="rounded-full bg-black/80 px-5 py-3 text-lg font-semibold text-white tabular-nums">Making it, {progress}%</span>}
           </button>
           {!saving && state !== "idle" && (
             <>
@@ -300,18 +284,20 @@ export function WrapView({ data }: { data: WrapData }) {
         </div>
         <div className="mt-2 flex gap-2">
           {saving ? (
-            <Button variant="outline" className="flex-1" onClick={cancelSave}><X /> Stop</Button>
-          ) : (
+            <Button variant="outline" className="flex-1" onClick={() => making.current?.abort()}><X /> Stop</Button>
+          ) : video ? (
             <>
-              <Button className="flex-1" onClick={() => (video ? saveFile(video, video.name) : void record("save"))} disabled={starting}><Download /> Save video</Button>
-              <Button className="flex-1" variant={video ? "default" : "outline"} onClick={() => void share()} disabled={starting}><Share2 /> {video ? "Share now" : "Share"}</Button>
+              <Button className="flex-1" onClick={() => void keep(video)}><Download /> Save video</Button>
+              <Button className="flex-1" onClick={() => void share(video)}><Share2 /> Share video</Button>
             </>
+          ) : (
+            <Button className="flex-1" onClick={() => void make()} disabled={starting}><Download /> Get the video to save or share</Button>
           )}
         </div>
         <p className="mt-2 text-xs text-muted-foreground" role="status">
-          {saving ? "Making your video while it plays. Keep this tab open for 30 seconds."
-            : video ? "Your video is ready to save or share."
-            : "The first time, saving or sharing plays the video once to make it, so it takes 30 seconds."}
+          {saving ? "Making your video. Keep this page open."
+            : video ? (applePhone ? "Your video is ready. To keep it in Photos, tap Save video and choose Save Video in the menu." : "Your video is ready.")
+            : "Your phone or computer makes the video, which can take up to a minute."}
         </p>
         {lessMotion && (
           <p className="mt-2 text-xs text-muted-foreground">

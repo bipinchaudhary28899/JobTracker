@@ -428,8 +428,13 @@ rest of the year the page is a 404 (`wrapYear()` in `src/lib/wrap.ts`).
 
 - **One template, no rendering on the server.** `src/components/wrap/wrap-video.ts` draws every frame on a
   canvas from the time alone, and the student's numbers and matching quotes are filled in by their browser.
-  **Save video** records one play-through there too (MP4, or WebM in older browsers). **Share** opens the
-  phone's share menu with that file, or downloads it where the browser can't share files.
+- **Saving and sharing:** the browser makes the MP4 too (`src/components/wrap/wrap-file.ts`, WebCodecs through
+  mediabunny): it encodes the 900 frames one by one and copies the music in. Don't go back to recording the
+  page with `MediaRecorder`: its files come in one-second pieces, and phone apps show or send only the first.
+  H.264 "Baseline" comes first because many Android phones make nothing else and Safari can accept "High" and
+  then hang; 720x1280 is for phones that can't make full size.
+  Phones need a tap to save or share once the file is ready, and on an iPhone **Save video** opens the share
+  menu, the only way into Photos.
 - **Less motion:** if the device asks for it, each scene is a still picture (`stillAt()`), with a link to
   show the animations anyway.
 - **Android:** a card on Home and a row under More, on the same days. They ask `POST /api/v1/wrap` for a link
