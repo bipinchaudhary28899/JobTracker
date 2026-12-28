@@ -15,6 +15,7 @@
     "sync:answers": "tsx scripts/sync-answers.ts",
     "admin": "tsx scripts/make-admin.ts",
     "import:watchlist": "tsx scripts/import-watchlist.ts",
+    "import:linkedin": "tsx scripts/import-linkedin.ts",
     "merge:portals": "tsx scripts/merge-portals.ts",
     "badges": "tsx scripts/badges/render.mjs"
   },

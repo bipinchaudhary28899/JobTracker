@@ -16,6 +16,7 @@ const COUNTS = {
 const LATER = {
   candidateProfile: "profile", salaryTalks: "salary notes", experiments: "experiments", visibilityCounts: "LinkedIn and Naukri numbers",
   resumeRevisions: "resume files", contacts: "contacts", referrals: "referrals", openings: "job openings", dailyTasks: "daily tasks",
+  linkedinPosts: "LinkedIn posts",
 };
 
 /** These hang on the applications, and all of those are replaced by another account's file. */

@@ -4,14 +4,15 @@
 /**
  * The date the current notice took effect. Bump it when the notice changes in a way people must
  * agree to again (new kinds of data, new purposes, new recipients): everyone is asked once more.
+ * A second notice on the same day gets ".2". Versions must sort as text: wrap_year() compares them.
  */
-export const PRIVACY_NOTICE_VERSION = "2026-12-28";
+export const PRIVACY_NOTICE_VERSION = "2026-12-28.2";
 export const PRIVACY_NOTICE_DATE = "28 December 2026";
 export const PRIVACY_NOTICE_DATE_HI = "28 दिसंबर 2026";
 
 /** What is new in this version, for people who agreed to an earlier one. Rewrite it with every new version. */
 export const PRIVACY_NOTICE_CHANGES =
-  "we now work out your totals for the year to show how it compares with other users in December. Others never see your name or your numbers. The notice also lists your resumes and their earlier versions, salary offers, daily tasks, LinkedIn and Naukri numbers, and interviewers you add. Nobody new receives your data.";
+  "you can now keep your own LinkedIn posts here, with their numbers and your drafts. Other users never see them. We also work out your totals for the year to show how it compares with other users in December. Others never see your name or your numbers. The notice also lists your resumes and their earlier versions, salary offers, daily tasks, LinkedIn and Naukri numbers, and interviewers you add. Nobody new receives your data.";
 
 /** How fast we promise to answer a privacy request. The DPDP Rules allow at most 90 days. */
 export const RESPONSE_DAYS = 30;

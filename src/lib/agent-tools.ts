@@ -23,6 +23,7 @@ import { getCandidateProfile, getProfileOverview, updateCandidateProfile } from 
 import { findResume, getResumeSource, listResumes, saveResume } from "@/lib/resumes";
 import { OUTCOME_LABEL, TALK_KEYS, negotiations, postedPay, salaryFindings } from "@/lib/salary";
 import { getSalary, saveBenchmark, saveTalk } from "@/lib/salary-server";
+import { LINKEDIN_TOOLS } from "@/lib/agent-linkedin-tools";
 import { RESUME_TOOLS } from "@/lib/agent-resume-tools";
 import { unbackedClaims } from "@/lib/resume-lab";
 import { ROUND_LIBRARY } from "@/lib/tracks";
@@ -1098,6 +1099,7 @@ export const TOOLS: Tool[] = [
     },
   },
   ...RESUME_TOOLS,
+  ...LINKEDIN_TOOLS,
 ];
 
 /** Tools this key may see and call. */

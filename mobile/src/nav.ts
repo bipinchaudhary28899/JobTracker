@@ -36,6 +36,7 @@ export type RootStackParams = {
   Contacts: undefined;
   Referrals: undefined;
   Salary: undefined;
+  Linkedin: undefined;
   /** Add a step to an application's pay negotiation (picks the application when none is given), or edit step `id`. */
   SalaryStep: { applicationId?: string; id?: string } | undefined;
   /** Add a pay benchmark, or edit one when `id` is given. */

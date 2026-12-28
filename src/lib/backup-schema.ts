@@ -7,6 +7,7 @@ import {
 import { ReminderSettingsSchema } from "./reminder-settings";
 import { CandidateProfileSchema } from "./candidate-profile";
 import { AskedQuestionSchema } from "./interview-questions";
+import { DRAFT_STATUS_KEYS } from "./linkedin";
 import { TALK_KEYS } from "./salary";
 import { TRACK_KEYS } from "./tracks";
 
@@ -209,6 +210,23 @@ const VisibilityCount = z.object({
   value: count,
 });
 
+const webLink = z.string().regex(/^https:\/\//);
+const LinkedinPost = z.object({
+  id, url: webLink, postedAt: ts, opening: text.min(1), body: optText, theme: text.min(1), tone: optText, media: text.min(1),
+  words: count, hashtags: z.array(text).max(10_000), impressions: count.nullable(), reached: count.nullable(), strangers: count.nullable(),
+  followers: count.nullable(), viewers: count.nullable(), reactions: count.nullable(), comments: count.nullable(), realComments: count.nullable(),
+  reposts: count.nullable(), saves: count.nullable(), sends: count.nullable(), why: optText, readAt: ts, createdAt: ts,
+});
+/** Its picture isn't in the file: a restore leaves the one that's there. */
+const LinkedinDraft = z.object({
+  id, title: text.min(1), body: text.min(1), firstComment: optText, status: z.enum(DRAFT_STATUS_KEYS), plannedAt: ts.nullable(), why: optText,
+  checkFirst: optText, care: z.array(z.object({ label: text, text })).max(10_000), testWhat: optText, testAgainst: optText, testBeat: count.nullable(),
+  checkDays: z.array(count).max(10_000), result: optText, postUrl: webLink.nullable(), createdAt: ts,
+});
+const LinkedinReport = z.object({
+  readOn: date, findings: z.array(z.object({ about: text, title: text, text })).max(10_000), followers: z.array(z.tuple([date, count])).max(10_000),
+});
+
 const Contact = z.object({
   id, applicationId: id.nullable(), name: text, company: optText, role: optText, relation: word, email: optText,
   phone: optText, linkedinUrl: link, referralStatus: word, askedOn: date.nullable(), lastContacted: date.nullable(),
@@ -238,6 +256,7 @@ export const ROWS = {
   portals: Portal, resumeVersions: ResumeVersion, applications: Application, interviewRounds: InterviewRound, statusEvents: StatusEvent,
   activities: Activity, notificationStates: NotificationState, visibilityCounts: VisibilityCount, contacts: Contact, referrals: Referral,
   openings: Opening, dailyTasks: DailyTask, dailyTaskLogs: DailyTaskLog, resumeRevisions: ResumeRevision, resumeSuggestions: ResumeSuggestion,
+  linkedinPosts: LinkedinPost, linkedinDrafts: LinkedinDraft, linkedinReports: LinkedinReport,
 };
 export type Section = keyof typeof ROWS;
 
@@ -301,6 +320,9 @@ export const BackupSchema = z
     dailyTaskLogs: z.array(DailyTaskLog).max(500_000).optional(),
     resumeRevisions: z.array(ResumeRevision).max(50_000).optional(),
     resumeSuggestions: z.array(ResumeSuggestion).max(50_000).optional(),
+    linkedinPosts: z.array(LinkedinPost).max(20_000).optional(),
+    linkedinDrafts: z.array(LinkedinDraft).max(20_000).optional(),
+    linkedinReports: z.array(LinkedinReport).max(5_000).optional(),
     resumeTexts: z.record(hash, text).optional(),
     /** Base64. Always the last part of the file: it's bigger than everything else together. */
     resumePdfs: z.record(hash, z.string()).optional(),
@@ -346,6 +368,7 @@ export const isFrom = (b: Pick<Backup, "account">, email: string) => b.account?.
 const LATER = {
   candidateProfile: "profile", salaryTalks: "salary notes", experiments: "experiments", visibilityCounts: "LinkedIn and Naukri numbers",
   resumeRevisions: "resume files", contacts: "contacts", referrals: "referrals", openings: "job openings", dailyTasks: "daily tasks",
+  linkedinPosts: "LinkedIn posts",
 } satisfies Partial<Record<keyof Backup, string>>;
 
 /** These hang on the applications, and all of those are replaced by another account's file. */

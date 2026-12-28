@@ -77,6 +77,7 @@ export function MoreScreen() {
           { icon: "target", label: "Referrals", hint: "Asks per job, thank-yous, Refer me link", to: "Referrals" },
           { icon: "profile", label: "Contacts", hint: "Referrers, recruiters and follow-ups", to: "Contacts" },
           { icon: "stats", label: "Analytics", hint: "Funnel, response rates, trends", to: "Analytics" },
+          { icon: "notes", label: "LinkedIn posts", hint: "Next posts, what they test, what worked", to: "Linkedin" },
           { icon: "salary", label: "Salary", hint: "Your CTC, offers, asks and benchmarks", to: "Salary" },
           { icon: "trophy", label: "Achievements", hint: "Badges that level up as you go", to: "Achievements" },
           { icon: "calendar", label: "Calendar", hint: "Interviews, assessments, follow-ups", to: "Calendar" },

@@ -46,6 +46,7 @@ const NOT_SAVED_COLUMNS: Record<string, Record<string, string>> = {
   interview_rounds: { updated_at: "set by the database" }, contacts: { updated_at: "set by the database" }, referrals: { updated_at: "set by the database" },
   daily_tasks: { updated_at: "set by the database" }, daily_task_logs: { updated_at: "set by the database" },
   notification_states: { updated_at: "not shown" }, visibility_counts: { updated_at: "not shown" }, candidate_profiles: { updated_at: "not shown" },
+  linkedin_drafts: { updated_at: "set by the database", image: "pictures would make the file many times bigger: the screen says so", image_type: "belongs to the picture" },
   experiment_applications: { assigned_at: "not shown" },
   status_events: { id: "nothing points at it" }, activities: { id: "nothing points at it" },
   salary_talks: { id: "nothing points at it" }, salary_benchmarks: { id: "nothing points at it" },
@@ -83,7 +84,7 @@ test("everything a student saves is in the backup, or left out on purpose", () =
 
 test("no password or key is ever in a backup", () => {
   for (const [section, row] of Object.entries(ROWS)) {
-    for (const field of Object.keys(row.shape)) assert.doesNotMatch(field, /passw|cipher|secret|token|hash|^key_/i, `${section}.${field}`);
+    for (const field of Object.keys(row.shape)) assert.doesNotMatch(field, /passw|cipher|secret|token|hash(?!tags)|^key_/i, `${section}.${field}`);
   }
 });
 
@@ -120,6 +121,7 @@ const opening = {
 const full = {
   ...older, resumeVersions: [resume(2, { text, pdf, pdfRevision: 1 })], candidateProfile: EMPTY_PROFILE, salaryTalks: [], salaryBenchmarks: [], experiments: [],
   visibilityCounts: [], contacts: [], referrals: [], openings: [opening], dailyTasks: [], dailyTaskLogs: [], resumeRevisions: [], resumeSuggestions: [],
+  linkedinPosts: [], linkedinDrafts: [], linkedinReports: [],
   resumeTexts: { [text]: "\\documentclass{article}" }, resumePdfs: { [pdf]: "JVBERi0=" },
 };
 const problems = (file: unknown) => { const r = BackupSchema.safeParse(file); return r.success ? [] : backupIssues(r.error); };
@@ -129,7 +131,7 @@ const me = "A@b.example", someoneElse = "c@d.example";
 test("older files still open, and the screen says what they don't have", () => {
   assert.deepEqual(problems(older), []);
   assert.deepEqual(problems(full), []);
-  const kept = ["profile", "salary notes", "experiments", "LinkedIn and Naukri numbers", "resume files", "contacts", "referrals", "job openings", "daily tasks"];
+  const kept = ["profile", "salary notes", "experiments", "LinkedIn and Naukri numbers", "resume files", "contacts", "referrals", "job openings", "daily tasks", "LinkedIn posts"];
   assert.deepEqual(backupSummary(BackupSchema.parse(older), me).kept, kept);
   // Another account's file replaces the applications, and with them what's noted on them.
   assert.deepEqual(backupSummary(BackupSchema.parse(older), someoneElse).kept, kept.filter((k) => k !== "salary notes" && k !== "experiments"));

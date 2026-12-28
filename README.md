@@ -100,6 +100,12 @@ Signed-in students can download both from **Settings**. The APK is a GitHub rele
   step (asked, offered, accepted or declined, with fixed pay and joining bonus), and benchmarks the student looked
   up, each with its source and date. One chart compares them with the pay posted on tracked jobs. The rules are in
   `src/lib/salary.ts` (copied to `mobile/src/salary.ts` for the Android app). AI agents use `get_salary`, `log_salary_talk` and `save_salary_benchmark`.
+- **LinkedIn posts (`/linkedin`):** how each of the student's own posts did, which themes, times, lengths, pictures, hashtags
+  and tones went with more impressions, the best and weakest with likely reasons, and the next drafts. Every draft says what
+  was taken care of and what it tests, against which older number and on which days to check. JobTracker never opens
+  LinkedIn: an AI agent copies the numbers in with `save_linkedin_posts`, `save_linkedin_findings` and `save_linkedin_draft`
+  (`get_linkedin_posts` reads them back), or `npm run import:linkedin` loads a file. The rules are in `src/lib/linkedin.ts`
+  (copied to `mobile/src/linkedin.ts` for the Android app). Pictures of drafts aren't in backups.
 - **Engineering goals:** weekly targets for applications, portals explored, recruiter interactions,
   coding assessments and interview prep, shown on the dashboard and in analytics.
 - **Settings:** career track (with "add suggested portals"), goals, time zone, which activity types
@@ -242,6 +248,9 @@ All take `Authorization: Bearer <token>` from `POST /api/v1/auth/login`.
 | `GET /api/v1/salary` | | `{ today, current, expected, talks, apps, benchmarks }` (types in `src/lib/salary.ts`); change `current` and `expected` with `PATCH /api/v1/profile` |
 | `POST /api/v1/salary/talks`, `PATCH` and `DELETE /api/v1/salary/talks/:id` | `{ applicationId, kind, day, ctc?, fixed?, joining?, note?, markOffer? }`; PATCH replaces the whole step | `{ ok: true, id }` (422 with `error` and `fieldErrors` when invalid) |
 | `POST /api/v1/salary/benchmarks`, `PATCH` and `DELETE /api/v1/salary/benchmarks/:id` | `{ role, company?, location?, experience?, low?, typical?, high?, source, sourceUrl?, checkedOn }`; PATCH replaces the whole benchmark | same |
+| `GET /api/v1/linkedin` | | `{ today, posts, drafts, report }` (types in `src/lib/linkedin.ts`) |
+| `PATCH` and `DELETE /api/v1/linkedin/drafts/:id` | `{ status?, postUrl? }` | `{ ok: true }` (422 with `error` when a value is refused) |
+| `GET /api/v1/linkedin/drafts/:id/image` | | the draft's picture |
 | `GET /api/v1/tasks?day=YYYY-MM-DD` | | `{ today, day, tasks, doneOnce }`; a day that doesn't exist or hasn't come yet gives today |
 | `POST /api/v1/tasks`, `PATCH` and `DELETE /api/v1/tasks/:id` | `{ title, details?, target?, unit?, cadence? }`; `PATCH { move: "up" \| "down" }` moves it one place | `{ ok: true, id }`; deleting keeps its history |
 | `PUT /api/v1/tasks/:id/log` | `{ day, count, note? }` | `{ ok: true }` |
@@ -331,6 +340,7 @@ Always migrate before deploying code that depends on the new schema.
 | `028_year_wrap.sql` | `wrap_year()`: a student's totals for a year and how many people did as much or more |
 | `029_year_wrap_cache.sql` | `wrap_totals` and `wrap_refreshes` (RLS, no policies): everyone's totals, kept between visits |
 | `030_year_wrap_consent.sql` | the year wrap counts only people who agreed to the notice of 28 December 2026 or later |
+| `031_linkedin_posts.sql` | `linkedin_posts`, `linkedin_drafts` and `linkedin_reports`: a student's own LinkedIn posts with their numbers, the next drafts with what they test, and the written findings, with RLS |
 
 ### Import an existing spreadsheet tracker
 

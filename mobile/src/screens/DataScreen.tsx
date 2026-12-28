@@ -347,7 +347,7 @@ export function DataScreen() {
 
       <Group
         title="Backup"
-        note="One JSON file with everything you've saved: applications, interviews, activities, portals, resumes with their PDFs and versions, contacts, referrals, job openings, daily tasks, salary notes, experiments, your profile and settings. Saved passwords, refer links and shared cards aren't in it."
+        note="One JSON file with everything you've saved: applications, interviews, activities, portals, resumes with their PDFs and versions, contacts, referrals, job openings, daily tasks, salary notes, experiments, LinkedIn posts and drafts, your profile and settings. Saved passwords, refer links, shared cards and pictures of drafts aren't in it."
       >
         <Row
           icon="download"

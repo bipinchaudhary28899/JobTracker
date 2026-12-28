@@ -89,6 +89,9 @@ export async function buildBackup(userId: string) {
       resumeVersions: await rows("resumeVersions", "created_at, id"),
       resumeRevisions: await rows("resumeRevisions", "created_at, id"),
       resumeSuggestions: await rows("resumeSuggestions", "created_at, id"),
+      linkedinPosts: await rows("linkedinPosts", "posted_at, id"),
+      linkedinDrafts: await rows("linkedinDrafts", "created_at, id"),
+      linkedinReports: await rows("linkedinReports", "read_on"),
       resumeTexts: texts,
     };
     // One snapshot for all of it: a row added halfway through could point at one the file doesn't have.
@@ -323,6 +326,16 @@ export async function restoreBackup(userId: string, b: Backup) {
     if (b.visibilityCounts) {
       await tx.execute(sql`delete from visibility_counts where ${MINE}`);
       await add(tx, "visibility_counts", rowsOf("visibilityCounts"), () => sql`on conflict do nothing`);
+    }
+    if (b.linkedinPosts) {
+      await tx.execute(sql`delete from linkedin_posts where ${MINE}`);
+      await add(tx, "linkedin_posts", rowsOf("linkedinPosts"), () => sql`on conflict do nothing`);
+    }
+    // Changed where they are, so that a draft keeps its picture.
+    if (b.linkedinDrafts) await put(tx, "linkedin_drafts", rowsOf("linkedinDrafts"));
+    if (b.linkedinReports) {
+      await tx.execute(sql`delete from linkedin_reports where ${MINE}`);
+      await add(tx, "linkedin_reports", rowsOf("linkedinReports"), () => sql`on conflict do nothing`);
     }
 
     const st = b.settings;

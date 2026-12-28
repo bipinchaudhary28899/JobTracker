@@ -142,7 +142,7 @@ function ConsentCheck({ value, onChange, error, link = false }: { value: boolean
 }
 
 const SUMMARY: [string, string][] = [
-  ["What we keep", "your account details, the job-search records you enter (applications, portals, interviews, notes, salary figures), your resumes, your job profile and saved answers, and a one-year log of sign-ins."],
+  ["What we keep", "your account details, the job-search records you enter (applications, portals, interviews, notes, salary figures, your own LinkedIn posts), your resumes, your job profile and saved answers, and a one-year log of sign-ins."],
   ["Why", "only to run your tracker and reminders, show how your year compares with other users (totals only, never your name or numbers), and run any AI connections you turn on. No ads, no selling, no AI training."],
   ["Where", "stored by Supabase (Tokyo) and served by Vercel (US)."],
   ["Your control", "download, correct or delete everything at any time. Deleting takes effect at once."],
