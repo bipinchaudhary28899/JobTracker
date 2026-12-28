@@ -8,6 +8,7 @@ import { checkEdit, factsFrom, unsupported, type Fact } from "@/lib/resume-groun
 import { compareWithJob, readJob, type Comparison } from "@/lib/resume-match";
 import { applyEdit, parseResume, sameText, withoutBold } from "@/lib/resume-text";
 import { addRevision } from "@/lib/resumes";
+import { STAGE_EVENTS } from "@/lib/stage-events";
 
 // The Resumes page: match a resume to a job, keep every version, and see which one got callbacks.
 // Every query runs inside withUser(), so row-level security keeps each student to their own rows.
@@ -81,7 +82,7 @@ export async function getResumeLab(userId: string) {
                min(changed_at) filter (where to_status in (${inList(CALLBACK)})) as called_at,
                bool_or(to_status in ('interview_scheduled', 'interview_completed', 'offer')) as interview,
                bool_or(to_status = 'offer') as offer
-        from status_events group by application_id
+        from ${STAGE_EVENTS} group by application_id
       )
       select a.id, a.company, a.title, to_char(a.date_applied, 'YYYY-MM-DD') as applied, a.resume_version_id as "resumeId", v.name as resume,
              r.id as "revisionId", r.number, r.text_hash as hash, coalesce(e.callback, false) as callback,
@@ -289,7 +290,7 @@ export async function resumeHistory(userId: string, resumeId: string) {
       select r.id, r.number, r.source, r.reason, r.made_for as "madeFor", jsonb_array_length(r.changes) as edits,
              to_char(r.created_at at time zone (select timezone from users where id = ${userId}), 'YYYY-MM-DD') as "on",
              count(a.id) filter (where a.status in (${inList(SUBMITTED)}))::int as sent,
-             count(a.id) filter (where exists (select 1 from status_events e where e.application_id = a.id and e.to_status in (${inList(CALLBACK)})))::int as callbacks
+             count(a.id) filter (where exists (select 1 from ${STAGE_EVENTS} where stage_events.application_id = a.id and stage_events.to_status in (${inList(CALLBACK)})))::int as callbacks
       from resume_revisions r left join applications a on a.resume_revision_id = r.id
       where r.resume_version_id = ${resumeId} group by r.id order by r.number desc`)).rows;
     const { facts } = await loadFacts(tx);

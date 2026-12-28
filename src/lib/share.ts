@@ -9,6 +9,7 @@ import { INTERVIEWED, RESPONDED, SUBMITTED } from "@/lib/constants";
 import { getProfileOverview } from "@/lib/profile";
 import type { MomentChoices, MomentKind, ShareOptions, ShareSnapshot, ShareStatKey } from "@/lib/share-types";
 import { SHARE_STATS } from "@/lib/share-types";
+import { STAGE_EVENTS } from "@/lib/stage-events";
 
 // Public "Share my journey" short links (/s/<8-char id>, migration 016). A row holds the compact
 // snapshot of the highlights the student chose; the public page reads it through share_link_get(),
@@ -153,7 +154,7 @@ async function periodStats(userId: string, tz: string, counted: string[], from: 
           bool_or(to_status in (${inList(RESPONDED)})) responded,
           bool_or(to_status in (${inList(INTERVIEWED)})) iv,
           bool_or(to_status = 'offer') off
-        from status_events group by application_id
+        from ${STAGE_EVENTS} group by application_id
       ), a as (
         select ap.*, coalesce(ap.date_applied, (ap.created_at at time zone ${tz})::date) d
         from applications ap where ap.status in (${inList(SUBMITTED)})

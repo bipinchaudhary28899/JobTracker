@@ -5,6 +5,7 @@ import { candidateProfiles, users } from "@/db/schema";
 import { CandidateProfileSchema, EMPTY_PROFILE, type CandidateProfile, type ProfilePatch } from "@/lib/candidate-profile";
 import { INTERVIEWED, RESPONDED, SUBMITTED } from "@/lib/constants";
 import { computeStreaks } from "@/lib/data";
+import { STAGE_EVENTS } from "@/lib/stage-events";
 
 // Candidate profile reads and writes. Every query runs inside withUser(), so
 // row-level security keeps each student to their own row.
@@ -46,7 +47,7 @@ export async function getProfileOverview(userId: string) {
                  bool_or(to_status in (${inList(RESPONDED)})) as responded,
                  bool_or(to_status in (${inList(INTERVIEWED)})) as interviewed,
                  bool_or(to_status = 'offer') as offered
-          from status_events group by application_id
+          from ${STAGE_EVENTS} group by application_id
         )
         select count(*)::int as applications,
                count(distinct lower(a.company))::int as companies,

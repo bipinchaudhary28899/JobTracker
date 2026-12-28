@@ -3,6 +3,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { withUser, type Tx } from "@/db";
 import { applications, portals, resumeVersions, users } from "@/db/schema";
 import { ACTIVE, INTERVIEWED, RESPONDED, SUBMITTED } from "@/lib/constants";
+import { STAGE_EVENTS } from "@/lib/stage-events";
 import { analyseConversion } from "@/lib/conversion";
 import { analyseExperiments } from "@/lib/experiments";
 import { groupOptions, readExperiments } from "@/lib/experiments-server";
@@ -122,7 +123,7 @@ export async function getDashboard(userId: string, year: number) {
                  bool_or(to_status in ('recruiter_contacted','online_assessment','interview_scheduled','interview_completed','offer')) as callback,
                  min(changed_at) filter (where to_status in (${inList(INTERVIEWED)})) as first_interview_at,
                  min(changed_at) filter (where to_status in ('recruiter_contacted','online_assessment','interview_scheduled','interview_completed','offer')) as first_callback_at
-          from status_events group by application_id
+          from ${STAGE_EVENTS} group by application_id
         ), apps as (
           select a.*, coalesce(e.responded,false) responded, coalesce(e.interviewed,false) interviewed,
                  coalesce(e.callback,false) callback, e.first_interview_at, e.first_callback_at
@@ -265,7 +266,7 @@ export async function listPortals(userId: string) {
                bool_or(to_status in ('recruiter_contacted','online_assessment','interview_scheduled','interview_completed','offer')) as callback,
                bool_or(to_status in (${inList(INTERVIEWED)})) as interviewed,
                bool_or(to_status = 'offer') as offered
-        from status_events group by application_id)
+        from ${STAGE_EVENTS} group by application_id)
       -- Visits and "found" also count what happened through the portal, not only clicks on Open
       -- here: each day something was applied or logged on it is a visit, and every opening the
       -- watchlist checker found on its job board is a job found.
@@ -332,7 +333,7 @@ const EVER_CTE = sql`
       bool_or(to_status = 'online_assessment') as oa_status,
       bool_or(to_status in (${inList(INTERVIEWED)})) as interviewed,
       bool_or(to_status = 'offer') as offered
-    from status_events group by application_id
+    from ${STAGE_EVENTS} group by application_id
   ), rounds as (
     select application_id,
       bool_or(round_type in ('online_assessment','take_home')) as had_oa,
