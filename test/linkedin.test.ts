@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
-  FEATURES, checkDates, compared, extremes, groups, median, outcome, postLink, sortDrafts, whenText, type Draft, type Post,
+  FEATURES, compared, extremes, groups, median, postLink, whenText, type Post,
 } from "../src/lib/linkedin";
-import { DraftSchema, PostSchema, imageType } from "../src/lib/linkedin-store";
+import { PostSchema } from "../src/lib/linkedin-store";
 
 let id = 0;
 const link = (n: number) => `https://www.linkedin.com/feed/update/urn:li:activity:70000000000000000${String(n).padStart(2, "0")}/`;
@@ -13,10 +13,6 @@ const post = (o: Partial<Post> = {}): Post => ({
   id: `p${++id}`, url: link(id), postedAt: "2026-06-01T12:00", opening: "Hello", theme: "Projects", tone: null, media: "Image", words: 100, hashtags: [], impressions: 100,
   reached: null, strangers: null, followers: null, viewers: null, reactions: null, comments: null, realComments: null, reposts: null, saves: null, sends: null, why: null,
   readAt: "2026-12-28T21:00", ...o,
-});
-const draft = (o: Partial<Draft> = {}): Draft => ({
-  id: `d${++id}`, title: "Draft", body: "Text", firstComment: null, status: "draft", plannedAt: "2026-12-30T14:30", why: null, checkFirst: null, care: [{ label: "Length", text: "Short" }],
-  test: { what: "Answers", against: null, beat: 1474, checkDays: [1, 3, 7] }, result: null, postUrl: null, hasImage: false, version: "1", ...o,
 });
 const feature = (key: string) => FEATURES.find((f) => f.key === key)!;
 
@@ -56,29 +52,9 @@ test("the best and weakest lists never share a post", () => {
   assert.equal(median([]), null);
 });
 
-test("a draft says when to check it, and what came out", () => {
-  const d = draft({ postUrl: link(77) });
-  assert.deepEqual(checkDates(d), ["2026-12-31", "2027-01-02", "2027-01-06"]);
-  assert.deepEqual(checkDates(draft({ test: null })), []);
-  const after = (impressions: number, readAt: string) => outcome(d, [post({ url: link(77), postedAt: "2026-12-30T14:30", impressions, readAt })])?.text;
-  assert.equal(after(900, "2026-12-31T15:00"), "900 impressions after 1 day, the number to beat is 1,474.");
-  assert.equal(after(900, "2027-01-06T15:00"), "900 impressions after 7 days, below the 1,474 to beat.");
-  assert.equal(after(2000, "2027-01-06T15:00"), "2,000 impressions after 7 days, past the 1,474 to beat.");
-  assert.equal(outcome(d, []), null);
-});
-
-test("what's next comes first, in order; then posted, newest first; then dropped", () => {
-  const list = [draft({ title: "old", status: "posted", plannedAt: "2026-12-01T10:00" }), draft({ title: "no time", plannedAt: null }), draft({ title: "x", status: "dropped" }), draft({ title: "later", plannedAt: "2027-01-02T13:00" }), draft({ title: "new", status: "posted", plannedAt: "2026-12-20T10:00" }), draft({ title: "first", status: "scheduled" })];
-  assert.deepEqual(sortDrafts(list).map((d) => d.title), ["first", "later", "no time", "new", "old", "x"]);
+test("a post's time reads like a sentence", () => {
   assert.equal(whenText("2026-12-30T14:30"), "Wed 30 Dec 2026, 2:30 PM");
   assert.equal(whenText("2026-12-27T00:05"), "Sun 27 Dec 2026, 12:05 AM");
-});
-
-test("a draft must say what was taken care of, and pictures are known by what's in them", () => {
-  assert.equal(DraftSchema.safeParse({ care: [] }).success, false);
-  assert.equal(DraftSchema.safeParse({ plannedAt: "2026-13-40T10:00" }).success, false);
-  assert.equal(imageType(Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)), "image/png");
-  assert.equal(imageType(new TextEncoder().encode("<svg onload=alert(1)>")), null);
 });
 
 test("the Android app has the same rules", () => {

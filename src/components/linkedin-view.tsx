@@ -1,50 +1,34 @@
 "use client";
 
-import { useMemo, useRef, useState, useTransition } from "react";
-import { Check, CircleAlert, Copy, ExternalLink, FlaskConical, ImagePlus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ExternalLink } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { toast } from "sonner";
 import { NativeSelect } from "@/components/native-select";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
-  AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  DRAFT_STATUSES, FEATURES, FEW, checkDates, compared, dayText, draftStatusLabel, extremes, groups, median, num, outcome, plural, sortDrafts, times, whenText,
-  type Compared, type Draft, type Finding, type FindingTopic, type Group, type LinkedinData, type Post,
+  FEATURES, FEW, compared, dayText, extremes, groups, median, num, plural, times, whenText,
+  type Compared, type Finding, type FindingTopic, type Group, type LinkedinData, type Post,
 } from "@/lib/linkedin";
-import { deleteDraftAction, updateDraftAction } from "@/lib/linkedin-actions";
-import { safe } from "@/lib/safe-call";
 import { cn } from "@/lib/utils";
 
 const NONE = "n/a";
 const shown = (n: number | null) => (n === null ? NONE : num(n));
 
-/** LinkedIn posts: what goes out next and what it tests, what worked so far, and every post. */
+/** LinkedIn analysis: what worked so far, and every post behind the numbers. */
 export function LinkedinView({ data: d }: { data: LinkedinData }) {
-  const drafts = useMemo(() => sortDrafts(d.drafts), [d.drafts]);
-  const open = drafts.filter((x) => x.status !== "posted" && x.status !== "dropped").length;
-  const [tab, setTab] = useState(drafts.length || !d.posts.length ? "drafts" : "analysis");
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">LinkedIn Posts</h1>
-        <p className="text-sm text-muted-foreground">What goes out next, what each post tests, and what worked so far. Only you can see this.</p>
+        <h1 className="text-2xl font-semibold tracking-tight">LinkedIn Analysis</h1>
+        <p className="text-sm text-muted-foreground">What worked so far, and every post behind the numbers. Only you can see this.</p>
       </div>
-      {!d.posts.length && !d.drafts.length ? <Empty /> : (
-        <Tabs value={tab} onValueChange={setTab}>
+      {!d.posts.length ? <Empty /> : (
+        <Tabs defaultValue="analysis">
           <TabsList>
-            <TabsTrigger value="drafts">Next posts {open || ""}</TabsTrigger>
             <TabsTrigger value="analysis">Analysis</TabsTrigger>
-            <TabsTrigger value="posts">All posts {d.posts.length || ""}</TabsTrigger>
+            <TabsTrigger value="posts">All posts {d.posts.length}</TabsTrigger>
           </TabsList>
-          <TabsContent value="drafts" className="mt-4 space-y-4">
-            {drafts.length ? drafts.map((x) => <DraftCard key={x.id} d={x} posts={d.posts} today={d.today} />)
-              : <Note>No drafts yet. Ask Claude to draft your next post: it saves it here, with what it took care of and what it tests.</Note>}
-          </TabsContent>
           <TabsContent value="analysis" className="mt-4"><Analysis d={d} /></TabsContent>
           <TabsContent value="posts" className="mt-4"><AllPosts posts={d.posts} /></TabsContent>
         </Tabs>
@@ -62,146 +46,6 @@ function Empty() {
       Nothing here yet. JobTracker can&apos;t read LinkedIn by itself. Connect Claude under Settings, AI connections, then ask it to
       &ldquo;analyse my LinkedIn posts and save them in JobTracker&rdquo;.
     </Note>
-  );
-}
-
-// ---------------------------------------------------------------- drafts
-
-const STATUS_TONE: Record<Draft["status"], string> = {
-  draft: "text-amber-700 dark:text-amber-400", approved: "text-emerald-700 dark:text-emerald-400", scheduled: "text-emerald-700 dark:text-emerald-400",
-  posted: "text-muted-foreground", dropped: "text-muted-foreground",
-};
-
-function DraftCard({ d, posts, today }: { d: Draft; posts: Post[]; today: string }) {
-  const [pending, start] = useTransition();
-  const [asking, setAsking] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
-  const result = outcome(d, posts), checks = checkDates(d);
-  const image = `/api/linkedin/drafts/${d.id}/image?v=${d.version}`;
-  const run = (call: ReturnType<typeof updateDraftAction>, done: string) => start(async () => {
-    const r = await safe(call);
-    if (r.ok) toast.success(done); else toast.error(r.error);
-  });
-  const upload = async (f: File) => {
-    if (f.size > 3_000_000) return toast.error("The picture is larger than 3 MB.");
-    setUploading(true);
-    try {
-      const r = await (await fetch(`/api/linkedin/drafts/${d.id}/image`, { method: "PUT", body: f })).json() as { ok: boolean; error?: string };
-      if (!r.ok) return toast.error(r.error ?? "Couldn't save the picture.");
-      toast.success("Picture saved");
-      window.location.reload();
-    } catch {
-      toast.error("Couldn't save the picture. Check your connection and try again.");
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  return (
-    <article className="surface rounded-xl border border-border p-5" aria-labelledby={`t-${d.id}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">{d.plannedAt ? whenText(d.plannedAt) : "No time chosen yet"} <span aria-hidden>·</span> <span className={cn("font-medium", STATUS_TONE[d.status])}>{draftStatusLabel(d.status)}</span></p>
-          <h2 id={`t-${d.id}`} className="mt-0.5 font-semibold">{d.title}</h2>
-        </div>
-        <div className="flex items-center gap-2">
-          <NativeSelect className="w-52" aria-label={`Status of ${d.title}`} value={d.status} disabled={pending}
-            onChange={(e) => run(updateDraftAction(d.id, { status: e.target.value }), `Marked: ${draftStatusLabel(e.target.value)}`)}>
-            {DRAFT_STATUSES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-          </NativeSelect>
-          <Button size="icon" variant="ghost" className="text-muted-foreground" aria-label={`Delete ${d.title}`} onClick={() => setAsking(true)}><Trash2 /></Button>
-        </div>
-      </div>
-
-      <div className="mt-4 grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
-        <div className="space-y-4">
-          <section>
-            <h3 className="text-sm font-medium">Taken care of</h3>
-            <ul className="mt-2 space-y-1.5 text-sm">
-              {d.care.map((c, i) => (
-                <li key={i} className="flex gap-2">
-                  <Check className="mt-0.5 size-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden />
-                  <span><span className="font-medium">{c.label}:</span> <span className="text-muted-foreground">{c.text}</span></span>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section className="rounded-lg border border-border bg-muted/50 p-3 text-sm">
-            <h3 className="flex items-center gap-1.5 font-medium"><FlaskConical className="size-4" aria-hidden /> Being tested</h3>
-            {d.test ? (
-              <>
-                <p className="mt-1.5">{d.test.what}</p>
-                <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-muted-foreground">
-                  {d.test.against && <><dt>Compared with</dt><dd className="text-foreground">{d.test.against}</dd></>}
-                  {d.test.beat !== null && <><dt>To beat</dt><dd className="text-foreground tabular-nums">{plural(d.test.beat, "impression")}</dd></>}
-                  {checks.length > 0 && <><dt>Check on</dt><dd className="text-foreground">{checks.map(dayText).join(", ")}</dd></>}
-                </dl>
-              </>
-            ) : <p className="mt-1.5 text-muted-foreground">Nothing. This post repeats what already worked.</p>}
-            {(result || d.result) && (
-              <div className="mt-3 border-t border-border pt-2">
-                <p className="font-medium">Result</p>
-                {result && <p className="mt-0.5">{result.text}</p>}
-                {d.result && <p className="mt-0.5 whitespace-pre-wrap">{d.result}</p>}
-              </div>
-            )}
-            {!result && d.status === "posted" && checks.some((c) => c <= today) && <p className="mt-2 text-muted-foreground">Time to check. {d.postUrl ? "Ask Claude to read the numbers of this post." : "Add the post's link below, then ask Claude to read its numbers."}</p>}
-          </section>
-
-          {d.why && <section className="text-sm"><h3 className="font-medium">Why this post</h3><p className="mt-1 text-muted-foreground">{d.why}</p></section>}
-          {d.checkFirst && (
-            <section className="text-sm">
-              <h3 className="flex items-center gap-1.5 font-medium"><CircleAlert className="size-4 text-amber-700 dark:text-amber-400" aria-hidden /> Check before you approve</h3>
-              <p className="mt-1 text-muted-foreground">{d.checkFirst}</p>
-            </section>
-          )}
-          {d.status === "posted" && <PostLink d={d} pending={pending} onSave={(postUrl) => run(updateDraftAction(d.id, { postUrl }), "Link saved")} />}
-        </div>
-
-        <div className="space-y-3">
-          <div className="rounded-lg border border-border p-4">
-            <p className="text-sm break-words whitespace-pre-wrap">{d.body}</p>
-            {/* eslint-disable-next-line @next/next/no-img-element -- private and per student: the image optimizer can't fetch it */}
-            {d.hasImage && <a href={image} target="_blank" rel="noreferrer"><img src={image} alt={`Picture for ${d.title}`} loading="lazy" className="mt-4 max-h-96 rounded-md border border-border" /></a>}
-          </div>
-          {d.firstComment && <p className="text-sm break-words"><span className="font-medium">First comment:</span> <span className="text-muted-foreground">{d.firstComment}</span></p>}
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(d.body).then(() => toast.success("Text copied"), () => toast.error("Couldn't copy. Select the text instead."))}><Copy /> Copy text</Button>
-            <Button size="sm" variant="outline" disabled={uploading} onClick={() => file.current?.click()}><ImagePlus /> {uploading ? "Saving…" : d.hasImage ? "Change picture" : "Add picture"}</Button>
-            <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Picture"
-              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }} />
-          </div>
-        </div>
-      </div>
-
-      <AlertDialog open={asking} onOpenChange={setAsking}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this draft?</AlertDialogTitle>
-            <AlertDialogDescription>Its text, picture and notes are removed from JobTracker for good. Nothing changes on LinkedIn. To keep the notes, mark it as dropped instead.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction disabled={pending} onClick={() => run(deleteDraftAction(d.id), "Draft deleted")}>Delete</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </article>
-  );
-}
-
-function PostLink({ d, pending, onSave }: { d: Draft; pending: boolean; onSave: (url: string | null) => void }) {
-  const [url, setUrl] = useState(d.postUrl ?? "");
-  return (
-    <form className="space-y-1.5 text-sm" onSubmit={(e) => { e.preventDefault(); onSave(url.trim() || null); }}>
-      <label htmlFor={`u-${d.id}`} className="font-medium">Link of the post</label>
-      <div className="flex gap-2">
-        <Input id={`u-${d.id}`} type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.linkedin.com/posts/…" />
-        <Button type="submit" variant="outline" disabled={pending || url.trim() === (d.postUrl ?? "")}>Save</Button>
-      </div>
-    </form>
   );
 }
 
@@ -299,7 +143,8 @@ const TICKS = [10, 100, 1000, 10_000, 100_000, 1_000_000];
 function DotChart({ rows, posts }: { rows: Group[]; posts: Compared[] }) {
   const [over, setOver] = useState<Compared | null>(null);
   const low = Math.log10(Math.max(1, Math.min(...rows.map((r) => r.low)) * 0.8)), high = Math.log10(Math.max(...rows.map((r) => r.high)) * 1.25);
-  const at = (n: number) => `${((Math.log10(Math.max(n, 1)) - low) / (high - low)) * 100}%`;
+  // Rounded, because the server and the browser can work out a different last digit and React then reports a mismatch.
+  const at = (n: number) => `${Math.round(((Math.log10(Math.max(n, 1)) - low) / (high - low)) * 10_000) / 100}%`;
   const ticks = TICKS.filter((t) => Math.log10(t) >= low && Math.log10(t) <= high);
   const text = over ? `${over.opening} · ${num(over.impressions)} impressions, ${dayText(over.postedAt)}` : "Point at a dot, or tap it, to see the post.";
   return (
@@ -415,7 +260,6 @@ function AllPosts({ posts }: { posts: Post[] }) {
       return (x < y ? -1 : x > y ? 1 : 0) * (sort.down ? -1 : 1);
     });
   }, [posts, theme, find, sort]);
-  if (!posts.length) return <Note>No posts saved yet.</Note>;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">

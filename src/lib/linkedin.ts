@@ -1,6 +1,6 @@
-// LinkedIn posts: which of the student's own posts reached people, what those have in common, and what
-// each new draft takes care of and tests. JobTracker never opens LinkedIn itself: the numbers are copied
-// in. Everything here compares a student's posts with their own other posts, so it shows patterns, not proof.
+// LinkedIn analysis: which of the student's own posts reached people, and what those have in common.
+// JobTracker never opens LinkedIn itself: the numbers are copied in. Everything here compares a student's
+// posts with their own other posts, so it shows patterns, not proof.
 
 export type Post = {
   id: string;
@@ -33,44 +33,13 @@ export type Post = {
   readAt: string;
 };
 
-export const DRAFT_STATUSES = [
-  { key: "draft", label: "Waiting for your OK" },
-  { key: "approved", label: "Approved" },
-  { key: "scheduled", label: "Scheduled on LinkedIn" },
-  { key: "posted", label: "Posted" },
-  { key: "dropped", label: "Dropped" },
-] as const;
-export type DraftStatus = (typeof DRAFT_STATUSES)[number]["key"];
-export const DRAFT_STATUS_KEYS = DRAFT_STATUSES.map((s) => s.key) as [DraftStatus, ...DraftStatus[]];
-export const draftStatusLabel = (key: string) => DRAFT_STATUSES.find((s) => s.key === key)?.label ?? key;
-
-export type Care = { label: string; text: string };
-export type Draft = {
-  id: string;
-  title: string;
-  body: string;
-  firstComment: string | null;
-  status: DraftStatus;
-  plannedAt: string | null;
-  why: string | null;
-  checkFirst: string | null;
-  care: Care[];
-  /** What it tests, or null when it tests nothing. */
-  test: { what: string; against: string | null; beat: number | null; checkDays: number[] } | null;
-  result: string | null;
-  postUrl: string | null;
-  hasImage: boolean;
-  /** Changes with every save, so a new picture is fetched. */
-  version: string;
-};
-
 /** Which part of the page a finding belongs to. */
 export const FINDING_TOPICS = ["summary", "theme", "best", "weakest", "time", "day", "length", "media", "hashtags", "tone", "comments", "followers", "limits"] as const;
 export type FindingTopic = (typeof FINDING_TOPICS)[number];
 export type Finding = { about: FindingTopic; title: string; text: string };
 export type Report = { readOn: string; findings: Finding[]; followers: [string, number][] };
 
-export type LinkedinData = { today: string; posts: Post[]; drafts: Draft[]; report: Report | null };
+export type LinkedinData = { today: string; posts: Post[]; report: Report | null };
 
 /** One spelling per post, whatever kind of link was copied. */
 export function postLink(url: string) {
@@ -164,35 +133,6 @@ export function extremes(posts: Compared[], n = 6) {
   const best = sorted.slice(0, Math.min(n, Math.ceil(sorted.length / 2)));
   return { best, weakest: sorted.slice(best.length).slice(-n).reverse() };
 }
-
-// ---------------------------------------------------------------- drafts
-
-const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
-
-/** The days to look at the numbers of a post that tests something. */
-export const checkDates = (d: Draft) => (d.test && d.plannedAt ? d.test.checkDays.map((n) => addDays(d.plannedAt!.slice(0, 10), n)) : []);
-
-/** What came out of a draft, once its post's numbers are in. Null before that. */
-export function outcome(d: Draft, posts: Post[]): { impressions: number; settled: boolean; text: string } | null {
-  const post = d.postUrl ? posts.find((p) => p.url === postLink(d.postUrl!)) : undefined;
-  if (!post || post.impressions === null) return null;
-  const n = post.impressions, days = Math.floor((at(post.readAt) - at(post.postedAt)) / DAY);
-  const after = `${num(n)} impressions after ${days === 1 ? "1 day" : `${days} days`}`;
-  const beat = d.test?.beat;
-  const settled = days >= SETTLED_DAYS;
-  if (!beat) return { impressions: n, settled, text: `${after}.` };
-  const verdict = n >= beat ? `past the ${num(beat)} to beat` : settled ? `below the ${num(beat)} to beat` : `the number to beat is ${num(beat)}`;
-  return { impressions: n, settled, text: `${after}, ${verdict}.` };
-}
-
-const ORDER: Record<DraftStatus, number> = { draft: 0, approved: 0, scheduled: 0, posted: 1, dropped: 2 };
-/** Coming up first, in the order they go out; then what was posted, newest first; then what was dropped. */
-export const sortDrafts = (drafts: Draft[]) => [...drafts].sort((a, b) => {
-  const by = ORDER[a.status] - ORDER[b.status];
-  if (by) return by;
-  const [x, y] = [a.plannedAt ?? "9999", b.plannedAt ?? "9999"];
-  return (ORDER[a.status] ? -1 : 1) * (x < y ? -1 : x > y ? 1 : 0);
-});
 
 // ---------------------------------------------------------------- words
 

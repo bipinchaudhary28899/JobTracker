@@ -5,7 +5,7 @@ import { getLinkedin } from "@/lib/linkedin-server";
 // Per-student data: render on request.
 export const instant = false;
 
-export const metadata = { title: "LinkedIn posts" };
+export const metadata = { title: "LinkedIn analysis" };
 
 export default async function LinkedinPage() {
   const { userId } = await requireUser();

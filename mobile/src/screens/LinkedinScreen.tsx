@@ -1,25 +1,23 @@
-// LinkedIn posts: what goes out next and what it tests, what worked so far, and every post
+// LinkedIn analysis: what worked so far, and every post behind the numbers
 // (same as the web page). The rules are in ../linkedin.ts.
-import * as Clipboard from "expo-clipboard";
 import { useMemo, useState } from "react";
-import { Alert, FlatList, Image, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { FlatList, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Line, Polyline, Rect } from "react-native-svg";
-import { api, getServerUrl, getToken } from "../api";
+import { api } from "../api";
 import { BrandIcon } from "../components/BrandIcon";
 import { PickerSheet, SelectRow } from "../components/Picker";
 import { Text } from "../components/Typography";
-import { Button, Card, Chip, ErrorBox, ErrorState, Field, Loading, Muted, SectionTitle, Sheet, useToast } from "../components/ui";
+import { Card, Chip, ErrorState, Loading, Muted, SectionTitle, useToast } from "../components/ui";
 import {
-  DRAFT_STATUSES, FEATURES, FEW, checkDates, compared, dayText, draftStatusLabel, extremes, groups, median, num, outcome, plural, sortDrafts, times, whenText,
-  type Compared, type Draft, type Finding, type FindingTopic, type Group, type LinkedinData, type Post,
+  FEATURES, FEW, compared, dayText, extremes, groups, median, num, plural, times, whenText,
+  type Compared, type Finding, type FindingTopic, type Group, type LinkedinData, type Post,
 } from "../linkedin";
 import { C, getScheme, themed } from "../theme";
 import { useLoad } from "../useLoad";
-import { useSave } from "../useSave";
 
 const NONE = "n/a";
-const TABS = [["drafts", "Next posts"], ["analysis", "Analysis"], ["posts", "All posts"]] as const;
+const TABS = [["analysis", "Analysis"], ["posts", "All posts"]] as const;
 type Tab = (typeof TABS)[number][0];
 /** Same blue as the web charts. */
 const markColor = () => (getScheme() === "light" ? "#2566c8" : "#3f8fe8");
@@ -27,17 +25,15 @@ const markColor = () => (getScheme() === "light" ? "#2566c8" : "#3f8fe8");
 export function LinkedinScreen() {
   const insets = useSafeAreaInsets();
   const { data: d, error, reload, refreshing, onRefresh } = useLoad(() => api<LinkedinData>("/linkedin"), "Couldn't load your LinkedIn posts.");
-  const [picked, setPicked] = useState<Tab | null>(null);
+  const [tab, setTab] = useState<Tab>("analysis");
   if (!d && error) return <ErrorState message={error} onRetry={reload} />;
   if (!d) return <Loading />;
-  const tab = picked ?? (d.drafts.length || !d.posts.length ? "drafts" : "analysis");
-  const drafts = sortDrafts(d.drafts);
   const refresh = <RefreshControl refreshing={refreshing} tintColor={C.primary} colors={[C.primaryText]} progressBackgroundColor={C.primary} onRefresh={onRefresh} />;
   const head = (
     <View style={{ gap: 14 }}>
-      <Muted>What goes out next, what each post tests, and what worked so far. Only you can see this.</Muted>
+      <Muted>What worked so far, and every post behind the numbers. Only you can see this.</Muted>
       <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-        {TABS.map(([key, label]) => <Chip key={key} label={label} active={tab === key} onPress={() => setPicked(key)} />)}
+        {TABS.map(([key, label]) => <Chip key={key} label={label} active={tab === key} onPress={() => setTab(key)} />)}
       </View>
     </View>
   );
@@ -47,126 +43,13 @@ export function LinkedinScreen() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView key={tab} contentContainerStyle={pad} refreshControl={refresh} keyboardShouldPersistTaps="handled">
         {head}
-        {!d.posts.length && !d.drafts.length ? (
+        {d.posts.length ? <Analysis d={d} /> : (
           <Card><Muted style={{ lineHeight: 20 }}>Nothing here yet. JobTracker can&apos;t read LinkedIn by itself. Connect Claude under AI connections, then ask it to &ldquo;analyse my LinkedIn posts and save them in JobTracker&rdquo;.</Muted></Card>
-        ) : tab === "drafts" ? (
-          drafts.length ? drafts.map((x) => <DraftCard key={x.id} d={x} posts={d.posts} today={d.today} onSaved={reload} />)
-            : <Card><Muted style={{ lineHeight: 20 }}>No drafts yet. Ask Claude to draft your next post: it saves it here, with what it took care of and what it tests.</Muted></Card>
-        ) : <Analysis d={d} />}
+        )}
       </ScrollView>
     </View>
   );
 }
-
-// ---------------------------------------------------------------- drafts
-
-const statusColor = (s: Draft["status"]) => (s === "draft" ? C.warn : s === "approved" || s === "scheduled" ? C.primary : C.muted);
-
-function DraftCard({ d, posts, today, onSaved }: { d: Draft; posts: Post[]; today: string; onSaved: () => void }) {
-  const toast = useToast();
-  const [open, setOpen] = useState(false), [picking, setPicking] = useState(false), [linking, setLinking] = useState(false);
-  const { saving, message, run } = useSave(onSaved);
-  const save = (change: object, done: string) => run(() => api(`/linkedin/drafts/${d.id}`, { method: "PATCH", body: change }), done);
-  const result = outcome(d, posts), checks = checkDates(d);
-  const remove = () => Alert.alert("Delete this draft?", "Its text, picture and notes are removed from JobTracker for good. Nothing changes on LinkedIn. To keep the notes, mark it as dropped instead.", [
-    { text: "Cancel", style: "cancel" },
-    { text: "Delete", style: "destructive", onPress: () => void run(() => api(`/linkedin/drafts/${d.id}`, { method: "DELETE" }), "Draft deleted") },
-  ]);
-  const copy = () => Clipboard.setStringAsync(d.body).then(() => toast("Text copied", "success"), () => toast("Couldn't copy the text.", "error"));
-  return (
-    <Card style={{ gap: 14 }}>
-      <View style={{ gap: 2 }}>
-        <Muted style={{ fontSize: 12 }}>{d.plannedAt ? whenText(d.plannedAt) : "No time chosen yet"}</Muted>
-        <Text style={st.title} accessibilityRole="header">{d.title}</Text>
-        <Text style={{ color: statusColor(d.status), fontSize: 13, fontWeight: "600" }}>{draftStatusLabel(d.status)}</Text>
-      </View>
-
-      <View style={{ gap: 7 }}>
-        <Text style={st.head}>Taken care of</Text>
-        {d.care.map((c, i) => (
-          <View key={i} style={{ flexDirection: "row", gap: 8 }}>
-            <Text style={{ color: C.primary, fontWeight: "700", lineHeight: 20 }}>✓</Text>
-            <Text style={[st.body, { flex: 1, color: C.muted }]}><Text style={[st.body, { fontWeight: "600" }]}>{c.label}: </Text>{c.text}</Text>
-          </View>
-        ))}
-      </View>
-
-      <View style={st.test}>
-        <Text style={st.head}>Being tested</Text>
-        {d.test ? (
-          <>
-            <Text style={st.body}>{d.test.what}</Text>
-            {d.test.against ? <Fact label="Compared with" text={d.test.against} /> : null}
-            {d.test.beat !== null ? <Fact label="To beat" text={plural(d.test.beat, "impression")} /> : null}
-            {checks.length ? <Fact label="Check on" text={checks.map(dayText).join(", ")} /> : null}
-          </>
-        ) : <Muted style={{ lineHeight: 20 }}>Nothing. This post repeats what already worked.</Muted>}
-        {result || d.result ? (
-          <View style={st.result}>
-            <Text style={st.head}>Result</Text>
-            {result ? <Text style={st.body}>{result.text}</Text> : null}
-            {d.result ? <Text style={st.body}>{d.result}</Text> : null}
-          </View>
-        ) : null}
-        {!result && d.status === "posted" && checks.some((c) => c <= today) ? (
-          <Muted style={{ lineHeight: 20 }}>Time to check. {d.postUrl ? "Ask Claude to read the numbers of this post." : "Add the post's link, then ask Claude to read its numbers."}</Muted>
-        ) : null}
-      </View>
-
-      {open ? (
-        <View style={{ gap: 14 }}>
-          <View style={st.post}><Text style={st.body} selectable>{d.body}</Text></View>
-          {d.hasImage ? (
-            <Image source={{ uri: `${getServerUrl()}/api/v1/linkedin/drafts/${d.id}/image?v=${d.version}`, headers: { Authorization: `Bearer ${getToken() ?? ""}` } }}
-              style={{ width: "100%", aspectRatio: 4 / 5, borderRadius: 10, backgroundColor: C.surface2 }} resizeMode="contain" accessibilityLabel={`Picture for ${d.title}`} />
-          ) : null}
-          {d.firstComment ? <Fact label="First comment" text={d.firstComment} /> : null}
-          {d.why ? <Fact label="Why this post" text={d.why} /> : null}
-          {d.checkFirst ? <Fact label="Check before you approve" text={d.checkFirst} /> : null}
-        </View>
-      ) : (
-        <Text style={[st.body, { color: C.muted }]} numberOfLines={3}>{d.body}</Text>
-      )}
-      <Pressable onPress={() => setOpen(!open)} hitSlop={10} accessibilityRole="button" accessibilityState={{ expanded: open }} style={{ alignSelf: "flex-start" }}>
-        <Text style={st.link}>{open ? "Show less" : d.hasImage ? "Show the whole post and picture" : "Show the whole post"}</Text>
-      </Pressable>
-
-      {message ? <ErrorBox message={message} /> : null}
-      <SelectRow label="Status" value={draftStatusLabel(d.status)} placeholder="Status" onPress={() => setPicking(true)} />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        <Button title="Copy text" variant="outline" small onPress={copy} disabled={saving} />
-        {d.status === "posted" ? <Button title={d.postUrl ? "Change link" : "Add post link"} variant="outline" small onPress={() => setLinking(true)} disabled={saving} /> : null}
-        <Button title="Delete" variant="dangerOutline" small onPress={remove} disabled={saving} />
-      </View>
-      {picking ? (
-        <PickerSheet title="Status" none={null} value={d.status} options={DRAFT_STATUSES.map((s) => ({ value: s.key, label: s.label }))} onClose={() => setPicking(false)}
-          onPick={(v) => { setPicking(false); if (v && v !== d.status) void save({ status: v }, `Marked: ${draftStatusLabel(v)}`); }} />
-      ) : null}
-      {linking ? <LinkSheet d={d} onClose={() => setLinking(false)} onSaved={() => { setLinking(false); onSaved(); }} /> : null}
-    </Card>
-  );
-}
-
-function LinkSheet({ d, onClose, onSaved }: { d: Draft; onClose: () => void; onSaved: () => void }) {
-  const [url, setUrl] = useState(d.postUrl ?? "");
-  const { saving, message, run } = useSave(onSaved);
-  return (
-    <Sheet visible onClose={onClose} title="Link of the post">
-      <View style={{ gap: 14 }}>
-        <Field label="LinkedIn link" value={url} onChangeText={setUrl} placeholder="https://www.linkedin.com/posts/…" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
-        {message ? <ErrorBox message={message} /> : null}
-        <Button title="Save" loading={saving} onPress={() => run(() => api(`/linkedin/drafts/${d.id}`, { method: "PATCH", body: { postUrl: url.trim() || null } }), "Link saved")} />
-      </View>
-    </Sheet>
-  );
-}
-
-const Fact = ({ label, text }: { label: string; text: string }) => (
-  <View style={{ gap: 1 }}>
-    <Muted style={{ fontSize: 12 }}>{label}</Muted>
-    <Text style={st.body} selectable>{text}</Text>
-  </View>
-);
 
 // ---------------------------------------------------------------- analysis
 
@@ -394,13 +277,7 @@ const Num = ({ label, n, unit = "" }: { label: string; n: number | null; unit?: 
 );
 
 const st = themed(() => ({
-  title: { color: C.text, fontSize: 16, fontWeight: "700" },
-  head: { color: C.text, fontSize: 14, fontWeight: "700" },
   body: { color: C.text, fontSize: 14, lineHeight: 20 },
-  link: { color: C.primary, fontSize: 13, fontWeight: "600" },
-  test: { gap: 8, backgroundColor: C.surface2, borderRadius: 12, padding: 12 },
-  result: { gap: 4, borderTopWidth: 1, borderTopColor: C.border, paddingTop: 8 },
-  post: { borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 12 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   tile: { flexGrow: 1, flexBasis: "45%", gap: 3, backgroundColor: C.surface, borderRadius: 14, borderWidth: 1, borderColor: C.border, padding: 12 },
   tick: { position: "absolute", width: 60, marginLeft: -30, textAlign: "center", color: C.muted, fontSize: 11 },

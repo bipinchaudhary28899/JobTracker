@@ -185,7 +185,7 @@ export function RootNavigator() {
         <Stack.Screen name="ApplicationQuestions" component={ApplicationQuestionsScreen} options={{ title: "Application questions" }} />
         <Stack.Screen name="ContactEdit" component={ContactEditScreen} options={({ route }) => ({ title: route.params?.id ? "Contact" : "Add contact", animation: "slide_from_bottom" })} />
         <Stack.Screen name="PortalEdit" component={PortalEditScreen} options={{ title: "Portal", animation: "slide_from_bottom" }} />
-        <Stack.Screen name="Linkedin" component={LinkedinScreen} options={{ title: "LinkedIn posts" }} />
+        <Stack.Screen name="Linkedin" component={LinkedinScreen} options={{ title: "LinkedIn analysis" }} />
         <Stack.Screen name="Salary" component={SalaryScreen} options={{ title: "Salary" }} />
         <Stack.Screen name="SalaryStep" component={SalaryStepScreen} options={({ route }) => ({ title: route.params?.id ? "Edit step" : "Add offer or ask", animation: "slide_from_bottom" })} />
         <Stack.Screen name="SalaryBenchmark" component={SalaryBenchmarkScreen} options={({ route }) => ({ title: route.params?.id ? "Edit benchmark" : "Add benchmark", animation: "slide_from_bottom" })} />

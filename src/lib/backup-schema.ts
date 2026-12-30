@@ -7,7 +7,6 @@ import {
 import { ReminderSettingsSchema } from "./reminder-settings";
 import { CandidateProfileSchema } from "./candidate-profile";
 import { AskedQuestionSchema } from "./interview-questions";
-import { DRAFT_STATUS_KEYS } from "./linkedin";
 import { TALK_KEYS } from "./salary";
 import { TRACK_KEYS } from "./tracks";
 
@@ -217,9 +216,9 @@ const LinkedinPost = z.object({
   followers: count.nullable(), viewers: count.nullable(), reactions: count.nullable(), comments: count.nullable(), realComments: count.nullable(),
   reposts: count.nullable(), saves: count.nullable(), sends: count.nullable(), why: optText, readAt: ts, createdAt: ts,
 });
-/** Its picture isn't in the file: a restore leaves the one that's there. */
+/** Drafts are no longer shown or saved, but the ones already stored stay in backups, without their pictures. */
 const LinkedinDraft = z.object({
-  id, title: text.min(1), body: text.min(1), firstComment: optText, status: z.enum(DRAFT_STATUS_KEYS), plannedAt: ts.nullable(), why: optText,
+  id, title: text.min(1), body: text.min(1), firstComment: optText, status: z.enum(["draft", "approved", "scheduled", "posted", "dropped"]), plannedAt: ts.nullable(), why: optText,
   checkFirst: optText, care: z.array(z.object({ label: text, text })).max(10_000), testWhat: optText, testAgainst: optText, testBeat: count.nullable(),
   checkDays: z.array(count).max(10_000), result: optText, postUrl: webLink.nullable(), createdAt: ts,
 });
