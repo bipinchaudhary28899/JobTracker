@@ -60,22 +60,22 @@ export const SERIES: SeriesDef[] = [
   {
     key: "applications", group: "applications", name: "Applications", icon: "applied", shape: "hex",
     description: "Applications that went out (any status from Applied onwards).",
-    unit: ["application", "applications"], rungs: levels(25, 100, 250, 500, 1000),
+    unit: ["application", "applications"], rungs: levels(25, 100, 250, 500, 2000),
   },
   {
     key: "companies", group: "applications", name: "Companies", icon: "company", shape: "hex",
     description: "Different companies you have applied to.",
-    unit: ["company", "companies"], rungs: levels(25, 100, 200, 400, 750),
+    unit: ["company", "companies"], rungs: levels(25, 100, 200, 400, 1200),
   },
   {
     key: "best_day", group: "applications", name: "Best day", icon: "bolt", shape: "hex",
     description: "Most applications you have sent in one day.",
-    unit: ["in a day", "in a day"], rungs: levels(10, 25, 50, 75, 100),
+    unit: ["in a day", "in a day"], rungs: levels(10, 25, 50, 75, 150),
   },
   {
     key: "best_week", group: "applications", name: "Best week", icon: "week", shape: "hex",
     description: "Most applications you have sent in one week (Monday to Sunday).",
-    unit: ["in a week", "in a week"], rungs: levels(25, 50, 100, 200, 300),
+    unit: ["in a week", "in a week"], rungs: levels(25, 50, 100, 200, 500),
   },
 
   // ---- Consistency
@@ -155,12 +155,18 @@ export const SERIES: SeriesDef[] = [
   {
     key: "portals", group: "networking", name: "Portals", icon: "portal", shape: "round",
     description: "Career portals and company boards you have explored.",
-    unit: ["portal", "portals"], rungs: levels(10, 25, 50, 75, 100),
+    unit: ["portal", "portals"], rungs: levels(10, 25, 50, 75, 250),
   },
 ];
 
-/** Where a badge's artwork lives. 256 px suits anything up to about 128 px on screen. */
-export const badgeArt = (key: string, tier: Tier, px: 256 | 512 = 256) => `/badges/${px}/${key}-${tier}.webp`;
+/**
+ * Where a badge's artwork lives. 256 px suits anything up to about 128 px on screen. The level's number is
+ * in the address because it's in the picture: when a level changes, browsers load its new artwork at once.
+ */
+export const badgeArt = (key: string, tier: Tier, px: 256 | 512 = 256) => {
+  const at = SERIES.find((s) => s.key === key)?.rungs.find((r) => r.tier === tier)?.at;
+  return `/badges/${px}/${key}-${tier}.webp${at ? `?n=${at}` : ""}`;
+};
 
 /** "applications:250" → "applications". */
 export const badgeKey = (id: string) => id.split(":")[0];

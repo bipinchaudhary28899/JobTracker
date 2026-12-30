@@ -53,7 +53,7 @@ export function BadgeTile({ s, locked }: { s: AchievementSeries; locked: boolean
         accessibilityLabel={`${s.name}, ${level}. ${sub}`}
         style={({ pressed }) => [st.tile, pressed && { backgroundColor: C.surface2 }]}
       >
-        <Badge3D badge={s.key} tier={shown.tier} reached={!!now} size={76} />
+        <Badge3D badge={s.key} tier={shown.tier} level={shown.threshold} reached={!!now} size={76} />
         <View style={{ flex: 1, gap: 8 }}>
           <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
             <Text style={{ color: C.text, fontSize: 16, fontWeight: "700", flexShrink: 1 }} numberOfLines={1}>{s.name}</Text>
@@ -74,7 +74,7 @@ function Levels({ s, locked, onClose }: { s: AchievementSeries; locked: boolean;
   return (
     <Sheet visible onClose={onClose}>
       <View style={{ alignItems: "center", gap: 4 }}>
-        <Badge3D badge={s.key} tier={(now ?? s.badges[0]).tier} reached={!!now} size={168} />
+        <Badge3D badge={s.key} tier={(now ?? s.badges[0]).tier} level={(now ?? s.badges[0]).threshold} reached={!!now} size={168} />
         <Text style={{ color: C.text, fontSize: 20, fontWeight: "700", marginTop: 8 }} accessibilityRole="header">{s.name}</Text>
         {now ? (
           <Text style={{ color: ink(TIER_COLOR[now.tier]), fontSize: 14, fontWeight: "600" }}>
@@ -92,7 +92,7 @@ function Levels({ s, locked, onClose }: { s: AchievementSeries; locked: boolean;
       <View style={st.levels}>
         {s.badges.map((b) => (
           <View key={b.id} style={{ width: `${100 / Math.max(s.badges.length, 5)}%`, alignItems: "center" }}>
-            <Badge3D badge={s.key} tier={b.tier} reached={b.earned} size={58} />
+            <Badge3D badge={s.key} tier={b.tier} level={b.threshold} reached={b.earned} size={58} />
             <Text style={{ color: b.earned ? ink(TIER_COLOR[b.tier]) : C.muted, fontSize: 11, fontWeight: "600", marginTop: 6 }}>{TIER_LABEL[b.tier]}</Text>
             <Text style={{ color: C.faint, fontSize: 10, textAlign: "center" }}>
               {b.earned ? (b.earnedAt ? day(b.earnedAt) : "Reached") : b === next && !s.percentHint ? `${num(s.next!.remaining)}${s.key === "response_rate" ? " points" : ""} to go` : goal(s, b)}

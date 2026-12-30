@@ -40,7 +40,7 @@ export function TopBadges({ data, onOpen }: { data: Achievements; onOpen: () => 
             ))
           : top.map(({ b, s }) => (
               <Pressable key={s.key} onPress={onOpen} style={st.item} accessibilityRole="button" accessibilityLabel={`${s.name}, ${TIER_LABEL[b.tier]}`}>
-                <Badge3D badge={s.key} tier={b.tier} size={68} />
+                <Badge3D badge={s.key} tier={b.tier} level={b.threshold} size={68} />
                 <Text style={{ color: C.text, fontSize: 11, fontWeight: "600", textAlign: "center" }} numberOfLines={2}>{s.name}</Text>
                 <Text style={{ color: ink(TIER_COLOR[b.tier]), fontSize: 10 }}>{TIER_LABEL[b.tier]}</Text>
               </Pressable>

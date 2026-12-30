@@ -22,9 +22,12 @@ const BLANK = {
 
 const deg = (v: Animated.Value) => v.interpolate({ inputRange: [-90, 90], outputRange: ["-90deg", "90deg"] });
 
-export const Badge3D = memo(function Badge3D({ badge, tier, reached = true, size = 80 }: {
+export const Badge3D = memo(function Badge3D({ badge, tier, level, reached = true, size = 80 }: {
   /** The badge's key ("applications"). */
-  badge: string; tier: Tier; reached?: boolean; size?: number;
+  badge: string; tier: Tier;
+  /** The level's number. It's part of the picture, so a changed level needs a new address to leave the cache. */
+  level?: number;
+  reached?: boolean; size?: number;
 }) {
   const rx = useRef(new Animated.Value(0)).current;
   const ry = useRef(new Animated.Value(0)).current;
@@ -48,7 +51,7 @@ export const Badge3D = memo(function Badge3D({ badge, tier, reached = true, size
       {...(reached ? { onTouchStart: follow, onTouchMove: follow, onTouchEnd: rest, onTouchCancel: rest } : null)}
     >
       <Animated.Image
-        source={{ uri: `${getServerUrl()}/badges/${size > 88 ? 512 : 256}/${badge}-${tier}.webp` }}
+        source={{ uri: `${getServerUrl()}/badges/${size > 88 ? 512 : 256}/${badge}-${tier}.webp${level ? `?n=${level}` : ""}` }}
         accessible={false}
         style={[
           { width: size, height: size, transform: [{ perspective: 600 }, { rotateX: deg(rx) }, { rotateY: deg(ry) }] },

@@ -3,7 +3,8 @@
 The badges are 3D renders: a metal rim, an enamel face, one raised icon and the level's number. The
 category sets the shape and enamel colour, the tier sets the metal, and the levels come from `SERIES`
 in `src/lib/achievements.ts`. Because the number is part of the picture, **render a badge again
-whenever you change its levels**.
+whenever you change its levels**. The website and the app load the new picture at once, because the number is
+in its address too (`badgeArt`).
 
 ```bash
 npm install --prefix scripts/badges     # once: three.js and the path tracer, kept out of the app
