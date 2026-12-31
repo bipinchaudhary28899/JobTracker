@@ -174,7 +174,11 @@ export type Me = {
   /** Missing on servers older than 1.3.0. */
   privacy?: { consentRequired: boolean; version: string; noticePath: string; changes?: string | null };
   /** Missing on servers older than 1.5.0. */
-  account?: { admin: boolean; plan: "free" | "premium" };
+  account?: {
+    admin: boolean; plan: "free" | "premium";
+    /** Just got Premium and hasn't seen the celebration. Missing on older servers. */
+    premiumWelcome?: boolean;
+  };
 };
 
 /** The server's privacy notice, in English or Hindi. */

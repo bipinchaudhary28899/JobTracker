@@ -10,6 +10,7 @@ import { ThemeProvider, useTheme } from "./src/appearance";
 import { AuthProvider } from "./src/auth";
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
 import { IntroAnimation } from "./src/components/IntroAnimation";
+import { PremiumWelcome } from "./src/components/PremiumWelcome";
 import { ToastProvider } from "./src/components/ui";
 import { RootNavigator } from "./src/navigation";
 import { configureNotifications } from "./src/reminders";
@@ -36,6 +37,7 @@ export default function App() {
             <AuthProvider>
               <RootNavigator />
               {intro ? <IntroAnimation onDone={() => setIntro(false)} /> : null}
+              <PremiumWelcome ready={!intro} />
               <ThemedStatusBar />
             </AuthProvider>
           </ToastProvider>
