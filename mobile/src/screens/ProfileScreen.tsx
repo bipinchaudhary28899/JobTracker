@@ -9,6 +9,7 @@ import { useAuth } from "../auth";
 import { UpdateLink } from "../components/AppUpdate";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
 import { TopBadges } from "../components/TopBadges";
+import { PremiumBadge } from "../components/PremiumBadge";
 import { Text } from "../components/Typography";
 import { Button, Chip, ErrorBox, Field, Muted, Sheet, useToast } from "../components/ui";
 import { useNav } from "../nav";
@@ -139,7 +140,10 @@ export function ProfileScreen() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
             <View style={st.avatar}><Text style={{ color: C.primaryText, fontSize: 22, fontWeight: "700" }}>{initials(o?.user.name ?? me.user.name)}</Text></View>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ color: C.text, fontSize: 18, fontWeight: "700" }} numberOfLines={1}>{o?.user.name ?? me.user.name}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Text style={{ color: C.text, fontSize: 18, fontWeight: "700", flexShrink: 1 }} numberOfLines={1}>{o?.user.name ?? me.user.name}</Text>
+                {me.account?.plan === "premium" ? <PremiumBadge /> : null}
+              </View>
               <Muted numberOfLines={2}>{headline || me.user.email}</Muted>
               <View style={{ flexDirection: "row", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
                 <View style={[st.pill, { backgroundColor: C.surface2 }]}>

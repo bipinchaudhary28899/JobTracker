@@ -7,6 +7,7 @@ import { api, ApiError, errorMessage } from "../api";
 import { useTheme } from "../appearance";
 import { useAuth } from "../auth";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
+import { PremiumBadge } from "../components/PremiumBadge";
 import { Text } from "../components/Typography";
 import { Button, Chip, ErrorBox, ErrorState, Field, Loading, Muted, useToast } from "../components/ui";
 import { useNav } from "../nav";
@@ -305,11 +306,13 @@ export function SettingsScreen() {
         {plan ? (
           <Group title="Plan">
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <View style={[st.planBadge, premium ? { backgroundColor: C.primary } : { backgroundColor: C.surface2 }]}>
-                <Text style={{ color: premium ? C.primaryText : C.text, fontSize: 12, fontWeight: "700" }}>
-                  {plan.admin ? "Admin (everything included)" : premium ? "Premium" : "Free"}
-                </Text>
-              </View>
+              {premium && !plan.admin ? <PremiumBadge /> : (
+                <View style={[st.planBadge, premium ? { backgroundColor: C.primary } : { backgroundColor: C.surface2 }]}>
+                  <Text style={{ color: premium ? C.primaryText : C.text, fontSize: 12, fontWeight: "700" }}>
+                    {plan.admin ? "Admin (everything included)" : "Free"}
+                  </Text>
+                </View>
+              )}
               {!plan.paymentsEnabled ? <Muted style={{ fontSize: 12, flex: 1 }}>Payments are off: everything is free right now.</Muted> : null}
             </View>
             {plan.premiumFeatures.length ? (

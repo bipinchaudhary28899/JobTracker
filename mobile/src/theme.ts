@@ -18,6 +18,8 @@ const DARK = {
   muted: "#9A9AA0",
   primary: "#2BFF88", // Signal
   primaryText: "#0A0A0A",
+  premium: "#3C3489",
+  premiumText: "#CECBF6",
   danger: "#FF5A5F",
   warn: "#FFB020",
   info: "#5AA9FF",
@@ -36,6 +38,8 @@ const LIGHT: typeof DARK = {
   muted: "#5F6168",
   primary: "#0B7F49", // Emerald
   primaryText: "#FFFFFF",
+  premium: "#EEEDFE",
+  premiumText: "#3C3489",
   danger: "#C9353B",
   warn: "#A65F00",
   info: "#2566C8",

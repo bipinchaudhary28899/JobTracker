@@ -7,6 +7,7 @@ import { getServerUrl } from "../api";
 import { useAuth } from "../auth";
 import { UpdateLink } from "../components/AppUpdate";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
+import { PremiumBadge } from "../components/PremiumBadge";
 import { useTabBarSpace } from "../components/TabBar";
 import { Text } from "../components/Typography";
 import { H1, Muted, useToast } from "../components/ui";
@@ -62,7 +63,10 @@ export function MoreScreen() {
         <Pressable onPress={() => nav.navigate("Profile")} style={({ pressed }) => [st.me, pressed && { backgroundColor: C.surface2 }]} accessibilityRole="button">
           <View style={st.avatar}><Text style={{ color: C.primaryText, fontSize: 18, fontWeight: "700" }}>{initials(me.user.name)}</Text></View>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: C.text, fontSize: 16, fontWeight: "700" }} numberOfLines={1}>{me.user.name}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text style={{ color: C.text, fontSize: 16, fontWeight: "700", flexShrink: 1 }} numberOfLines={1}>{me.user.name}</Text>
+              {me.account?.plan === "premium" ? <PremiumBadge /> : null}
+            </View>
             <Muted numberOfLines={1}>{me.user.email}</Muted>
           </View>
           <Muted>Profile</Muted>
