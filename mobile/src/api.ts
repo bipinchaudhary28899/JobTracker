@@ -1,6 +1,8 @@
 import Constants from "expo-constants";
+import { fetch as streamFetch } from "expo/fetch";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+import { CheckError, LIVE, readSteps, type CheckResult, type Step } from "./check-all";
 
 // ---- Server address
 // Build-time default: EXPO_PUBLIC_API_URL, then app.json extra.apiUrl, then the Android
@@ -115,31 +117,55 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
+type Init = { method?: string; body?: unknown; timeoutMs?: number };
+const request = (path: string, init: Init, accept = "application/json") => ({
+  method: init.method ?? "GET",
+  headers: {
+    Accept: accept,
+    ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+    ...(memoryToken ? { Authorization: `Bearer ${memoryToken}` } : {}),
+    ...(init.method && init.method !== "GET" ? accountHeader() : {}),
+    ...(adminToken && path.startsWith("/admin") ? { "X-JT-Admin": adminToken } : {}),
+  } as Record<string, string>,
+  body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+});
+const unreachable = (e: unknown) => new ApiError(
+  e instanceof Error && e.message === "timeout"
+    ? "The server took too long to answer. Try again."
+    : "Can't reach JobTracker. Check your connection and try again.",
+  0,
+);
+
+export async function api<T = unknown>(path: string, init: Init = {}): Promise<T> {
   let res: Response;
   try {
-    res = await withTimeout(
-      fetch(`${baseUrl}/api/v1${path}`, {
-        method: init.method ?? "GET",
-        headers: {
-          Accept: "application/json",
-          ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
-          ...(memoryToken ? { Authorization: `Bearer ${memoryToken}` } : {}),
-          ...(init.method && init.method !== "GET" ? accountHeader() : {}),
-          ...(adminToken && path.startsWith("/admin") ? { "X-JT-Admin": adminToken } : {}),
-        },
-        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      }),
-      init.timeoutMs ?? 20000,
-    );
+    res = await withTimeout(fetch(`${baseUrl}/api/v1${path}`, request(path, init)), init.timeoutMs ?? 20000);
   } catch (e) {
-    throw new ApiError(
-      e instanceof Error && e.message === "timeout"
-        ? "The server took too long to answer. Try again."
-        : "Can't reach JobTracker. Check your connection and try again.",
-      0,
-    );
+    throw unreachable(e);
   }
+  return answer<T>(path, res);
+}
+
+/** The openings check, which tells how far it is while it runs. React Native's own fetch can't read an answer as it arrives; Expo's can. */
+export async function apiCheck(body: { since?: string }, onStep: (s: Step) => void): Promise<CheckResult> {
+  const path = "/openings/refresh", init = { method: "POST", body };
+  let res: Awaited<ReturnType<typeof streamFetch>>;
+  try {
+    res = await withTimeout(streamFetch(`${baseUrl}/api/v1${path}`, request(path, init, `${LIVE}, application/json`)), 300_000);
+  } catch (e) {
+    throw unreachable(e);
+  }
+  // Refused, or a server from before live progress, which answers once at the end.
+  if (!res.ok || !res.body || !res.headers.get("content-type")?.includes(LIVE)) return answer<CheckResult>(path, res);
+  try {
+    return await readSteps(res.body.getReader(), onStep);
+  } catch (e) {
+    throw e instanceof CheckError ? new ApiError(e.message, 500) : unreachable(e);
+  }
+}
+
+/** The answer's data, or the error it stands for. */
+async function answer<T>(path: string, res: { ok: boolean; status: number; json(): Promise<unknown> }): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string; fieldErrors?: Record<string, string[]> };
   if (res.status === 401 && memoryToken && !path.startsWith("/auth/")) {
     await clearToken();

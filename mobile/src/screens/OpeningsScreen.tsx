@@ -3,8 +3,9 @@ import * as WebBrowser from "expo-web-browser";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, RefreshControl, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, ApiError, errorMessage } from "../api";
-import { checkAll, type CheckResult, type Progress } from "../check-all";
+import { api, apiCheck, ApiError, errorMessage } from "../api";
+import { applyStep, checkAll, type Live } from "../check-all";
+import { CheckProgress } from "../components/CheckProgress";
 import { AdviceLine, hasMatch, isWorth, MAX_AGE_DAYS, Reasons, Score, type OpeningMatch } from "../components/OpeningMatch";
 import { Text } from "../components/Typography";
 import { WatchSheet } from "../components/WatchSheet";
@@ -51,7 +52,8 @@ export function OpeningsScreen() {
   // New openings start with the last few days only; older ones are a tap away.
   const [recentChoice, setRecent] = useState<boolean | null>(null);
   const recent = recentChoice ?? status === "new";
-  const [progress, setProgress] = useState<Progress | null>(null);
+  // What the check has read, company by company. Stays after the check until it's closed.
+  const [live, setLive] = useState<Live | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [showByHand, setShowByHand] = useState(false);
@@ -122,13 +124,13 @@ export function OpeningsScreen() {
 
   const check = async () => {
     setChecking(true);
-    setProgress(null);
+    setLive(null);
     let shown = 0;
     try {
       const r = await checkAll(
-        (since) => api<CheckResult>("/openings/refresh", { method: "POST", body: since ? { since } : {}, timeoutMs: 300_000 }),
+        (since) => apiCheck(since ? { since } : {}, (s) => setLive((l) => applyStep(l, s))),
         (p) => {
-          setProgress(p);
+          setLive((l) => l && { ...l, jobs: null });
           // Show jobs as they come in.
           if (p.found !== shown) { shown = p.found; reload(); }
         },
@@ -170,11 +172,9 @@ export function OpeningsScreen() {
           {" "}Save or mark one applied and it&apos;s added to your applications.
         </Muted>
         {!watching || n ? <Button title={checking ? "Checking sites…" : "Check for new openings"} icon="search" onPress={check} loading={checking} /> : null}
-        {checking ? <Muted style={{ fontSize: 12 }}>
-          {progress && progress.done === progress.sites ? `All ${progress.sites} career sites read, ${progress.found} new ${progress.found === 1 ? "opening" : "openings"}. Reading the job descriptions to score them.` : progress ? `${progress.done} of ${progress.sites} career sites read, ${progress.found} new ${progress.found === 1 ? "opening" : "openings"} so far. Some sites ask us to slow down, so the last ones take longest.` : "Reading each company's career site."} This can take several minutes. Keep the app open.
-        </Muted> : null}
         {watching ? <Button title="Companies" icon="company" variant="outline" onPress={() => setChoosing(true)} /> : null}
       </Card>
+      {checking || live ? <CheckProgress live={live} checking={checking} onClose={() => setLive(null)} /> : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
         {TABS.map(([k, label]) => (
           <Chip
