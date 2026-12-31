@@ -39,8 +39,8 @@ const GROUPS: Group[] = [
   ] },
 ];
 
+// Profile is in the menu under the name and photo (UserMenu in app-shell.tsx), not here.
 const BOTTOM: Item[] = [
-  { href: "/profile", label: "Profile", icon: "profile" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
 

@@ -21,7 +21,8 @@ import { cn } from "@/lib/utils";
 
 type User = { name: string; email: string; avatarUrl: string | null; premium: boolean };
 
-function UserMenu({ user }: { user: User }) {
+/** `onNavigate` closes the phone panel this menu sits in. */
+function UserMenu({ user, onNavigate }: { user: User; onNavigate?: () => void }) {
   const initials = user.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   return (
     <DropdownMenu>
@@ -41,8 +42,8 @@ function UserMenu({ user }: { user: User }) {
       <DropdownMenuContent align="start" className="w-56">
         <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild><Link href="/profile"><UserRound /> Profile</Link></DropdownMenuItem>
-        <DropdownMenuItem asChild><Link href="/settings"><Settings /> Settings</Link></DropdownMenuItem>
+        <DropdownMenuItem asChild><Link href="/profile" onClick={onNavigate}><UserRound /> Profile</Link></DropdownMenuItem>
+        <DropdownMenuItem asChild><Link href="/settings" onClick={onNavigate}><Settings /> Settings</Link></DropdownMenuItem>
         <DropdownMenuSeparator />
         <div className="px-2 py-1.5">
           <p className="mb-1.5 text-xs text-muted-foreground">Theme</p>
@@ -99,7 +100,7 @@ export function AppShell({ user, inbox, admin = false, wrap = null, children }: 
               <SheetTitle className="sr-only">Navigation</SheetTitle>
               <div className="pb-5"><Logo /></div>
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin"><SideNav onNavigate={() => setOpen(false)} admin={admin} wrap={wrap} /></div>
-              <div className="pt-2"><UserMenu user={user} /></div>
+              <div className="pt-2"><UserMenu user={user} onNavigate={() => setOpen(false)} /></div>
             </SheetContent>
           </Sheet>
           <Logo />
