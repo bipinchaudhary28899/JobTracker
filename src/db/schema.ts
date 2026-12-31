@@ -57,6 +57,8 @@ export const users = pgTable("users", {
   role: text("role").notNull(),
   plan: text("plan").notNull(),
   planUpdatedAt: timestamp("plan_updated_at", { withTimezone: true }),
+  /** When the Premium celebration was last shown (033). */
+  premiumWelcomedAt: timestamp("premium_welcomed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
 });
 

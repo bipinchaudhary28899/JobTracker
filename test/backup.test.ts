@@ -51,7 +51,7 @@ const NOT_SAVED_COLUMNS: Record<string, Record<string, string>> = {
   status_events: { id: "nothing points at it" }, activities: { id: "nothing points at it" },
   salary_talks: { id: "nothing points at it" }, salary_benchmarks: { id: "nothing points at it" },
   users: Object.fromEntries([
-    "id", "email", "name", "password_hash", "google_sub", "avatar_url", "created_at", "sessions_valid_after", "role", "plan", "plan_updated_at",
+    "id", "email", "name", "password_hash", "google_sub", "avatar_url", "created_at", "sessions_valid_after", "role", "plan", "plan_updated_at", "premium_welcomed_at",
     "privacy_notice_version", "privacy_consent_at", "nominee_name", "nominee_email",
   ].map((c) => [c, "who the student is and what they agreed to: a file must not change it"])),
 };

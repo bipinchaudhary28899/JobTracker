@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { cache } from "react";
 import { db, withUser } from "@/db";
 import { appSettings, upgradeRequests, users } from "@/db/schema";
@@ -57,6 +57,13 @@ export async function planOverview(userId: string) {
   };
 }
 export type PlanOverview = Awaited<ReturnType<typeof planOverview>>;
+
+/** The Premium celebration has started, so it isn't due again (src/lib/premium-welcome.ts). */
+export async function markPremiumWelcomed(userId: string) {
+  await withUser(userId, (tx) =>
+    tx.update(users).set({ premiumWelcomedAt: sql`now()` }).where(and(eq(users.id, userId), eq(users.plan, "premium"))),
+  );
+}
 
 /** Used by billing-actions; kept here so the query shape stays in one place. */
 export async function hasOpenUpgradeRequest(userId: string) {

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { withUser } from "@/db";
 import { upgradeRequests } from "@/db/schema";
 import { requireUser } from "@/lib/auth/session";
-import { getBillingSettings, hasOpenUpgradeRequest } from "@/lib/billing";
+import { getBillingSettings, hasOpenUpgradeRequest, markPremiumWelcomed } from "@/lib/billing";
 import { isFeatureKey } from "@/lib/features";
 import { rateLimit, TOO_MANY } from "@/lib/rate-limit";
 
@@ -34,4 +34,10 @@ export async function requestUpgrade(feature: string | null, note: string): Prom
   }
   revalidatePath("/", "layout");
   return { ok: true };
+}
+
+/** Called as the Premium celebration starts. No revalidation: the page must not change under the animation. */
+export async function premiumWelcomeShown() {
+  const { userId } = await requireUser();
+  await markPremiumWelcomed(userId);
 }

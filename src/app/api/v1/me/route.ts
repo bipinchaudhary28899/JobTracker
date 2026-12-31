@@ -3,6 +3,7 @@ import { withUser } from "@/db";
 import { authed, json, readJson } from "@/lib/api";
 import { isAdmin } from "@/lib/admin";
 import { getFormOptions, getProfile } from "@/lib/data";
+import { premiumWelcomeDue } from "@/lib/premium-welcome";
 import { hasCurrentConsent, PRIVACY_NOTICE_CHANGES, PRIVACY_NOTICE_VERSION } from "@/lib/privacy";
 import { logAccess } from "@/lib/privacy-server";
 import { rateLimit, TOO_MANY } from "@/lib/rate-limit";
@@ -17,7 +18,8 @@ export async function GET(req: Request) {
       track: { key: track.key, label: track.label, roles: track.roles, skills: track.skills, skillLabel: track.skillLabel, rounds: track.rounds },
       options,
       // The app shows the Admin section only to admins (the admin API refuses everyone else anyway).
-      account: { admin, plan: p.plan },
+      // premiumWelcome: the app plays its Premium celebration while this is true.
+      account: { admin, plan: p.plan, premiumWelcome: premiumWelcomeDue(p) },
       // The app shows its consent screen while this is true (other routes answer 403 until then).
       privacy: {
         consentRequired: !hasCurrentConsent(p.privacyNoticeVersion),

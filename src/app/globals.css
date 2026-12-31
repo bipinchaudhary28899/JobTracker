@@ -249,6 +249,33 @@
   .bd-turn { transform: none; }
 }
 
+/* ------------------------------------------------------------------ Premium celebration
+   components/premium-welcome.tsx: plays once when someone gets Premium. The disc pops, the sparkle draws and
+   fills, rings and sparks burst out, the words rise. Default styles are the finished picture (reduced motion). */
+.pw-disc { fill: #6258c9; }
+.pw-star { fill: #fff; stroke: #fff; stroke-width: 1.1; stroke-linejoin: round; }
+.pw-ring { fill: none; stroke: #8f86e6; stroke-width: 2; opacity: 0; }
+.pw-spark { opacity: 0; }
+.pw-tone-0 { fill: #8f86e6; }
+.pw-tone-1 { fill: var(--signal); }
+.pw-tone-2 { fill: #b9b2f5; }
+@media (prefers-reduced-motion: no-preference) {
+  .pw-disc { animation: jt-dot 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 0.15s both; }
+  .pw-star { stroke-dasharray: 1; animation: jt-draw 0.65s cubic-bezier(0.65, 0, 0.35, 1) 0.4s both, pw-fill 0.3s ease-out 0.95s both; }
+  .pw-ring { animation: pw-ring 0.9s cubic-bezier(0.25, 0.46, 0.45, 0.94) 1s both; }
+  .pw-ring-2 { animation-delay: 1.16s; }
+  .pw-spark { animation: pw-spark 1.05s cubic-bezier(0.16, 1, 0.3, 1) calc(1s + var(--wait, 0ms)) both; }
+  .pw-rise { animation: jt-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--wait, 1s) both; }
+}
+@keyframes pw-fill { from { fill-opacity: 0; } to { fill-opacity: 1; } }
+@keyframes pw-ring { 0% { transform: scale(1); opacity: 0; } 15% { opacity: 0.7; } 100% { transform: scale(2.3); opacity: 0; } }
+@keyframes pw-spark {
+  0% { transform: translateY(-30px) scale(0.2); opacity: 0; }
+  20% { opacity: 1; }
+  60% { transform: translateY(var(--far)) scale(1); opacity: 1; }
+  100% { transform: translateY(calc(var(--far) - 6px)) scale(0); opacity: 0; }
+}
+
 /* ------------------------------------------------------------------ Loader
    components/jt-loader.tsx: the J draws, holds, then erases on a 1.6s loop; the dot pulses and pings. */
 .jt-loader { color: var(--foreground); }
