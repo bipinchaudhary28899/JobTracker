@@ -5,7 +5,7 @@ import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useState } from "react";
-import { Linking, Platform, View } from "react-native";
+import { AppState, Linking, Platform, View } from "react-native";
 import { api } from "../api";
 import { C } from "../theme";
 import { Text } from "./Typography";
@@ -14,7 +14,7 @@ import { Button, Card, Muted, useToast } from "./ui";
 type AppUpdate = { version: string; url: string };
 
 const INSTALLED = Constants.expoConfig?.version ?? "1.0.0";
-const CHECK_EVERY = 6 * 60 * 60_000;
+const CHECK_EVERY = 60 * 60_000;
 const LATER_FOR = 7 * 24 * 60 * 60_000;
 const LATER_KEY = "jt_update_later";
 
@@ -31,7 +31,7 @@ function isNewer(a: string, b: string) {
 let known: AppUpdate | null = null;
 let checkedAt = 0;
 
-/** The newer version, if there is one. Asks the server at most every 6 hours; no answer means no notice. */
+/** The newer version, if there is one. Asks the server at most once an hour; no answer means no notice. */
 async function findUpdate() {
   if (Platform.OS !== "android" || Date.now() - checkedAt < CHECK_EVERY) return known;
   checkedAt = Date.now();
@@ -48,8 +48,11 @@ function useAppUpdate() {
   const [update, setUpdate] = useState(known);
   useFocusEffect(useCallback(() => {
     let left = false;
-    findUpdate().then((u) => { if (!left) setUpdate(u); });
-    return () => { left = true; };
+    const check = () => { findUpdate().then((u) => { if (!left) setUpdate(u); }); };
+    check();
+    // The app can stay open for days: look again when it comes back to the front.
+    const sub = AppState.addEventListener("change", (s) => { if (s === "active") check(); });
+    return () => { left = true; sub.remove(); };
   }, []));
   return update;
 }
@@ -61,21 +64,25 @@ function useOpenUpdate() {
     WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url).catch(() => toast("Couldn't open the browser.", "error")));
 }
 
+/** What "Later" was pressed on, saved as "1.8.0 1767200000000". Older apps saved only the time, which hides nothing now. */
 const readLater = () => {
-  try { return Number(SecureStore.getItem(LATER_KEY)) || 0; } catch { return 0; }
+  try {
+    const [version, until] = (SecureStore.getItem(LATER_KEY) ?? "").split(" ");
+    return { version, until: Number(until) || 0 };
+  } catch { return { version: "", until: 0 }; }
 };
 
-/** The notice on Home. "Later" hides it for a week; the link under the version number stays. */
+/** The notice on Home. "Later" hides that version for a week, and a newer one shows again; the link under the version number stays. */
 export function UpdateCard() {
   const update = useAppUpdate();
   const open = useOpenUpdate();
-  const [hiddenUntil, setHiddenUntil] = useState(readLater);
-  if (!update || Date.now() < hiddenUntil) return null;
+  const [hidden, setHidden] = useState(readLater);
+  if (!update || (hidden.version === update.version && Date.now() < hidden.until)) return null;
 
   const later = () => {
     const until = Date.now() + LATER_FOR;
-    setHiddenUntil(until);
-    try { SecureStore.setItem(LATER_KEY, String(until)); } catch {}
+    setHidden({ version: update.version, until });
+    try { SecureStore.setItem(LATER_KEY, `${update.version} ${until}`); } catch {}
   };
 
   return (
