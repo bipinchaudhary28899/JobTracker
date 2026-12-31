@@ -11,9 +11,10 @@ import { Button } from "@/components/ui/button";
 import { setOpeningStatusAction } from "@/lib/openings-actions";
 import { ADVICE, MAX_AGE_DAYS, type Advice } from "@/lib/job-advice";
 import type { Check as Point, Part, ResumeFit } from "@/lib/job-match";
-import { checkAll, type CheckResult, type Progress } from "@/lib/check-all";
+import { applyStep, checkAll, LIVE, readSteps, type CheckResult, type Live } from "@/lib/check-all";
 import { safe } from "@/lib/safe-call";
 import { cn } from "@/lib/utils";
+import { CheckProgress } from "@/components/check-progress";
 import { LoadMore, useIncremental } from "@/components/load-more";
 import { WatchCompaniesDialog, type WatchItem } from "@/components/watch-companies-dialog";
 
@@ -134,7 +135,8 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
   // New openings start with the last few days only; older ones are a click away.
   const [recentChoice, setRecent] = useState<boolean | null>(null);
   const recent = recentChoice ?? status === "new";
-  const [progress, setProgress] = useState<Progress | null>(null);
+  // What the check has read, company by company. Stays after the check until it's closed.
+  const [live, setLive] = useState<Live | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   // useIncremental starts over when it gets a new array, so the filtered list has to stay the same one between renders.
   const shown = useMemo(() => rows.filter((r) => (!worth || isWorth(r)) && (!recent || isRecent(r))), [rows, worth, recent]);
@@ -147,17 +149,18 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
 
   const check = async () => {
     setChecking(true);
-    setProgress(null);
+    setLive(null);
     let shown = 0;
     let soon: ReturnType<typeof setTimeout> | undefined;
     try {
       const r = await checkAll(async (since) => {
-        const res = await fetch("/api/openings/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(since ? { since } : {}) });
+        const res = await fetch("/api/openings/refresh", { method: "POST", headers: { "Content-Type": "application/json", Accept: LIVE }, body: JSON.stringify(since ? { since } : {}) });
+        if (res.ok && res.body && res.headers.get("content-type")?.includes(LIVE)) return readSteps(res.body.getReader(), (s) => setLive((l) => applyStep(l, s)));
         const body = (await res.json().catch(() => ({}))) as CheckResult & { ok?: boolean; error?: string };
         if (!res.ok || !body.ok) throw new Error(body.error ?? "Couldn't check the career sites.");
         return body;
       }, (p) => {
-        setProgress(p);
+        setLive((l) => l && { ...l, jobs: null });
         // Show jobs as they come in. A moment later, so the last call doesn't load the page twice at once.
         if (p.found !== shown) { shown = p.found; clearTimeout(soon); soon = setTimeout(() => router.refresh(), 500); }
       }, (err) => err instanceof TypeError);
@@ -205,9 +208,7 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
         </div>
       </div>
       <WatchCompaniesDialog open={choosing} onOpenChange={setChoosing} items={watchlist} onAdded={check} />
-      {checking && <p role="status" className="text-sm text-muted-foreground">
-        {progress && progress.done === progress.sites ? `All ${progress.sites} career sites read, ${progress.found} new ${progress.found === 1 ? "opening" : "openings"}. Reading the job descriptions to score them.` : progress ? `${progress.done} of ${progress.sites} career sites read, ${progress.found} new ${progress.found === 1 ? "opening" : "openings"} so far. Some sites ask us to slow down, so the last ones take longest.` : "Reading each company's career site."} This can take several minutes. Keep this page open.
-      </p>}
+      {(checking || live) && <CheckProgress live={live} checking={checking} onClose={() => setLive(null)} />}
 
       {/* While a check runs, the sites still to come would show up here as missed. */}
       {!checking && missed.length + byHand.length > 0 && <NotChecked missed={missed} byHand={byHand} />}

@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, getTableColumns, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { withUser, type Tx } from "@/db";
 import { applications, openings, portals } from "@/db/schema";
+import type { Step } from "@/lib/check-all";
 import { DETAILS, failureReason, FETCHERS, matchesSearch, PartlyRead, type Ats, type Detail, type Posting } from "@/lib/job-boards";
 import { htmlToText, isCopy, readJob, type Listing } from "@/lib/job-match";
 import { saveApplicationFor } from "@/lib/mutations";
@@ -46,9 +47,10 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
  *
  * One call can't outlast the server's 5 minutes, and some sites ask us to slow down, so a check can
  * take several calls: while `left` isn't zero, call again with `since` set to the `startedAt` of
- * the first. Sites already read since then aren't read again.
+ * the first. Sites already read since then aren't read again. `onStep` hears about each site as it's read.
  */
-export async function refreshOpenings(userId: string, opts: { days?: number; since?: Date } = {}) {
+export async function refreshOpenings(userId: string, opts: { days?: number; since?: Date; onStep?: (s: Step) => void } = {}) {
+  const tell = opts.onStep ?? (() => {});
   const days = opts.days ?? 14;
   const started = Date.now();
   const since = opts.since && opts.since.getTime() <= started && opts.since.getTime() > started - CARRY_ON_MS ? opts.since : null;
@@ -62,6 +64,7 @@ export async function refreshOpenings(userId: string, opts: { days?: number; sin
       .orderBy(...(since ? [sql`(${portals.checkError} is not null and ${portals.checkError} <> ${NOT_REACHED})`] : []), sql`${portals.lastCheckedAt} asc nulls first`, portals.priority);
   })).map((b) => ({ ...b, name: companyNameOf(b).slice(0, 200) }));
   const boards = since ? watched.filter((b) => !b.lastCheckedAt || b.lastCheckedAt < since) : watched;
+  tell({ step: "start", sites: watched.map((b) => ({ id: b.id, company: b.name })), left: boards.map((b) => b.id) });
   const errors: string[] = [];
   /** `retry`: the site was busy or slow, or wasn't reached, so asking again may work. */
   const failed: { company: string; url: string | null; retry: boolean; why: string }[] = [];
@@ -72,7 +75,8 @@ export async function refreshOpenings(userId: string, opts: { days?: number; sin
   const check = async (b: (typeof boards)[number]): Promise<Answer> => {
     if (Date.now() - started > SITES_MS) return "failed";
     waiting.delete(b);
-    let posts: Posting[], refused: unknown = null;
+    tell({ step: "reading", id: b.id });
+    let posts: Posting[], refused: unknown = null, added = 0;
     try {
       try {
         posts = await FETCHERS[b.ats as Ats](b.slug!);
@@ -86,7 +90,7 @@ export async function refreshOpenings(userId: string, opts: { days?: number; sin
       const rows = fit.filter((p) => !p.posted || p.posted.getTime() >= cutoff);
       matching += rows.length;
       // Added once it's known: `inserted += await …` loses what other sites added meanwhile.
-      const added = await withUser(userId, async (tx) => {
+      added = await withUser(userId, async (tx) => {
         let n = 0;
         for (let i = 0; i < rows.length; i += 200) {
           const r = await tx.insert(openings).values(rows.slice(i, i + 200).map((p) => ({
@@ -104,6 +108,7 @@ export async function refreshOpenings(userId: string, opts: { days?: number; sin
       });
       inserted += added;
       if (refused) throw refused;
+      tell({ step: "read", id: b.id, found: added });
       return "read";
     } catch (err) {
       const answer = answerFor(err);
@@ -111,7 +116,9 @@ export async function refreshOpenings(userId: string, opts: { days?: number; sin
       // A site that changed its format won't change back in a minute.
       const why = failureReason(err);
       await withUser(userId, (tx) => tx.update(portals).set({ checkError: why }).where(eq(portals.id, b.id))).catch(() => {});
-      failed.push({ company: b.name, url: b.url, why, retry: answer === "failed" && !/changed its format/.test(String(err)) });
+      const retry = answer === "failed" && !/changed its format/.test(String(err));
+      failed.push({ company: b.name, url: b.url, why, retry });
+      tell({ step: "missed", id: b.id, found: added, retry, why });
       return answer;
     }
   };
@@ -128,7 +135,7 @@ export async function refreshOpenings(userId: string, opts: { days?: number; sin
   }
   if (waiting.size) await withUser(userId, (tx) => tx.update(portals).set({ checkError: NOT_REACHED }).where(inArray(portals.id, [...waiting].map((b) => b.id))));
   // The jobs are saved by now, so trouble reading descriptions never loses them.
-  const details = await readDetails(userId, described, started + CHECK_MS).catch((err) => {
+  const details = await readDetails(userId, described, started + CHECK_MS, (done, total) => tell({ step: "jobs", done, total })).catch((err) => {
     console.error("reading job descriptions failed", err);
     return { read: 0, waiting: 0 };
   });
@@ -164,7 +171,7 @@ async function markClosed(tx: Tx, portalId: string, listed: string[]) {
  * Saves the description, and what it asks for, on openings that don't have one yet: from the boards'
  * lists where they include it, else one request per job, newest first. Returns how many were read and how many are still waiting.
  */
-async function readDetails(userId: string, described: Map<string, { title: string; html: string }>, until: number) {
+async function readDetails(userId: string, described: Map<string, { title: string; html: string }>, until: number, onRead: (done: number, total: number) => void) {
   const waiting = await withUser(userId, (tx) =>
     tx.select({ id: openings.id, title: openings.title, url: openings.url, ats: portals.ats, slug: portals.atsSlug })
       .from(openings).leftJoin(portals, eq(portals.id, openings.portalId))
@@ -184,6 +191,8 @@ async function readDetails(userId: string, described: Map<string, { title: strin
     if (d) keep(w, d.html);
     else if (w.slug && DETAILS[w.ats as Ats] && ask.length < DETAILS_PER_CHECK) ask.push(w);
   }
+  let asked = 0;
+  if (ask.length) onRead(0, ask.length);
   const one = async (w: (typeof waiting)[number]): Promise<Answer> => {
     if (Date.now() > until) return "failed";
     try {
@@ -193,6 +202,8 @@ async function readDetails(userId: string, described: Map<string, { title: strin
       const answer = answerFor(err);
       if (answer === "gone") found.push({ id: w.id, title: w.title, text: null, posted: null });
       return answer;
+    } finally {
+      onRead(++asked, ask.length);
     }
   };
   await Promise.all([

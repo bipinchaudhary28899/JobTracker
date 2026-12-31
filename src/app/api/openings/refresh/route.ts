@@ -8,10 +8,9 @@ export const maxDuration = 300;
 export async function POST(req: Request) {
   const { userId } = await requireUser();
   try {
-    const r = await runCheck(userId, await req.json().catch(() => ({})));
     // No revalidatePath: the page refreshes itself, and nothing of the student's is cached. Clearing the
     // shared shell here only made that refresh race with its rebuild.
-    return Response.json(r.data, { status: r.status });
+    return await runCheck(req, userId, await req.json().catch(() => ({})));
   } catch (err) {
     console.error("openings refresh failed", err);
     return Response.json({ ok: false, error: "Couldn't check the career sites. Try again." }, { status: 500 });
