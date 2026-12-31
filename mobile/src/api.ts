@@ -21,6 +21,8 @@ const TOKEN_KEY = "cq_token";
 const SERVER_KEY = "jt_server";
 let baseUrl = DEFAULT_API_URL;
 let memoryToken: string | null = null;
+/** The admin panel's own sign-in (POST /admin/login). Kept in memory only, so it ends with the app or the account's sign-in. */
+let adminToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
 let onConsentRequired: (() => void) | null = null;
 let onAccountChanged: (() => void) | null = null;
@@ -68,12 +70,17 @@ export async function loadToken() {
   memoryToken = await store.get(TOKEN_KEY);
   return memoryToken;
 }
+export function setAdminToken(t: string | null) {
+  adminToken = t;
+}
 export async function saveToken(t: string) {
   memoryToken = t;
+  adminToken = null;
   await store.set(TOKEN_KEY, t);
 }
 export async function clearToken() {
   memoryToken = null;
+  adminToken = null;
   await store.del(TOKEN_KEY);
 }
 export const getToken = () => memoryToken;
@@ -96,7 +103,7 @@ export function setAccountChangedHandler(fn: () => void) {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public fieldErrors?: Record<string, string[]>) {
+  constructor(message: string, public status: number, public fieldErrors?: Record<string, string[]>, public code?: string) {
     super(message);
   }
 }
@@ -119,6 +126,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
           ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
           ...(memoryToken ? { Authorization: `Bearer ${memoryToken}` } : {}),
           ...(init.method && init.method !== "GET" ? accountHeader() : {}),
+          ...(adminToken && path.startsWith("/admin") ? { "X-JT-Admin": adminToken } : {}),
         },
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       }),
@@ -143,7 +151,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   if (res.status === 429) throw new ApiError(data.error ?? "Too many attempts. Wait a few minutes and try again.", 429);
   if (!res.ok) {
     const msg = res.status >= 500 ? "Something went wrong on the server. Try again in a moment." : data.error ?? `Request failed (${res.status})`;
-    throw new ApiError(msg, res.status, data.fieldErrors);
+    throw new ApiError(msg, res.status, data.fieldErrors, data.code);
   }
   return data as T;
 }

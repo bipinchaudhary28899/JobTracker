@@ -40,10 +40,10 @@ const NAV: { href: string | null; label: string; icon: BrandIconName; soon?: boo
 
 type User = { name: string; email: string; avatarUrl: string | null };
 
-// Shown only to admins (users.role = 'admin'); the page itself checks again.
+// Shown only to admins (users.role = 'admin'); the panel has its own sign-in (/admin/login).
 const ADMIN_NAV = { href: "/admin", label: "Admin", icon: "target" as BrandIconName };
 
-// Only in the last week of December (src/lib/wrap.ts); the page itself checks again.
+// Only in the last week of December (src/lib/wrap.ts); the panel has its own sign-in (/admin/login).
 const wrapNav = (year: number) => ({ href: "/wrap", label: `${year} Wrap`, icon: "trophy" as BrandIconName });
 
 function NavLinks({ onNavigate, admin = false, wrap = null }: { onNavigate?: () => void; admin?: boolean; wrap?: number | null }) {

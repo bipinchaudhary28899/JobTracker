@@ -4,19 +4,18 @@ import { sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { withUser } from "@/db";
-import { isAdmin } from "@/lib/admin";
-import { requireUser } from "@/lib/auth/session";
+import { getAdminSession } from "@/lib/admin-session";
 import { FEATURE_KEYS } from "@/lib/features";
 
-// Admin writes. Each one re-checks admin rights here and again inside the database function.
+// Admin writes. Each one re-checks the panel's sign-in here and admin rights inside the database function.
 
 export type AdminResult = { ok: true } | { ok: false; error: string };
 
 async function asAdmin(fn: (userId: string) => Promise<void>): Promise<AdminResult> {
-  const { userId } = await requireUser();
-  if (!(await isAdmin(userId))) return { ok: false, error: "Only admins can do that." };
+  const session = await getAdminSession();
+  if (!session) return { ok: false, error: "Your admin sign-in ended. Sign in to the panel again." };
   try {
-    await fn(userId);
+    await fn(session.userId);
   } catch (err) {
     console.error("admin action failed", err);
     const msg = err instanceof Error ? err.message : "";

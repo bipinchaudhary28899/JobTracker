@@ -340,6 +340,7 @@ Always migrate before deploying code that depends on the new schema.
 | `029_year_wrap_cache.sql` | `wrap_totals` and `wrap_refreshes` (RLS, no policies): everyone's totals, kept between visits |
 | `030_year_wrap_consent.sql` | the year wrap counts only people who agreed to the notice of 28 December 2026 or later |
 | `031_linkedin_posts.sql` | `linkedin_posts`, `linkedin_drafts` and `linkedin_reports`: a student's own LinkedIn posts with their numbers, the next drafts with what they test, and the written findings, with RLS |
+| `032_admin_login_track_records.sql` | `admin_logins` (the admin panel's own login, RLS, no policies) and the functions behind its track records, as numbers only |
 
 ### Import an existing spreadsheet tracker
 
@@ -413,14 +414,31 @@ details, the duties they create for whoever runs the site, and the breach runboo
 
 ## Admin page and premium switch
 
-`/admin` is for accounts with `users.role = 'admin'`. It shows counts, accounts (name, email, plan,
-dates, application count; never anyone's records), upgrade requests, privacy requests with their
-due dates, and an audit log. Make an account admin with the owner connection:
+`/admin` has its own username and password. Being signed in to JobTracker, even as an admin, doesn't open it.
+
+- **Overview**: accounts, who is active, applications, callbacks, interviews and offers for everyone together,
+  week by week, who is furthest along and who might need help.
+- **People**: every account with its numbers, to sort, filter and search, and a track record for each person.
+- **Manage**: the premium switch, accounts, upgrade requests, privacy requests with their due dates, and the
+  admin log, which also records every sign-in to the panel.
+
+The panel shows numbers only, never a company, role, note, salary, question or password. A person's numbers appear
+once they agree to the privacy notice of 31 December 2026 or later, which says so (`admin_may_count()` in migration
+032); until then only their account details and number of applications are shown.
+
+Set the login with the owner connection. It asks for the username and password, which are never stored in the
+code or the repository (the database keeps a bcrypt hash):
 
 ```bash
 npm run admin -- you@example.com                  # local
 npm run admin -- you@example.com --target live    # hosted
+npm run admin -- you@example.com --sql            # prints SQL for the database's SQL editor instead
+npm run admin -- you@example.com --revoke         # takes admin rights and the login away
 ```
+
+Running it again changes the login and ends every open panel session. A session lasts 8 hours, in a cookie only
+`/admin` receives; the Android app gets a token from `POST /api/v1/admin/login`. Tries are limited to 10 per
+connection and per username in 15 minutes.
 
 **Payments** is a master switch, off by default: every feature is free. Turn it on and tick
 features (`src/lib/features.ts`: AI connections, Analytics, Achievements, CSV import) to make them Premium.

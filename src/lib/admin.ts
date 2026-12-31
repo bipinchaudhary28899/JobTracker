@@ -1,16 +1,16 @@
 import "server-only";
 import { sql } from "drizzle-orm";
-import { notFound } from "next/navigation";
 import { cache } from "react";
 import { withUser } from "@/db";
-import { requireUser } from "@/lib/auth/session";
+import type { Person } from "@/lib/admin-stats";
 import { getBillingSettings } from "@/lib/billing";
 import { RESPONSE_DAYS } from "@/lib/privacy";
 
-// The admin page. Who is an admin lives in the database (users.role, set by the operator with
-// SQL), and every admin query runs through SECURITY DEFINER functions that check it again
-// (migration 013), so a bug here can't hand admin data to anyone else.
+// The admin panel's data. The panel has its own sign-in (admin-session.ts). Who is an admin lives in the
+// database (users.role, set by the operator), and every admin query runs through SECURITY DEFINER functions
+// that check it again (migrations 013 and 032), so a bug here can't hand admin data to anyone else.
 
+/** Whether the account has the admin role. It decides who sees the link to the panel, not who gets in. */
 export const isAdmin = cache(async (userId: string) => {
   try {
     const r = await withUser(userId, (tx) => tx.execute<{ ok: boolean }>(sql`select is_admin() as ok`));
@@ -19,13 +19,6 @@ export const isAdmin = cache(async (userId: string) => {
     return false;
   }
 });
-
-/** The signed-in admin, or a 404 for everyone else (the page doesn't admit it exists). */
-export async function requireAdmin() {
-  const user = await requireUser();
-  if (!(await isAdmin(user.userId))) notFound();
-  return user;
-}
 
 type Overview = {
   users: number; premium: number; signups_7d: number; active_7d: number; applications: number;
@@ -87,3 +80,52 @@ export async function getAdminData(userId: string, timezone: string, search: str
   };
 }
 export type AdminData = Awaited<ReturnType<typeof getAdminData>>;
+
+// ---------------------------------------------------------------- track records
+
+const adminTimezone = cache(async (userId: string) =>
+  (await withUser(userId, (tx) => tx.execute<{ tz: string; today: string }>(sql`
+    select timezone tz, to_char(now() at time zone timezone, 'YYYY-MM-DD') today from users where id = app_user_id()`))).rows[0]);
+
+type PersonRow = {
+  id: string; name: string; email: string; role: string; plan: string; joined: Date; last_seen: Date | null; tracked: number; counted: boolean;
+  sent: number; sent_30d: number; callbacks: number; interviews: number; offers: number; rejected: number; in_progress: number;
+  active_days: number; active_days_30d: number; current_streak: number; longest_streak: number; idle_days: number | null;
+};
+
+/** Every account with its numbers, newest first, or just one. */
+export async function getPeople(adminId: string, personId: string | null = null): Promise<Person[]> {
+  const { tz } = await adminTimezone(adminId);
+  const fmt = new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "numeric", month: "short", year: "numeric" });
+  const rows = (await withUser(adminId, (tx) => tx.execute<PersonRow>(sql`select * from admin_people(${personId}::uuid)`))).rows;
+  return rows.map((r) => ({
+    id: r.id, name: r.name, email: r.email, role: r.role, plan: r.plan, tracked: r.tracked,
+    joined: fmt.format(new Date(r.joined)), joinedAt: new Date(r.joined).getTime(), lastSeen: r.last_seen ? fmt.format(new Date(r.last_seen)) : null,
+    numbers: r.counted ? {
+      sent: r.sent, sent30: r.sent_30d, callbacks: r.callbacks, interviews: r.interviews, offers: r.offers, rejected: r.rejected,
+      inProgress: r.in_progress, activeDays: r.active_days, activeDays30: r.active_days_30d, streak: r.current_streak,
+      longest: r.longest_streak, idleDays: r.idle_days,
+    } : null,
+  }));
+}
+
+export type Week = { week: string; signups: number; activePeople: number; activeDays: number; sent: number; callbacks: number; interviews: number };
+
+/** Week by week, oldest first: everyone together, or one person. */
+export async function getWeekly(adminId: string, personId: string | null = null, weeks = 16): Promise<Week[]> {
+  const { today } = await adminTimezone(adminId);
+  return (await withUser(adminId, (tx) => tx.execute<Week>(sql`
+    select to_char(week, 'YYYY-MM-DD') week, signups, active_people "activePeople", active_days "activeDays", sent, callbacks, interviews
+    from admin_weekly(${personId}::uuid, ${weeks}, ${today}::date)`))).rows;
+}
+
+/** One person's applications by status, activities by type and rounds by outcome. */
+export async function getPersonCounts(adminId: string, personId: string) {
+  const rows = (await withUser(adminId, (tx) => tx.execute<{ kind: string; key: string; n: number }>(sql`
+    select * from admin_person_counts(${personId}::uuid) order by n desc`))).rows;
+  const of = (kind: string) => rows.filter((r) => r.kind === kind).map(({ key, n }) => ({ key, n }));
+  return { statuses: of("status"), activities: of("activity"), rounds: of("round") };
+}
+
+export const getAdminOverview = async (adminId: string) =>
+  (await withUser(adminId, (tx) => tx.execute<{ o: Overview }>(sql`select admin_overview() as o`))).rows[0].o;

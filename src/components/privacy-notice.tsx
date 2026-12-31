@@ -74,6 +74,8 @@ function NoticeEn({ contact }: { contact: Contact }) {
           "To run your tracker, calendar, analytics and reminders."],
         [<><strong>Yearly totals:</strong> how many applications you sent and companies you applied to, your interviews, active days, busiest day and longest streak, worked out from the records above.</>,
           "To show you, in the last week of December, how your year compares with other JobTracker users. Others see only how many people did as much as they did or more, never your name or your numbers, and only when at least 5 people are counted."],
+        [<><strong>Your track record in numbers:</strong> how many applications you sent and how many reached each stage, your interview rounds by result, your activities by type, active days and streaks, worked out from the records above.</>,
+          "So the people who run JobTracker can see how job searches are going, find who might need help, and improve JobTracker. They see these numbers with your name and email on the admin page."],
         [<><strong>Your resumes:</strong> their names, the files you upload, their text, and earlier versions of that text.</>,
           "To keep them in one place, match them to jobs, and show which version brings replies."],
         [<><strong>Portal logins you choose to save:</strong> the email or username and password you use on job sites.</>,
@@ -111,7 +113,8 @@ function NoticeEn({ contact }: { contact: Contact }) {
       </ul>
       <p className="mt-3">
         Within JobTracker, the operator&rsquo;s admin page shows account details (name, email, plan, sign-up and last sign-in
-        dates, number of applications) and the requests people send us, never your applications, notes or saved passwords.
+        dates, number of applications), your track record in numbers (section 2) and the requests people send us. It never shows
+        your companies, roles, notes, salaries, interview questions or saved passwords.
         Career-portal icons are fetched by our server, so your browser doesn&rsquo;t contact Google for them.
       </p>
       <p className="mt-3">
@@ -206,6 +209,8 @@ function NoticeHi({ contact }: { contact: Contact }) {
           "आपका ट्रैकर, कैलेंडर, एनालिटिक्स और रिमाइंडर चलाने के लिए।"],
         [<><strong>साल के कुल आंकड़े:</strong> आपने कितने आवेदन भेजे और कितनी कंपनियों में, आपके इंटरव्यू, सक्रिय दिन, सबसे व्यस्त दिन और सबसे लंबी स्ट्रीक, जो ऊपर दिए रिकॉर्ड से गिने जाते हैं।</>,
           "दिसंबर के आखिरी हफ़्ते में आपको यह दिखाने के लिए कि JobTracker के दूसरे यूज़र्स की तुलना में आपका साल कैसा रहा। दूसरों को केवल यह दिखता है कि कितने लोगों ने उनके बराबर या उनसे ज़्यादा किया, आपका नाम या आपके आंकड़े कभी नहीं, और वह भी तभी जब कम से कम 5 लोग गिने गए हों।"],
+        [<><strong>आंकड़ों में आपकी प्रगति:</strong> आपने कितने आवेदन भेजे और कितने किस चरण तक पहुँचे, नतीजे के हिसाब से इंटरव्यू राउंड, प्रकार के हिसाब से गतिविधियाँ, सक्रिय दिन और स्ट्रीक, जो ऊपर दिए रिकॉर्ड से गिने जाते हैं।</>,
+          "ताकि JobTracker चलाने वाले लोग देख सकें कि नौकरी की खोज कैसी चल रही है, किसे मदद चाहिए, और JobTracker को बेहतर बना सकें। एडमिन पेज पर ये आंकड़े आपके नाम और ईमेल के साथ दिखते हैं।"],
         [<><strong>आपके रिज़्यूमे:</strong> उनके नाम, आपकी अपलोड की गई फ़ाइलें, उनका टेक्स्ट और उस टेक्स्ट के पुराने संस्करण।</>,
           "ताकि आप उन्हें एक जगह रख सकें, नौकरियों से मिला सकें और देख सकें कि किस संस्करण पर जवाब आते हैं।"],
         [<><strong>पोर्टल लॉगिन जिन्हें आप सहेजना चुनते हैं:</strong> जॉब साइटों पर इस्तेमाल होने वाला ईमेल या यूज़रनेम और पासवर्ड।</>,
@@ -244,7 +249,7 @@ function NoticeHi({ contact }: { contact: Contact }) {
       </ul>
       <p className="mt-3">
         JobTracker के भीतर, संचालक का एडमिन पेज खाते की जानकारी (नाम, ईमेल, प्लान, साइन-अप और पिछले साइन-इन की तारीखें, आवेदनों की
-        संख्या) और लोगों के भेजे अनुरोध दिखाता है, लेकिन आपके आवेदन, नोट्स या सहेजे गए पासवर्ड कभी नहीं। करियर पोर्टल के आइकन हमारा सर्वर
+        संख्या), आंकड़ों में आपकी प्रगति (भाग 2) और लोगों के भेजे अनुरोध दिखाता है, लेकिन आपकी कंपनियाँ, पद, नोट्स, वेतन, इंटरव्यू के सवाल या सहेजे गए पासवर्ड कभी नहीं। करियर पोर्टल के आइकन हमारा सर्वर
         लाता है, इसलिए आपका ब्राउज़र इनके लिए Google से संपर्क नहीं करता।
       </p>
       <p className="mt-3">
@@ -315,7 +320,7 @@ export function NoticeSummary({ contactEmail, updated }: { contactEmail: string 
     <ul className="space-y-2.5 text-sm text-muted-foreground">
       {updated && <li><strong className="text-foreground">What changed:</strong> {PRIVACY_NOTICE_CHANGES}</li>}
       <li><strong className="text-foreground">What we keep:</strong> your account details, the job-search records you enter (applications, portals, interviews, notes, salary figures), your resumes, your job profile and saved answers, and a one-year log of sign-ins.</li>
-      <li><strong className="text-foreground">Why:</strong> only to run your tracker and reminders, show how your year compares with other users (totals only, never your name or numbers), and run any AI connections you turn on. No ads, no selling, no AI training.</li>
+      <li><strong className="text-foreground">Why:</strong> only to run your tracker and reminders, show how your year compares with other users (totals only, never your name or numbers), let the people who run JobTracker see how your search is going in numbers, and run any AI connections you turn on. No ads, no selling, no AI training.</li>
       <li><strong className="text-foreground">Where:</strong> stored by Supabase (Tokyo) and served by Vercel (US). Google only if you sign in with Google.</li>
       <li><strong className="text-foreground">Your control:</strong> download, correct or delete everything at any time in Settings › Privacy. Deleting takes effect at once.</li>
       <li><strong className="text-foreground">Questions or complaints:</strong> {contactEmail ?? "use the contact form on the privacy notice page"}. We reply within {RESPONSE_DAYS} days.</li>

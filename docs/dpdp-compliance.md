@@ -32,6 +32,7 @@ This is an engineering checklist, not legal advice. Have a lawyer read the notic
 | Security safeguards (s.8(5), Rule 6) | RLS on every table, restricted DB role, AES-256-GCM portal passwords, hashed keys, HTTPS + HSTS + CSP, rate limits |
 | Access logs kept one year (Rules 6(1)(c), 6(1)(e), 8(3)) | `access_log` (sign-ins, consent, exports, deletion, with IP and device); purged after 13 months |
 | Erase when consent is withdrawn (s.8(7), s.12) | `delete_my_account()` cascades every row at once |
+| People who run JobTracker see only what the notice says | The admin panel has its own sign-in and shows numbers, never records, and only for people who agreed to a notice that says so (`admin_may_count()`, migration 032) |
 | Retention limits | Account data: while the account exists. Security log: 1 year. Closed privacy requests: 1 year. Rate-limit counters: 1 day, hashed |
 | Contact for questions (s.8(9), Rule 9) | `PRIVACY_CONTACT_EMAIL` plus the contact form on `/privacy` |
 | Grievances answered in at most 90 days (s.13, Rule 14) | `privacy_requests`; the admin page shows the 30-day promise and the 90-day legal limit, and flags overdue ones |

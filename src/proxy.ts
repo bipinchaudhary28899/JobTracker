@@ -6,14 +6,15 @@ import { ACCOUNT_HEADER, fromAnotherAccount, REFUSED_CODE, REFUSED_HEADER, REFUS
 // (requireUser) and Postgres row-level security enforces tenant isolation.
 // /api/mcp and /api/oauth authenticate with agent keys / OAuth themselves; /.well-known is discovery metadata.
 // /privacy is the public notice and contact form; /consent finishes a first Google sign-in.
+// /admin has its own sign-in (admin-session.ts): its pages send anyone without one to /admin/login.
 // /w/<token> is one person's year wrap, opened from the Android app with a link that soon ends.
 // /s/<link> is a public "Share my journey" card (a signed snapshot the student chose to share).
-const PUBLIC = ["/login", "/signup", "/privacy", "/consent", "/s", "/w", "/r", "/api/r", "/api/auth", "/api/v1", "/downloads", "/api/mcp", "/api/oauth", "/.well-known"];
+const PUBLIC = ["/login", "/signup", "/privacy", "/consent", "/admin", "/s", "/w", "/r", "/api/r", "/api/auth", "/api/v1", "/downloads", "/api/mcp", "/api/oauth", "/.well-known"];
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
-  "Access-Control-Allow-Headers": `Authorization, Content-Type, ${ACCOUNT_HEADER}`,
+  "Access-Control-Allow-Headers": `Authorization, Content-Type, ${ACCOUNT_HEADER}, x-jt-admin`,
 };
 
 export async function proxy(req: NextRequest) {
@@ -25,6 +26,9 @@ export async function proxy(req: NextRequest) {
     for (const [k, v] of Object.entries(CORS)) res.headers.set(k, v);
     return res;
   }
+  // The panel's pages check their own sign-in again (requireAdmin); this only saves a visitor without one the wait.
+  if ((pathname === "/admin" || pathname.startsWith("/admin/")) && pathname !== "/admin/login" && !req.cookies.has("cq_admin"))
+    return NextResponse.redirect(new URL("/admin/login", req.url));
   const isPublic = PUBLIC.some((p) => pathname === p || pathname.startsWith(p + "/"));
   // The Android app sends its session as a Bearer header (no cookies). Accept it for /api/* routes
   // (exports, backup, resumes); the handlers re-verify it with requireUser like a cookie session.

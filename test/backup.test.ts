@@ -35,7 +35,7 @@ const NOT_SAVED: Record<string, string> = {
   access_log: "security record: must not be editable through a file", agent_events: "record of what AI agents did", agent_keys: "keys",
   oauth_clients: "sign-ins of AI agents", oauth_codes: "sign-ins of AI agents", privacy_requests: "messages to JobTracker", upgrade_requests: "messages to JobTracker",
   refer_pages: "a public link: the screen says so", referral_offers: "come in through that link", share_links: "a public link: the screen says so",
-  admin_log: "not a student's", app_settings: "not a student's", wrap_totals: "worked out from the other tables", wrap_refreshes: "not a student's", rate_limits: "not a student's",
+  admin_log: "not a student's", admin_logins: "sign-in to the admin panel", app_settings: "not a student's", wrap_totals: "worked out from the other tables", wrap_refreshes: "not a student's", rate_limits: "not a student's",
 };
 /** Columns a backup doesn't have, and why. user_id is always the account that restores. */
 const NOT_SAVED_COLUMNS: Record<string, Record<string, string>> = {

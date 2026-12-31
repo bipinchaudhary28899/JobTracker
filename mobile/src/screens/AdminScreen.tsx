@@ -1,12 +1,13 @@
-// Admin console: the web app's /admin page (src/components/admin-console.tsx) on a phone.
-// GET /admin answers 404 to anyone who isn't an admin, so that shows as "Admins only".
+// Admin console: the web app's /admin/manage page (src/components/admin/console.tsx) on a phone.
+// The panel has its own username and password: GET /admin answers 403 admin_login_required until they are given.
+// How people are doing (Overview and People) is on the website only.
 import { useEffect, useRef, useState } from "react";
 import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, ApiError, errorMessage } from "../api";
+import { api, ApiError, errorMessage, setAdminToken } from "../api";
 import { BrandIcon } from "../components/BrandIcon";
 import { Text } from "../components/Typography";
-import { Button, Card, Chip, EmptyState, ErrorState, Field, Loading, Muted, Toggle, useToast } from "../components/ui";
+import { Button, Card, Chip, ErrorBox, ErrorState, Field, Loading, Muted, PasswordField, Toggle, useToast } from "../components/ui";
 import { C, themed } from "../theme";
 import { useLoad } from "../useLoad";
 
@@ -54,7 +55,7 @@ export function AdminScreen() {
       const d = await api<AdminData>(`/admin${search ? `?q=${encodeURIComponent(search)}` : ""}`);
       return { admin: true, d };
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404) return { admin: false };
+      if (e instanceof ApiError && e.code === "admin_login_required") return { admin: false };
       throw e;
     }
   }, "Couldn't load the admin console.");
@@ -71,9 +72,9 @@ export function AdminScreen() {
     return (
       <ScrollView
         contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32 }}
-        refreshControl={<RefreshControl refreshing={refreshing} tintColor={C.primary} colors={[C.primaryText]} progressBackgroundColor={C.primary} onRefresh={onRefresh} />}
+        keyboardShouldPersistTaps="handled"
       >
-        <EmptyState icon="shield" title="Admins only" text="This console is for JobTracker admins. Your account doesn't have admin access." />
+        <AdminLogin onDone={reload} />
       </ScrollView>
     );
   }
@@ -115,7 +116,7 @@ export function AdminScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={C.primary} colors={[C.primaryText]} progressBackgroundColor={C.primary} onRefresh={onRefresh} />}
     >
       <Muted style={{ lineHeight: 19 }}>
-        The premium switch, accounts and requests. Admins never see anyone's applications, notes or saved passwords: only account details, counts and the requests people send.
+        The premium switch, accounts and requests. How people are doing is on the website, under Admin. Admins never see anyone's companies, notes or saved passwords.
       </Muted>
 
       <View style={{ gap: 10 }}>
@@ -191,6 +192,35 @@ export function AdminScreen() {
 }
 
 // ---- Sections
+
+/** The panel's own sign-in, apart from the account's. */
+function AdminLogin({ onDone }: { onDone: () => Promise<unknown> }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ token: string }>("/admin/login", { method: "POST", body: { username, password } });
+      setAdminToken(r.token);
+      await onDone();
+    } catch (e) {
+      setError(errorMessage(e, "Couldn't sign in. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section title="Admin sign-in" description="The panel has its own username and password. Your JobTracker sign-in doesn't work here.">
+      {error ? <ErrorBox message={error} /> : null}
+      <Field label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} autoComplete="off" />
+      <PasswordField label="Password" value={password} onChangeText={setPassword} autoCapitalize="none" onSubmitEditing={submit} />
+      <Button title="Sign in" loading={busy} disabled={!username.trim() || !password} onPress={submit} />
+    </Section>
+  );
+}
 
 function Section({ title, description, aside, children }: { title: string; description?: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (

@@ -1,15 +1,22 @@
 import { authed, json, readJson } from "@/lib/api";
 import { resolveUpgradeRequest, setUserPlan, updateBillingSettings, updatePrivacyRequest } from "@/lib/admin-actions";
-import { getAdminData, isAdmin } from "@/lib/admin";
+import { getAdminData } from "@/lib/admin";
+import { getAdminSession } from "@/lib/admin-session";
 import { getProfile } from "@/lib/data";
 import { PREMIUM_CANDIDATES } from "@/lib/features";
 
-/** The admin console's data (404 for anyone who isn't an admin). `?q=` searches accounts. */
+// Besides the app's normal sign-in, these need the admin panel's own one: the token from /admin/login, sent as
+// X-JT-Admin. 403 and not 401, which would sign the app out of the account.
+const signInFirst = () =>
+  json({ error: "The admin panel has its own sign-in now. Use the website, or update the app.", code: "admin_login_required" }, 403);
+
+/** The admin console's data. `?q=` searches accounts. */
 export async function GET(req: Request) {
-  return authed(req, async (userId) => {
-    if (!(await isAdmin(userId))) return json({ error: "Not found" }, 404);
-    const p = await getProfile(userId);
-    const data = await getAdminData(userId, p.timezone, new URL(req.url).searchParams.get("q") ?? "");
+  return authed(req, async () => {
+    const admin = await getAdminSession();
+    if (!admin) return signInFirst();
+    const p = await getProfile(admin.userId);
+    const data = await getAdminData(admin.userId, p.timezone, new URL(req.url).searchParams.get("q") ?? "");
     return json({ ...data, features: PREMIUM_CANDIDATES });
   });
 }
@@ -19,8 +26,8 @@ export async function GET(req: Request) {
  * `{ action: "billing", paymentsEnabled, premiumFeatures }` · `{ action: "privacy_request", id, status, response }`
  */
 export async function POST(req: Request) {
-  return authed(req, async (userId) => {
-    if (!(await isAdmin(userId))) return json({ error: "Not found" }, 404);
+  return authed(req, async () => {
+    if (!(await getAdminSession())) return signInFirst();
     const b = await readJson(req);
     let r: unknown;
     switch (b.action) {

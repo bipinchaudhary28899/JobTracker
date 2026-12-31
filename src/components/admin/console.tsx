@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Check, Loader2, Search, ShieldCheck, X } from "lucide-react";
+import { Check, Loader2, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { NativeSelect } from "@/components/native-select";
 import {
@@ -59,25 +59,20 @@ function useAdminAction() {
 export function AdminConsole({ data, features, responseDays }: { data: AdminData; features: Feature[]; responseDays: number }) {
   const o = data.overview;
   const stats = [
-    { label: "Accounts", value: o.users },
-    { label: "Premium", value: o.premium },
-    { label: "New in 7 days", value: o.signups_7d },
-    { label: "Active in 7 days", value: o.active_7d },
-    { label: "Applications tracked", value: o.applications },
+    { label: "Premium accounts", value: o.premium },
+    { label: "Upgrade requests open", value: o.upgrades_open },
     { label: "Privacy requests open", value: o.privacy_open, warn: o.privacy_overdue > 0, note: o.privacy_overdue ? `${o.privacy_overdue} overdue` : undefined },
-    { label: "Upgrade requests", value: o.upgrades_open },
   ];
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="space-y-6">
       <div>
-        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><ShieldCheck className="size-6 text-primary" /> Admin</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Manage</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          The premium switch, accounts and requests. Admins never see anyone&rsquo;s applications, notes or saved passwords: only
-          account details, counts and the requests people send.
+          Payments, plans and the requests people send. How people are doing is under Overview and People.
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+      <div className="grid grid-cols-3 gap-3">
         {stats.map((s) => (
           <div key={s.label} className={cn("surface rounded-xl border border-border p-3", s.warn && "border-destructive/50")}>
             <p className="line-clamp-2 min-h-8 text-xs leading-4 text-muted-foreground">{s.label}</p>
@@ -272,7 +267,7 @@ function Accounts({ rows, search }: { rows: AdminData["accounts"]; search: strin
       title="Accounts"
       description="Newest first, up to 100. Last seen comes from the security log (kept one year)."
       aside={
-        <form className="flex gap-2" action="/admin" method="get">
+        <form className="flex gap-2" action="/admin/manage" method="get">
           <Input name="q" defaultValue={search} placeholder="Search name or email" className="h-8 w-52" aria-label="Search accounts" />
           <Button size="sm" variant="outline" type="submit"><Search /> Search</Button>
         </form>
@@ -326,7 +321,7 @@ function Accounts({ rows, search }: { rows: AdminData["accounts"]; search: strin
 
 function AdminLog({ rows }: { rows: AdminData["log"] }) {
   return (
-    <Card id="log" title="Admin activity" description="Every change made on this page, newest first.">
+    <Card id="log" title="Admin activity" description="Sign-ins to the panel and every change made here, newest first.">
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing yet.</p>
       ) : (
