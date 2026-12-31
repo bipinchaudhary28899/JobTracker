@@ -122,7 +122,7 @@ function Overview({ report: r, onTopic }: { report: InterviewReport; onTopic: (t
         <section aria-labelledby="topics-title">
           <h2 id="topics-title" className="font-semibold">Topics that come up</h2>
           <p className="text-sm text-muted-foreground">Sorted by how many rounds tested them.</p>
-          <div className="mt-3 overflow-x-auto rounded-xl border border-border">
+          <div className="mt-3 overflow-x-auto surface rounded-xl border border-border">
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-muted-foreground">
                 <tr className="border-b border-border">
@@ -155,7 +155,7 @@ function Overview({ report: r, onTopic }: { report: InterviewReport; onTopic: (t
       {r.roundTypes.length > 0 && (
         <section aria-labelledby="types-title">
           <h2 id="types-title" className="font-semibold">Results by round</h2>
-          <div className="mt-3 overflow-x-auto rounded-xl border border-border">
+          <div className="mt-3 overflow-x-auto surface rounded-xl border border-border">
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-muted-foreground">
                 <tr className="border-b border-border">
@@ -223,7 +223,7 @@ function Questions({ report, tz, topic, setTopic, result, setResult }: {
       </div>
       <p className="text-xs text-muted-foreground" aria-live="polite">{shown.length} of {plural(report.asked, "question")}</p>
       {shown.length ? (
-        <ul className="divide-y divide-border rounded-xl border border-border">
+        <ul className="divide-y divide-border surface rounded-xl border border-border">
           {shown.map((q) => <QuestionRow key={`${q.roundId}-${q.index}`} q={q} tz={tz} />)}
         </ul>
       ) : <Empty>{result === "unrated" && !search && !topic ? "Every question is rated." : "No questions match."}</Empty>}
@@ -254,7 +254,7 @@ function QuestionRow({ q, tz }: { q: BankQuestion; tz: string }) {
 function Rounds({ rounds, tz, onEdit }: { rounds: IntelRound[]; tz: string; onEdit: (r: IntelRound) => void }) {
   if (!rounds.length) return <Empty>No rounds yet. Add one when you get an assessment link or an interview invite.</Empty>;
   return (
-    <ul className="divide-y divide-border rounded-xl border border-border">
+    <ul className="divide-y divide-border surface rounded-xl border border-border">
       {rounds.map((r) => {
         const o = outcomeMeta(r.outcome);
         const label = roundMeta(r.roundType).label;

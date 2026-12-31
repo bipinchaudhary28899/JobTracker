@@ -35,6 +35,10 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --shadow-layer: var(--layer-shadow);
+  --shadow-pop: var(--pop-shadow);
+  --color-premium-foreground: var(--premium-foreground);
+  --color-premium: var(--premium);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -55,15 +59,21 @@
   --signal: #12a35e;
   --background: #f7f6f2;
   --foreground: #16171a;
+  /* Layers, back to front: background, card, layer (boxes inside a card), popover. */
   --card: #ffffff;
+  --layer: #f8f7f3;
+  --layer-shadow: 0 1px 2px rgb(60 50 30 / 6%), 0 6px 16px -8px rgb(60 50 30 / 14%);
+  --pop-shadow: 0 4px 10px rgb(60 50 30 / 10%), 0 24px 48px -12px rgb(60 50 30 / 28%);
   --card-foreground: #16171a;
   --popover: #ffffff;
   --popover-foreground: #16171a;
   --primary: #0b7f49;
   --primary-foreground: #ffffff;
-  --secondary: #efeee8;
+  --premium: #eeedfe;
+  --premium-foreground: #3c3489;
+  --secondary: #ebe9e1;
   --secondary-foreground: #16171a;
-  --muted: #efeee8;
+  --muted: #ebe9e1;
   --muted-foreground: #5f6168;
   --accent: #e9f3ec;
   --accent-foreground: #0b5e37;
@@ -98,17 +108,22 @@
   --signal: #2bff88;
   --background: #0a0a0a;
   --foreground: #eeeeee;
-  --card: #121214;
+  --card: #151518;
+  --layer: #1d1d21;
+  --layer-shadow: inset 0 1px 0 rgb(255 255 255 / 4%), 0 1px 2px rgb(0 0 0 / 50%), 0 10px 24px -12px rgb(0 0 0 / 80%);
+  --pop-shadow: inset 0 1px 0 rgb(255 255 255 / 6%), 0 8px 16px rgb(0 0 0 / 45%), 0 32px 64px -12px rgb(0 0 0 / 85%);
   --card-foreground: #eeeeee;
-  --popover: #161618;
+  --popover: #222226;
   --popover-foreground: #eeeeee;
   --primary: #2bff88;
   --primary-foreground: #0a0a0a;
-  --secondary: #1c1c1e;
+  --premium: #3c3489;
+  --premium-foreground: #cecbf6;
+  --secondary: #28282d;
   --secondary-foreground: #eeeeee;
-  --muted: #1c1c1e;
+  --muted: #28282d;
   --muted-foreground: #9a9aa0;
-  --accent: #1f1f22;
+  --accent: #2e2e34;
   --accent-foreground: #ffffff;
   --destructive: #ff5a5f;
   --border: oklch(1 0 0 / 8%);
@@ -119,11 +134,11 @@
   --chart-3: #ffb020;
   --chart-4: #c084fc;
   --chart-5: #ff5a5f;
-  --sidebar: #0e0e10;
+  --sidebar: #101013;
   --sidebar-foreground: #e4e4e7;
   --sidebar-primary: #2bff88;
   --sidebar-primary-foreground: #0a0a0a;
-  --sidebar-accent: #1c1c1e;
+  --sidebar-accent: #212125;
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: oklch(1 0 0 / 7%);
   --sidebar-ring: rgb(43 255 136 / 55%);
@@ -148,6 +163,12 @@
   h1, h2, h3 {
     letter-spacing: -0.02em;
   }
+}
+@layer components {
+  /* Depth: a card lifts off the page, and boxes inside a card sit one shade further forward.
+     In the components layer, so a bg-* or shadow-* class on the element still wins. */
+  .surface { box-shadow: var(--layer-shadow); }
+  .surface :is(.rounded-lg, .rounded-md).border:not(.border-dashed, .border-transparent, [data-slot="button"]) { background-color: var(--layer); }
 }
 @layer utilities {
   .heat-0 { background-color: var(--heat-0); }

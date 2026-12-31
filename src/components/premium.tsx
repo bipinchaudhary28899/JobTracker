@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Check, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import { PremiumBadge } from "@/components/premium-badge";
 import { Section } from "@/components/settings-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,7 +59,7 @@ export function PlanCard({ plan }: { plan: PlanOverview }) {
   return (
     <Section id="plan" title="Plan" description="What's included in your plan.">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={premium ? "default" : "secondary"}>{plan.admin ? "Admin (everything included)" : premium ? "Premium" : "Free"}</Badge>
+        {premium && !plan.admin ? <PremiumBadge /> : <Badge variant={premium ? "default" : "secondary"}>{plan.admin ? "Admin (everything included)" : "Free"}</Badge>}
         {!plan.paymentsEnabled && <span className="text-xs text-muted-foreground">Payments are off: everything is free right now.</span>}
       </div>
       {plan.premiumFeatures.length > 0 && (

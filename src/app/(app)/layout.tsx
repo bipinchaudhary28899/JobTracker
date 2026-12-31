@@ -17,7 +17,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <QuickActionsProvider key={userId} options={options} today={profile.today} track={profile.track}>
       <AccountGuard account={userId} email={profile.email} />
-      <AppShell user={{ name: profile.name, email: profile.email, avatarUrl: profile.avatarUrl }} inbox={inbox} admin={profile.role === "admin"} wrap={wrapYear(profile.today)}>
+      <AppShell user={{ name: profile.name, email: profile.email, avatarUrl: profile.avatarUrl, premium: profile.plan === "premium" }} inbox={inbox} admin={profile.role === "admin"} wrap={wrapYear(profile.today)}>
         {children}
         <AppPromo />
       </AppShell>

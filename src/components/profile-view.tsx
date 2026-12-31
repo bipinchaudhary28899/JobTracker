@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ApplicationQuestionsCard } from "@/components/application-questions";
 import { BrandIcon, type BrandIconName } from "@/components/brand-icons";
 import { NativeSelect } from "@/components/native-select";
+import { PremiumBadge } from "@/components/premium-badge";
 import { ShareDialog } from "@/components/share-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -173,6 +174,7 @@ export function ProfileView({ overview, trackLabel, section: initialSection = "o
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-semibold tracking-tight">{user.name}</h1>
+              {user.plan === "premium" && <PremiumBadge />}
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs">
                 <span className="size-1.5 rounded-full" style={{ background: STATUS_DOT[p.searchStatus] }} />
                 {searchStatusLabel(p.searchStatus)}

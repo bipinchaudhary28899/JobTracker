@@ -78,7 +78,7 @@ export async function getProfileOverview(userId: string) {
 
     return {
       user: {
-        name: u.name, email: u.email, avatarUrl: u.avatarUrl, track: u.track, timezone: tz,
+        name: u.name, email: u.email, avatarUrl: u.avatarUrl, plan: u.plan, track: u.track, timezone: tz,
         memberSince: u.createdAt.toISOString().slice(0, 10),
       },
       profile,
