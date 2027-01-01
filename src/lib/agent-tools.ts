@@ -910,7 +910,7 @@ export const TOOLS: Tool[] = [
     name: "watch_companies",
     title: "See or change the companies watched for openings",
     description:
-      "Lists the companies check_openings can watch, by group, and which of them the user watches. Pass add and/or remove (company names from the list) to change that, only as the user asks. Companies with checked: false can't be read automatically; note says why and url is the site to open.",
+      "Lists the companies check_openings can watch, by group, and which of them the user watches. Pass add and/or remove (company names from the list) to change that, only as the user asks. Companies with checked: false can't be read automatically; note says why and url is the page to open instead (often the company's software jobs in India from the last 7 days on LinkedIn).",
     scope: "write",
     input: z.object({
       add: z.array(z.string().min(1).max(200)).max(300).optional().describe("Company names to start watching"),

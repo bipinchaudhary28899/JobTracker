@@ -25,7 +25,7 @@ type Opening = {
 } & Partial<OpeningMatch>;
 type Site = { name: string; url: string; note?: string };
 /** `watching` is missing from servers older than the company picker. */
-type Watching = { companies: string[]; lastChecked: string | null; missed: (Site & { lastRead: string | null })[]; byHand: Site[] };
+type Watching = { companies: string[]; lastChecked: string | null; missed: (Site & { lastRead: string | null })[]; byHand: Site[]; onLinkedIn?: string | null };
 type Payload = { openings: Opening[]; counts: Record<string, number>; watching?: Watching };
 
 const TABS: [Status, string][] = [["new", "New"], ["saved", "Saved"], ["applied", "Applied"], ["dismissed", "Dismissed"], ["all", "All"]];
@@ -192,6 +192,12 @@ export function OpeningsScreen() {
           {showByHand ? ([["Not read in the last check", missed], ["Can't be read automatically", byHand]] as const).map(([title, sites]) => (sites.length ? (
             <View key={title} style={{ gap: 4, marginTop: 6 }}>
               <Text style={{ color: C.text, fontSize: 14, fontWeight: "600" }}>{title}</Text>
+              {sites === byHand && watching?.onLinkedIn ? (
+                <Pressable accessibilityRole="link" onPress={() => WebBrowser.openBrowserAsync(watching.onLinkedIn!).catch(() => toast("Couldn't open the link.", "error"))}
+                  style={({ pressed }) => [{ minHeight: 44, justifyContent: "center" }, pressed && { opacity: 0.7 }]}>
+                  <Text style={{ color: C.primary, fontSize: 14 }}>All their LinkedIn jobs from the last 7 days</Text>
+                </Pressable>
+              ) : null}
               {sites.map((b) => (
                 <Pressable key={b.name} accessibilityRole="link" onPress={() => WebBrowser.openBrowserAsync(b.url).catch(() => toast("Couldn't open the link.", "error"))}
                   style={({ pressed }) => [{ minHeight: 44, justifyContent: "center" }, pressed && { opacity: 0.7 }]}>

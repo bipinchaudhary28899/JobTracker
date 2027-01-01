@@ -512,12 +512,14 @@ mark applied or dismiss; saving creates the application. The connector has `watc
   `ats_slug` say how its site is read (`src/lib/watchlist.ts`). Stopping keeps the portal, its login and
   its applications, and hides that company's new openings.
 - **Reading sites** (`src/lib/job-boards.ts`): shared hiring systems (Greenhouse, Lever, Ashby,
-  SmartRecruiters, Workday, Eightfold, Oracle, TalentBrew, MyNextHire, Rippling) and single sites (Google,
+  SmartRecruiters, Workday, Eightfold, Oracle, TalentBrew, MyNextHire, Rippling, Personio, Paradox) and single sites (Google,
   Apple, IBM, Amazon, Atlassian, Snap, Juspay, MakeMyTrip, Zerodha, Urban Company, Jio, Pega, Dynatrace). Only what a site
   serves to any visitor is read. Workday sites go one at a time because they rate-limit.
 - **Sites that aren't read**: those that block automatic requests, or that we can't read yet. The page
   names every company that wasn't checked, why, and its link: these, and any that failed in the last check
-  (`portals.check_error`). Don't work around a block.
+  (`portals.check_error`). Don't work around a block. The link of a company that can't be read opens its
+  software jobs in India from the last 7 days on LinkedIn (`linkedin` in `watch-companies.ts` is its number
+  there), and one more link opens all of them in a single list.
 - **A site that changed its format** throws, so it shows up as "didn't answer" and never as "no jobs".
 - **One press reads everything**: a call to `/openings/refresh` reads for a minute or two and returns
   `left`; the website and the app (`check-all.ts`, the same file in both) call again with

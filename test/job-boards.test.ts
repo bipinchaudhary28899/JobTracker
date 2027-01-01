@@ -4,9 +4,9 @@ import { test } from "node:test";
 import { portalKey, portalUrlKey } from "../src/lib/import-map";
 import {
   ATS_KINDS, DETAILS, dynatraceJobs, failureReason, FETCHERS, jioNext, matchesSearch, pages, parseApple, parseJio, parseWorkday, PartlyRead, parseGoogle, parseIbm, parseJobPosting, parseJuspay, parseMakeMyTrip, parseMyNextHire,
-  parseOracle, parsePcsx, parsePega, parseRippling, parseSnap, parseTalentbrew, parseUrbanCompany, parseZerodha, workdayIndia,
+  paradoxJobs, parseOracle, parsePcsx, parsePega, parsePersonio, parseRippling, parseSnap, parseTalentbrew, parseUrbanCompany, parseZerodha, workdayIndia,
 } from "../src/lib/job-boards";
-import { WATCH_COMPANIES } from "../src/lib/watch-companies";
+import { linkedinJobs, WATCH_COMPANIES } from "../src/lib/watch-companies";
 
 // The samples are cut down from what each site sent in December 2026.
 const day = (d: Date | null | undefined) => d?.toISOString().slice(0, 10) ?? null;
@@ -95,6 +95,38 @@ test("every company on the list can be read, or says why not", () => {
     if (site) sites.add(site);
   }
   for (const k of Object.keys(DETAILS)) assert.ok((ATS_KINDS as readonly string[]).includes(k));
+});
+
+test("a company whose site can't be read has its own list on LinkedIn", () => {
+  const unread = WATCH_COMPANIES.filter((c) => !c.ats && !c.via);
+  for (const c of unread) assert.ok(c.linkedin, c.name);
+  assert.equal(new Set(unread.map((c) => c.linkedin)).size, unread.length, "two companies share a number");
+  const q = new URL(linkedinJobs([1815218, 1497])).searchParams;
+  assert.deepEqual([q.get("f_C"), q.get("f_TPR"), q.get("geoId"), q.get("keywords")], ["1815218,1497", "r604800", "102713980", "software engineer"]);
+});
+
+test("DocuWare: jobs come from Personio's feed", () => {
+  const job = (id: number, name: string, offices: string, text: string) => `<position><id>${id}</id><subcompany>DocuWare</subcompany>${offices}<name>${name}</name><jobDescriptions><jobDescription><name>Your tasks</name><value>
+    <![CDATA[${text}]]></value></jobDescription></jobDescriptions><jobDescriptionCombined><![CDATA[<b>${text}</b>]]></jobDescriptionCombined><createdAt>2026-08-17T17:14:48+00:00</createdAt></position>`;
+  const posts = parsePersonio(`<?xml version="1.0"?><workzag-jobs>${job(1, "Software Engineer R&amp;D", "<office>Bengaluru / India</office><additionalOffices><office>Pune</office></additionalOffices>", "<p>React &amp; Node</p>")}
+    ${job(2, "<![CDATA[Accountant]]>", "<office>Beacon / USA</office>", "x")}</workzag-jobs>`, "docuware");
+  assert.deepEqual({ ...posts[0], posted: day(posts[0].posted) }, { title: "Software Engineer R&D", location: "Bengaluru / India / Pune", url: "https://docuware.jobs.personio.de/job/1", posted: "2026-08-17", description: "<p>Your tasks:</p><p>React &amp; Node</p>" });
+  assert.equal(posts[1].title, "Accountant");
+  assert.deepEqual(posts.map(matchesSearch), [true, false]);
+  assert.deepEqual(parsePersonio("<workzag-jobs></workzag-jobs>", "x"), [], "no open jobs is an empty list");
+  assert.throws(() => parsePersonio("<html>", "x"), /changed its format/);
+});
+
+test("Avalara: only software jobs that changed lately are opened, and India can be a country code", () => {
+  const xml = [["senior-software-engineer", "2026-12-28"], ["full-stack-developer", "2026-10-01"], ["sales-executive", "2026-12-28"], ["software-engineering-manager", "2026-12-28"]]
+    .map(([t, d], i) => `<url>\n <loc>https://careers.avalara.com/${t}/job/2026-${i}</loc>\n <lastmod>${d}T06:45:37.088538+00:00</lastmod>\n</url>`).join("");
+  assert.deepEqual(paradoxJobs(xml, Date.parse("2026-12-10")), ["https://careers.avalara.com/senior-software-engineer/job/2026-0"]);
+  assert.throws(() => paradoxJobs("<urlset></urlset>", 0), /changed its format/);
+  const at = (address: object) => parseJobPosting(`<script type="application/ld+json">${JSON.stringify({ "@type": "JobPosting", title: "Software Engineer", description: "d", jobLocation: [{ address: { "@type": "PostalAddress", ...address } }] })}</script>`).place!;
+  const fits = (location: string) => matchesSearch({ title: "Software Engineer", location, url: "u", posted: null });
+  assert.equal(at({ streetAddress: "6th floor, Tower A", addressLocality: "Pune", addressRegion: "", postalCode: "411014", addressCountry: "IN" }), "Pune, India");
+  assert.ok(fits(at({ addressLocality: "Remote", addressCountry: "IN" })));
+  assert.ok(!fits(at({ addressLocality: "Fort Wayne", addressRegion: "IN", addressCountry: "US" })), "IN is Indiana there");
 });
 
 test("the database allows exactly the kinds of site there are readers for", () => {

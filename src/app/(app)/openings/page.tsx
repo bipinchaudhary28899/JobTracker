@@ -32,6 +32,7 @@ export default async function OpeningsPage({ searchParams }: { searchParams: Pro
       companies={watching.companies}
       missed={watching.missed.map((m) => ({ name: m.name, url: m.url, note: `${m.note} ${m.lastRead ? `Last read ${fmtTime.format(m.lastRead)}.` : "Not read yet."}` }))}
       byHand={watching.byHand}
+      onLinkedIn={watching.onLinkedIn}
       watchlist={watchlist}
       lastChecked={watching.lastChecked ? fmtTime.format(watching.lastChecked) : null}
       rows={rows.map((o) => ({

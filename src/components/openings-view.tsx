@@ -103,7 +103,7 @@ function Reasons({ r }: { r: Row }) {
 
 type Site = { name: string; url: string; note?: string };
 /** The companies whose jobs aren't in the list, why, and a link to each site. */
-function NotChecked({ missed, byHand }: { missed: Site[]; byHand: Site[] }) {
+function NotChecked({ missed, byHand, onLinkedIn }: { missed: Site[]; byHand: Site[]; onLinkedIn: string | null }) {
   const n = missed.length + byHand.length;
   const groups = ([["Not read in the last check", missed], ["Can't be read automatically", byHand]] as const).filter(([, sites]) => sites.length);
   return (
@@ -112,6 +112,7 @@ function NotChecked({ missed, byHand }: { missed: Site[]; byHand: Site[] }) {
       {groups.map(([title, sites]) => (
         <div key={title} className="mt-4">
           <h2 className="font-medium">{title} <span className="tabular-nums text-xs text-muted-foreground">{sites.length}</span></h2>
+          {sites === byHand && onLinkedIn && <a href={onLinkedIn} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline">All their LinkedIn jobs from the last 7 days <ExternalLink className="size-3.5" /></a>}
           <ul className="mt-2 grid gap-x-6 gap-y-3 sm:grid-cols-2">
             {sites.map((s) => (
               <li key={s.name}>
@@ -126,8 +127,8 @@ function NotChecked({ missed, byHand }: { missed: Site[]; byHand: Site[] }) {
   );
 }
 
-export function OpeningsView({ status, company, counts, companies, missed, byHand, watchlist, lastChecked, rows }: {
-  status: string; company: string; counts: Record<string, number>; companies: string[]; missed: Site[]; byHand: Site[]; watchlist: WatchItem[]; lastChecked: string | null; rows: Row[];
+export function OpeningsView({ status, company, counts, companies, missed, byHand, onLinkedIn, watchlist, lastChecked, rows }: {
+  status: string; company: string; counts: Record<string, number>; companies: string[]; missed: Site[]; byHand: Site[]; onLinkedIn: string | null; watchlist: WatchItem[]; lastChecked: string | null; rows: Row[];
 }) {
   const [choosing, setChoosing] = useState(false);
   const nothingWatched = !companies.length && !byHand.length;
@@ -211,7 +212,7 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
       {(checking || live) && <CheckProgress live={live} checking={checking} onClose={() => setLive(null)} />}
 
       {/* While a check runs, the sites still to come would show up here as missed. */}
-      {!checking && missed.length + byHand.length > 0 && <NotChecked missed={missed} byHand={byHand} />}
+      {!checking && missed.length + byHand.length > 0 && <NotChecked missed={missed} byHand={byHand} onLinkedIn={onLinkedIn} />}
 
       <div className="flex flex-wrap items-center gap-2">
         {TABS.map(([k, label]) => (

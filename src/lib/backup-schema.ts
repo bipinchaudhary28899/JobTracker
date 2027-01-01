@@ -31,6 +31,7 @@ const link = optText.transform((v) => (v && RUNS_SOMETHING.test(v.replace(/[\0- 
 const SITES = [
   "explore.jobs.netflix.net", "apply.careers.microsoft.com", "careers.qualcomm.com", "jobs.intuit.com", "jobs.paloaltonetworks.com", "sharechat.mynexthire.com",
   "enterpriseplatform.dell.com", "eeho.fa.us2.oraclecloud.com", "fa-extu-saasfaprod1.fa.ocs.oraclecloud.com",
+  "apply.hp.com", "jobs.ericsson.com", "careers.appliedmaterials.com", "ibqbjb.fa.ocs.oraclecloud.com", "fa-evmr-saasfaprod1.fa.ocs.oraclecloud.com", "careers.avalara.com",
 ];
 const board = z.string().refine((v) => {
   const [site, ...rest] = v.toLowerCase().split("|");

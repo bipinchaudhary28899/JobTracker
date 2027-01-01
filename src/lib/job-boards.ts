@@ -5,10 +5,11 @@
 //
 // No server-only imports, so the parsers can be tested against saved samples (test/job-boards.test.ts).
 
-/** One system many companies use, or (from `google` on) mostly one company's own site. Migrations 014 and 027 list the same names. */
+/** One system many companies use, or (from `google` on) mostly one company's own site. Migrations 014, 027 and 034 list the same names. */
 export const ATS_KINDS = [
   "greenhouse", "lever", "ashby", "smartrecruiters", "workday", "amazon", "atlassian", "eightfold",
   "google", "pcsx", "apple", "ibm", "oracle", "rippling", "talentbrew", "mynexthire", "snap", "juspay", "makemytrip", "zerodha", "urbancompany", "jio", "pega", "dynatrace",
+  "personio", "paradox",
 ] as const;
 export type Ats = (typeof ATS_KINDS)[number];
 
@@ -154,12 +155,14 @@ export function parseTalentbrew(xml: string): Posting[] {
   }));
 }
 
+/** A schema.org address without its street. The country can be a code: "IN" is India there, and Indiana only as a region. */
+const placeOf = (a: J) => [str(a.addressLocality), str(a.addressRegion), a.addressCountry === "IN" ? "India" : str(a.addressCountry)].filter(Boolean).join(", ");
 /** The schema.org JobPosting many job pages carry for search engines. */
 export function parseJobPosting(html: string): Detail {
   for (const [, json] of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
     try {
       const d = JSON.parse(json) as J;
-      if (d["@type"] === "JobPosting") return { html: str(d.description), title: str(d.title) || undefined, posted: date(d.datePosted), place: arr(d.jobLocation).map((l) => (typeof l.address === "string" ? l.address : Object.values((l.address ?? {}) as J).filter((v) => typeof v === "string" && v !== "PostalAddress").join(", "))).join(" / ") };
+      if (d["@type"] === "JobPosting") return { html: str(d.description), title: str(d.title) || undefined, posted: date(d.datePosted), place: arr(d.jobLocation).map((l) => (typeof l.address === "string" ? l.address : placeOf((l.address ?? {}) as J))).join(" / ") };
     } catch { /* another script on the page; keep looking */ }
   }
   return { html: "" };
@@ -297,6 +300,27 @@ export function dynatraceJobs(xml: string, from: number): string[] {
   return all.filter(([, , at]) => !(Date.parse(at) < from)).map(([, url]) => url);
 }
 
+/** Paradox sites (Avalara): the sitemap has each job's link, /<title>/job/<number>, and when it changed. Only jobs that changed since `from` and sound like software are worth opening. */
+export function paradoxJobs(xml: string, from: number): string[] {
+  const all = [...xml.matchAll(/<loc>(https:\/\/[^<]+\/([^/<]+)\/job\/[^/<]+)<\/loc>\s*<lastmod>([^<]+)/g)];
+  if (!all.length) throw new Error("the site changed its format");
+  return all.filter(([, , title, at]) => !(Date.parse(at) < from) && isSoftware(title.replace(/-/g, " "))).map(([, url]) => url);
+}
+/** Personio's feed of a company's jobs (DocuWare). */
+export function parsePersonio(xml: string, company: string): Posting[] {
+  if (!xml.includes("<workzag-jobs")) throw new Error("the site changed its format");
+  const plain = (v: string) => (/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/.exec(v)?.[1] ?? v.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&(apos|#0?39);/g, "'").replace(/&amp;/g, "&")).trim();
+  const all = (from: string, tag: string) => [...from.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, "g"))].map((m) => plain(m[1]));
+  return [...xml.matchAll(/<position>([\s\S]*?)<\/position>/g)].map(([, job]) => {
+    // The sections of the description have names too, so the job's own fields are read without them.
+    const own = job.replace(/<(jobDescriptions|jobDescriptionCombined)>[\s\S]*?<\/\1>/g, "");
+    return {
+      title: all(own, "name")[0] ?? "", location: all(own, "office").join(" / "), url: `https://${company}.jobs.personio.de/job/${all(own, "id")[0]}`, posted: date(all(own, "createdAt")[0]),
+      description: [...job.matchAll(/<jobDescription>([\s\S]*?)<\/jobDescription>/g)].map(([, part]) => section(all(part, "name")[0] ?? "", all(part, "value")[0])).join(""),
+    };
+  });
+}
+
 /** One entry per city, all with the same link: joined into one job. */
 export function parseRippling(d: unknown): Posting[] {
   const jobs = new Map<string, Posting>();
@@ -308,6 +332,17 @@ export function parseRippling(d: unknown): Posting[] {
   return [...jobs.values()];
 }
 
+/** For sites that only give a job's place on its own page: opens each page, which is why the list is cut to what changed lately. */
+async function openPages(urls: string[]) {
+  const out: Posting[] = [];
+  for (const url of urls.slice(0, 60)) {
+    const { html, title = "", posted = null, place = "" } = parseJobPosting(await getText(url));
+    out.push({ title, location: place, url, posted, description: html });
+    await sleep(200);
+  }
+  return out;
+}
+
 export const FETCHERS: Record<Ats, (slug: string) => Promise<Posting[]>> = {
   async greenhouse(slug) {
     const d = (await getJson(`https://boards-api.greenhouse.io/v1/boards/${slug}/jobs?content=true`, {}, 20000)) as J;
@@ -317,7 +352,7 @@ export const FETCHERS: Record<Ats, (slug: string) => Promise<Posting[]>> = {
     }));
   },
   async lever(slug) {
-    const d = await getJson(`https://api.lever.co/v0/postings/${slug}?mode=json`);
+    const d = await getJson(`https://api.lever.co/v0/postings/${slug}?mode=json`, {}, 20000);
     return arr(d).map((p) => {
       const c = (p.categories ?? {}) as J;
       const locs = (Array.isArray(c.allLocations) ? c.allLocations : [c.location]).filter(Boolean) as string[];
@@ -412,16 +447,13 @@ export const FETCHERS: Record<Ats, (slug: string) => Promise<Posting[]>> = {
   makemytrip: async () => parseMakeMyTrip((await getJson("https://careers.makemytrip.com/api/jobs")) as J),
   zerodha: async () => parseZerodha((await getJson("https://careers.zerodha.com/api/jobs")) as J),
   pega: async () => parsePega(await getText("https://www.pega.com/about/careers/job-listings")),
-  /** The place is only on each job's page, so only pages changed in the last weeks are opened. */
-  async dynatrace() {
-    const out: Posting[] = [];
-    for (const url of dynatraceJobs(await getText("https://www.dynatrace.com/careers/sitemap-0.xml"), Date.now() - READ_BACK_MS).slice(0, 60)) {
-      const { html, title = "", posted = null, place = "" } = parseJobPosting(await getText(url));
-      out.push({ title, location: place, url, posted, description: html });
-      await sleep(200);
-    }
-    return out;
+  dynatrace: async () => openPages(dynatraceJobs(await getText("https://www.dynatrace.com/careers/sitemap-0.xml"), Date.now() - READ_BACK_MS)),
+  async paradox(host) {
+    const jobs = new RegExp(`<loc>(https://${host}/sitemap-[^<]+-en\\.xml)</loc>`).exec(await getText(`https://${host}/sitemap.xml`))?.[1];
+    if (!jobs) throw new Error("the site changed its format");
+    return openPages(paradoxJobs(await getText(jobs), Date.now() - READ_BACK_MS));
   },
+  personio: async (company) => parsePersonio(await getText(`https://${company}.jobs.personio.de/xml?language=en`), company),
   async jio() {
     const site = "https://careers.jio.com/";
     const home = await getText(`${site}frmjobcategories.aspx`);
@@ -506,4 +538,5 @@ export const DETAILS: Partial<Record<Ats, (slug: string, url: string) => Promise
     return str((d.data as J | undefined)?.job_decription);
   },
 };
-export const matchesSearch = (p: Posting) => !p.skip && INDIA.test(p.location || "") && TITLE_IN.test(p.title) && !TITLE_OUT.test(p.title);
+const isSoftware = (title: string) => TITLE_IN.test(title) && !TITLE_OUT.test(title);
+export const matchesSearch = (p: Posting) => !p.skip && INDIA.test(p.location || "") && isSoftware(p.title);

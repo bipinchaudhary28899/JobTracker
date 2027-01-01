@@ -3,7 +3,7 @@ import { asc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { withUser, type Tx } from "@/db";
 import { portals } from "@/db/schema";
 import { findSamePortal } from "@/lib/import-map";
-import { WATCH_COMPANIES, type WatchCompany } from "@/lib/watch-companies";
+import { linkedinJobs, WATCH_COMPANIES, type WatchCompany } from "@/lib/watch-companies";
 
 // Which companies a student watches. A watched company is one of their career portals with
 // `is_product` set; `ats` and `ats_slug` say how its site is read, and are empty for a company
@@ -26,7 +26,8 @@ export async function getWatchlist(userId: string): Promise<WatchItem[]> {
   const listed = WATCH_COMPANIES.map((c) => {
     const p = findSamePortal(mine, c.name, c.url);
     if (p) used.add(p.id);
-    return { name: c.name, group: c.group, url: c.url, watched: isWatched(p), checked: !!(p?.ats || c.ats), note: p?.ats ? null : c.note ?? null };
+    const checked = !!(p?.ats || c.ats);
+    return { name: c.name, group: c.group, url: !checked && c.linkedin ? linkedinJobs([c.linkedin]) : c.url, watched: isWatched(p), checked, note: p?.ats ? null : c.note ?? null };
   });
   const others = mine.filter((p) => p.ats && !used.has(p.id))
     .map((p) => ({ name: p.name, group: "Your own", url: p.url ?? "", watched: true, checked: true, note: null }));
@@ -88,17 +89,25 @@ export async function watchSummary(userId: string) {
     tx.select({ name: portals.name, url: portals.url, ats: portals.ats, lastCheckedAt: portals.lastCheckedAt, checkError: portals.checkError }).from(portals)
       .where(or(isNotNull(portals.ats), eq(portals.isProduct, true))).orderBy(asc(sql`lower(${portals.name})`)));
   const checked = rows.filter((r) => r.ats);
+  const onLinkedIn: number[] = [];
+  const byHand = rows.filter((r) => !r.ats).flatMap((r) => {
+    const c = findSamePortal(WATCH_COMPANIES, r.name, r.url);
+    // One that got a reader since is picked up by the next check.
+    if (c?.ats) return [];
+    // Bought by a company that's watched too, so its jobs are read there.
+    if (c?.via && checked.some((p) => companyNameOf(p) === c.via)) return [];
+    if (c?.linkedin) {
+      onLinkedIn.push(c.linkedin);
+      return [{ name: c.name, url: linkedinJobs([c.linkedin]), note: `${c.note} The link shows its jobs from the last 7 days on LinkedIn.` }];
+    }
+    return [{ name: c?.name ?? r.name, url: c?.url ?? r.url ?? "", note: c?.note ?? "Its site has no job list that JobTracker can read yet." }];
+  });
   return {
     companies: [...new Set(checked.map(companyNameOf))].sort((a, b) => a.localeCompare(b)),
     lastChecked: checked.reduce<Date | null>((m, r) => (r.lastCheckedAt && (!m || r.lastCheckedAt > m) ? r.lastCheckedAt : m), null),
     missed: checked.flatMap((r) => (r.checkError ? [{ name: companyNameOf(r), url: r.url ?? "", note: r.checkError, lastRead: r.lastCheckedAt }] : [])),
-    byHand: rows.filter((r) => !r.ats).flatMap((r) => {
-      const c = findSamePortal(WATCH_COMPANIES, r.name, r.url);
-      // One that got a reader since is picked up by the next check.
-      if (c?.ats) return [];
-      // Bought by a company that's watched too, so its jobs are read there.
-      if (c?.via && checked.some((p) => companyNameOf(p) === c.via)) return [];
-      return [{ name: c?.name ?? r.name, url: c?.url ?? r.url ?? "", note: c?.note ?? "Its site has no job list that JobTracker can read yet." }];
-    }),
+    byHand,
+    /** One LinkedIn search for all of those at once. */
+    onLinkedIn: onLinkedIn.length > 1 ? linkedinJobs(onLinkedIn) : null,
   };
 }
