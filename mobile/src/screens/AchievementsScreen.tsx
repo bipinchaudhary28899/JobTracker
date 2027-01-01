@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { FlatList, RefreshControl, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { api, errorMessage, type AchievementSeries, type Achievements } from "../api";
+import { api, errorMessage, type AchievementCombo, type AchievementSeries, type Achievements } from "../api";
 import { Badge3D, TIER_COLOR, TIER_LABEL, TIERS } from "../components/Badge3D";
 import { BadgeTile } from "../components/BadgeTile";
+import { ComboTile } from "../components/ComboTile";
 import { BrandIcon } from "../components/BrandIcon";
 import { Text } from "../components/Typography";
 import { Button, Card, ErrorState, Loading, Muted, useToast } from "../components/ui";
@@ -40,12 +41,18 @@ export function AchievementsScreen() {
   if (!data && error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return <Loading />;
   const locked = data.locked;
-  const rows: ({ kind: "group"; key: string; label: string } | { kind: "series"; key: string; s: AchievementSeries })[] = [];
+  const combos = data.combos ?? [];
+  const rows: ({ kind: "group"; key: string; label: string; note?: string } | { kind: "combo"; key: string; c: AchievementCombo } | { kind: "series"; key: string; s: AchievementSeries })[] = [];
   for (const g of GROUPS) {
     const list = data.series.filter((x) => x.group === g.key);
     if (!list.length) continue;
     rows.push({ kind: "group", key: `g-${g.key}`, label: g.label });
     for (const x of list) rows.push({ kind: "series", key: x.key, s: x });
+  }
+  if (combos.length) {
+    const earned = locked ? "" : ` ${combos.filter((c) => c.earned).length} of ${combos.length} earned.`;
+    rows.push({ kind: "group", key: "g-combos", label: "Combinations", note: `Reach several goals together.${earned}` });
+    for (const c of combos) rows.push({ kind: "combo", key: c.key, c });
   }
 
   return (
@@ -69,7 +76,7 @@ export function AchievementsScreen() {
             <Text style={{ color: C.text, fontSize: 17, fontWeight: "700" }}>Achievements is a Premium feature</Text>
           </View>
           <Muted style={{ textAlign: "center" }}>
-            Unlock {data.summary.total} badges for applications, streaks, interviews, offers and more. They level up from Bronze to Diamond on their own, from what you already track.
+            Unlock {data.summary.total + combos.length} badges for applications, streaks, interviews, offers and more. Most level up from Bronze to Diamond, all from what you already track.
           </Muted>
           {data.access.requested || requested ? (
             <Muted style={{ color: C.primary }}>Premium requested. You'll get it as soon as it's approved.</Muted>
@@ -94,7 +101,12 @@ export function AchievementsScreen() {
       </View>}
       renderItem={({ item: r }) =>
         r.kind === "group" ? (
-          <Text style={{ color: C.text, fontSize: 18, fontWeight: "700", marginTop: 8 }} accessibilityRole="header">{r.label}</Text>
+          <View style={{ marginTop: 8, gap: 2 }}>
+            <Text style={{ color: C.text, fontSize: 18, fontWeight: "700" }} accessibilityRole="header">{r.label}</Text>
+            {r.note ? <Muted style={{ fontSize: 13 }}>{r.note}</Muted> : null}
+          </View>
+        ) : r.kind === "combo" ? (
+          <ComboTile c={r.c} locked={locked} />
         ) : (
           <BadgeTile s={r.s} locked={locked} />
         )

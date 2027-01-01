@@ -159,6 +159,51 @@ export const SERIES: SeriesDef[] = [
   },
 ];
 
+// ------------------------------------------------------------------ combinations
+
+/** One goal of a combination: a count that reaches `at`, a response rate over enough applications, or Gold in a group. */
+type ComboPart =
+  | { series: string; at: number; label: string }
+  | { rate: number; over: number; label: string }
+  | { referrals: number; label: string }
+  | { gold: GroupKey; label: string };
+
+export type ComboDef = { key: string; name: string; description: string; tier: Tier; parts: ComboPart[] };
+
+/** Badges for reaching several goals together. They have one level, and every goal is something the app records. */
+export const COMBOS: ComboDef[] = [
+  {
+    key: "job_search_warrior", name: "Job Search Warrior", tier: "gold",
+    description: "Apply widely and keep showing up.",
+    parts: [{ series: "applications", at: 100, label: "Applications" }, { series: "active_days", at: 30, label: "Active days" }],
+  },
+  {
+    key: "interview_ready", name: "Interview Ready", tier: "gold",
+    description: "Take the tests, and prepare for what comes after them.",
+    parts: [{ series: "assessments", at: 10, label: "Assessments" }, { series: "prep", at: 10, label: "Prep sessions" }],
+  },
+  {
+    key: "networking_champion", name: "Networking Champion", tier: "gold",
+    description: "Reach out and follow up, and have people refer you.",
+    parts: [{ series: "outreach", at: 50, label: "Outreach" }, { referrals: 10, label: "Referrals received" }],
+  },
+  {
+    key: "complete_candidate", name: "The Complete Candidate", tier: "gold",
+    description: "Get the interviews, and clear the rounds.",
+    parts: [{ series: "interviews", at: 10, label: "Interviews" }, { series: "rounds_cleared", at: 5, label: "Rounds cleared" }],
+  },
+  {
+    key: "career_strategist", name: "Career Strategist", tier: "gold",
+    description: "Hear back from 30% of your applications, with 100 or more sent. Once earned, it stays.",
+    parts: [{ series: "applications", at: 100, label: "Applications" }, { rate: 30, over: 100, label: "Best response rate" }],
+  },
+  {
+    key: "all_rounder", name: "All-Rounder", tier: "diamond",
+    description: "Reach Gold or higher with a badge in every part of your search.",
+    parts: GROUPS.map((g) => ({ gold: g.key, label: g.label })),
+  },
+];
+
 /**
  * Where a badge's artwork lives. 256 px suits anything up to about 128 px on screen. The level's number is
  * in the address because it's in the picture: when a level changes, browsers load its new artwork at once.
@@ -193,6 +238,8 @@ export type AchievementFacts = {
   portals: string[];
   /** Distinct days with heatmap-counted activity. */
   activeDays: string[];
+  /** One date per referral someone gave. */
+  referrals: string[];
   /** Applications that count toward the response rate, and the day each got its first response. */
   responses: { applied: string; responded: string | null }[];
 };
@@ -233,9 +280,26 @@ export type SeriesView = {
   next: { threshold: number; title: string; progress: number; remaining: number } | null;
 };
 
+/** One goal of a combination, and how far along it is. */
+export type ComboPartView = { label: string; goal: string; /** "81 of 100", "Bronze, needs Gold", or the value once it's done. */ status: string; done: boolean; progress: number };
+
+export type ComboView = {
+  key: string;
+  name: string;
+  description: string;
+  tier: Tier;
+  parts: ComboPartView[];
+  earned: boolean;
+  /** The day the last of its goals was reached. */
+  earnedAt: string | null;
+  fresh: boolean;
+};
+
 export type AchievementsView = {
   locked: boolean;
   series: SeriesView[];
+  /** Badges for several goals together. Not part of `summary`, which counts the badges with levels. */
+  combos: ComboView[];
   /** `earned` of `total` badges, how many are at each level now, and the latest to be earned or levelled up. */
   summary: { earned: number; total: number; byTier: Record<Tier, number>; latest: (BadgeView & { series: string; icon: BadgeIcon; shape: BadgeShape })[] };
 };
@@ -285,7 +349,7 @@ function longestRun(steps: string[], prevStep: (d: string) => string): Checkpoin
  * The best response rate so far, tracked day by day once there are enough applications. The rate itself
  * falls whenever applications are still waiting for an answer, and that shouldn't take a badge away.
  */
-function bestRate(apps: AchievementFacts["responses"]): Checkpoints {
+function bestRate(apps: AchievementFacts["responses"], min = RESPONSE_RATE_MIN): Checkpoints {
   const per = new Map<string, { sent: number; back: number }>();
   const on = (d: string) => per.get(d) ?? per.set(d, { sent: 0, back: 0 }).get(d)!;
   for (const a of apps) {
@@ -300,7 +364,7 @@ function bestRate(apps: AchievementFacts["responses"]): Checkpoints {
   for (const [d, n] of [...per].sort(([a], [b]) => a.localeCompare(b))) {
     sent += n.sent;
     back += n.back;
-    if (sent < RESPONSE_RATE_MIN) continue;
+    if (sent < min) continue;
     const rate = Math.round((back / sent) * 100);
     if (rate > best) out.push([d, (best = rate)]);
   }
@@ -352,6 +416,53 @@ function emptyTiers(): Record<Tier, number> {
 }
 
 const FRESH_DAYS = 7;
+
+const isFresh = (earnedAt: string | null, today: string) => !!earnedAt && earnedAt > addDays(today, -FRESH_DAYS);
+
+/** Works out one goal: what to show, and the day it was reached. `series` are the finished level badges. */
+function comboPart(part: ComboPart, facts: AchievementFacts, series: SeriesView[]): { view: ComboPartView; on: string | null } {
+  if ("gold" in part) {
+    const gold = TIERS.indexOf("gold");
+    const group = series.filter((s) => s.group === part.gold);
+    const level = Math.max(...group.map((s) => (s.current ? TIERS.indexOf(s.current.tier) : -1)));
+    // The first day any badge of the group was Gold or higher.
+    const on = group.flatMap((s) => s.badges.filter((b) => b.earnedAt && TIERS.indexOf(b.tier) >= gold).map((b) => b.earnedAt!)).sort()[0] ?? null;
+    const now = level < 0 ? "None yet" : TIER_LABEL[TIERS[level]];
+    return {
+      view: { label: part.label, goal: "Gold", status: level >= gold ? now : `${now}, needs Gold`, done: level >= gold, progress: Math.min(1, (level + 1) / (gold + 1)) },
+      on,
+    };
+  }
+  const [cps, at] = "rate" in part
+    ? [bestRate(facts.responses, part.over), part.rate]
+    : "referrals" in part ? [counted(facts.referrals), part.referrals] : [checkpointsFor(part.series, facts) ?? [], part.at];
+  const value = cps.at(-1)?.[1] ?? 0;
+  const text = (n: number) => ("rate" in part ? `${n}%` : fmt(n));
+  const waiting = "rate" in part && facts.responses.length < part.over;
+  return {
+    view: {
+      label: part.label, goal: text(at), done: value >= at,
+      status: waiting ? `Needs ${part.over} applications` : value >= at ? text(value) : `${text(value)} of ${text(at)}`, progress: Math.min(1, value / at),
+    },
+    on: cps.find(([, v]) => v >= at)?.[0] ?? null,
+  };
+}
+
+function buildCombo(def: ComboDef, facts: AchievementFacts | null, series: SeriesView[]): ComboView {
+  const { key, name, description, tier } = def;
+  const parts = facts ? def.parts.map((p) => comboPart(p, facts, series)) : [];
+  const earned = parts.length > 0 && parts.every((p) => p.view.done);
+  const earnedAt = earned ? parts.map((p) => p.on ?? "").sort().at(-1) || null : null;
+  return {
+    key, name, description, tier, earned, earnedAt,
+    // Locked: the goals without anyone's numbers.
+    parts: facts ? parts.map((p) => p.view) : def.parts.map((p) => {
+      const goal = "gold" in p ? "Gold" : "rate" in p ? `${p.rate}%` : fmt("referrals" in p ? p.referrals : p.at);
+      return { label: p.label, goal, status: `Goal: ${goal}`, done: false, progress: 0 };
+    }),
+    fresh: !!facts && isFresh(earnedAt, facts.today),
+  };
+}
 
 /** Builds every badge. With `facts` null (feature locked) nothing is computed: all badges show locked. */
 export function buildAchievements(facts: AchievementFacts | null): AchievementsView {
@@ -412,7 +523,7 @@ export function buildAchievements(facts: AchievementFacts | null): AchievementsV
       percentHint,
       badges,
       current,
-      fresh: !!facts && !!current?.earnedAt && current.earnedAt > addDays(facts.today, -FRESH_DAYS),
+      fresh: !!facts && isFresh(current?.earnedAt ?? null, facts.today),
       next: nextRung
         ? {
             threshold: nextRung.at,
@@ -427,7 +538,7 @@ export function buildAchievements(facts: AchievementFacts | null): AchievementsV
 
   latest.sort((a, b) => (b.earnedAt ?? "").localeCompare(a.earnedAt ?? "") || TIERS.indexOf(b.tier) - TIERS.indexOf(a.tier));
   const earned = series.filter((s) => s.current).length;
-  return { locked: !facts, series, summary: { earned, total: series.length, byTier, latest: latest.slice(0, 6) } };
+  return { locked: !facts, series, combos: COMBOS.map((c) => buildCombo(c, facts, series)), summary: { earned, total: series.length, byTier, latest: latest.slice(0, 6) } };
 }
 
 export type TopBadge = Pick<BadgeView, "id" | "tier" | "label" | "title" | "earnedAt"> & { series: string; icon: BadgeIcon; shape: BadgeShape };

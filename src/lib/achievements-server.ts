@@ -78,6 +78,14 @@ export async function achievementFacts(userId: string): Promise<AchievementFacts
         where type in ('interview_prep', 'followed_up', 'recruiter_outreach')`)
     ).rows;
 
+    // A person who referred the same job twice is one referral.
+    const referrals = (
+      await tx.execute<{ d: string }>(sql`
+        select min(coalesce(to_char(responded_on, 'YYYY-MM-DD'), ${day(sql`updated_at`)})) d from referrals
+        where status = 'referred'
+        group by contact_id, coalesce(application_id::text, lower(company || '|' || coalesce(role, '') || '|' || coalesce(job_ref, '')))`)
+    ).rows.map((x) => x.d);
+
     const activeDays = u.counted.length
       ? (
           await tx.execute<{ d: string }>(sql`
@@ -108,6 +116,7 @@ export async function achievementFacts(userId: string): Promise<AchievementFacts
       prep: prepSessions(acts.filter((a) => a.type === "interview_prep")),
       outreach: distinctOutreach(acts.filter((a) => a.type !== "interview_prep")),
       portals,
+      referrals,
       activeDays,
       responses: apps.filter((a) => !a.withdrawn).map((a) => ({ applied: a.applied, responded: a.responded })),
     };

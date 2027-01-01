@@ -59,8 +59,10 @@ export function BrandIcon({
   const color = colorProp ?? C.text;
   const dot = dotProp ?? C.primary;
   const body = BODY[name].replace(/\{c\}/g, color);
+  // The drawings leave the bottom right corner for the dot. Without one, centre them instead.
+  const view = dot === "transparent" ? "-2.5 -2.5 24 24" : "0 0 24 24";
   const xml =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}">` +
     `<g fill="none" stroke="${color}" stroke-width="${strokeWidth}" stroke-linecap="square">${body}</g>` +
     (dot === "transparent" ? "" : `<circle cx="20" cy="20" r="2.6" fill="${dot}"/>`) +
     `</svg>`;

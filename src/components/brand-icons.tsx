@@ -42,7 +42,8 @@ export function BrandIcon({
 }: { name: BrandIconName; className?: string; dot?: string | false; title?: string }) {
   return (
     <svg
-      viewBox="0 0 24 24"
+      // The drawings leave the bottom right corner for the dot. Without one, centre them instead.
+      viewBox={dot ? "0 0 24 24" : "-2.5 -2.5 24 24"}
       className={cn("size-4 shrink-0", className)}
       fill="none"
       stroke="currentColor"

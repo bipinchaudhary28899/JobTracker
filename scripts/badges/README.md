@@ -20,5 +20,7 @@ It needs Google Chrome (set `CHROME` if it isn't in the usual place on a Mac) an
 | `public/badges/512/*.webp` | the large view on the Achievements page |
 | `assets/badges/*.png` | the image LinkedIn, X and WhatsApp show for a shared card |
 
+The combinations (`COMBOS`) share one scalloped medal with black enamel and no number.
+
 To add a badge, add it to `SERIES` and draw its icon in `src/emblems.js` (SVG paths in a 100×100 box).
 `src/badge.js` has the shapes, colours, metals and lighting.

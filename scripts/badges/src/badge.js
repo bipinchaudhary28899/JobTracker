@@ -18,6 +18,7 @@ const GROUPS = {
   interviews: { shape: "shield", top: "#5939b0", low: "#170838" },
   offers: { shape: "shield", top: "#a91d39", low: "#37030d" },
   networking: { shape: "round", top: "#0e6b80", low: "#02232d" },
+  combo: { shape: "crest", top: "#2a2e3b", low: "#05060a" },
 };
 
 /** Rounds every corner by averaging along the outline. */
@@ -32,6 +33,8 @@ function soften(pts, radius, n = 480) {
 const OUTLINE = {
   hex: () => soften(ngon(1.1, 6, 90), 0.16),
   round: () => circle(0.98, 360),
+  // A scalloped medal, for the combinations.
+  crest: () => circle(1, 720).map(([x, y]) => { const r = 1 + 0.034 * Math.cos(14 * Math.atan2(x, y)); return [x * r, y * r]; }),
   shield: () => soften(shield(1.06).map(([x, y]) => [x, y + 0.06]), 0.09),
 };
 
@@ -98,7 +101,7 @@ function cutRim(outline) {
 const line = (outline, d, w = 0.022) => sweep(outline, [[d, 0.0], [d, 0.066], [d + w * 0.14, 0.078], [d + w * 0.36, 0.085], [d + w * 0.64, 0.085], [d + w * 0.86, 0.078], [d + w, 0.066], [d + w, 0.0]]);
 const LINES = { bronze: [], silver: [], gold: [0.205], platinum: [0.2, 0.238], diamond: [0.212] };
 
-/** Geometry and materials for one badge: { series: "applications", group: "applications", tier: "gold", label: "250" }. */
+/** Geometry and materials for one badge: { series: "applications", group: "applications", tier: "gold", label: "250" }. No label: no number. */
 export function buildBadge({ series, group, tier, label }) {
   const g = GROUPS[group], mats = materials(tier), bins = new Map();
   const add = (mat, geom) => { if (!bins.has(mat)) bins.set(mat, []); bins.get(mat).push(finish(geom)); };
@@ -115,19 +118,24 @@ export function buildBadge({ series, group, tier, label }) {
     color: (x, y) => { const k = smooth(-0.8, 0.75, y - 0.25 * x); return top.map((c, i) => lerp(low[i], c, k)); },
   }));
 
-  const S = 0.42, ey = { hex: 0.17, round: 0.15, shield: 0.21 }[g.shape];
+  // A combination has no number, so its icon fills the middle.
+  const S = label ? 0.42 : 0.52, ey = { hex: 0.17, round: 0.15, shield: 0.21, crest: 0 }[g.shape];
   for (const { geom } of EMBLEMS[series]()) add("icon", finish(geom).scale(S, S, S * 1.05).translate(0, ey, 0.07));
 
-  // The level's number, a little smaller the longer it is so it stays inside the inner line.
-  const chars = label.length + (label.endsWith("%") ? 1.3 : 0), y = { hex: -0.46, round: -0.5, shield: -0.42 }[g.shape];
-  const size = { hex: [0.28, 0.255, 0.225], round: [0.29, 0.27, 0.24], shield: [0.28, 0.25, 0.22] }[g.shape][chars <= 2 ? 0 : chars <= 3 ? 1 : 2];
-  const t = text(label, size, size * 0.035);
-  add("icon", relief({ sd: (x, yy) => t.sd(x, yy - y), box: [t.box[0] - 0.01, t.box[1] + y - 0.01, t.box[2] + 0.01, t.box[3] + y + 0.01], cell: 0.0042, floor: 0.03, z: (d) => 0.115 + 0.018 * PROFILE.round(d, 0.018) }));
+  if (label) addNumber(label, g.shape, add);
 
   const root = new THREE.Group();
   for (const [mat, list] of bins) root.add(new THREE.Mesh(merge(list), mats[mat]));
   root.updateMatrixWorld(true);
   return { root, half: 1.14 };
+}
+
+function addNumber(label, shape, add) {
+  // The level's number, a little smaller the longer it is so it stays inside the inner line.
+  const chars = label.length + (label.endsWith("%") ? 1.3 : 0), y = { hex: -0.46, round: -0.5, shield: -0.42 }[shape];
+  const size = { hex: [0.28, 0.255, 0.225], round: [0.29, 0.27, 0.24], shield: [0.28, 0.25, 0.22] }[shape][chars <= 2 ? 0 : chars <= 3 ? 1 : 2];
+  const t = text(label, size, size * 0.035);
+  add("icon", relief({ sd: (x, yy) => t.sd(x, yy - y), box: [t.box[0] - 0.01, t.box[1] + y - 0.01, t.box[2] + 0.01, t.box[3] + y + 0.01], cell: 0.0042, floor: 0.03, z: (d) => 0.115 + 0.018 * PROFILE.round(d, 0.018) }));
 }
 
 // ------------------------------------------------------------------ studio light

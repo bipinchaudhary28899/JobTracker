@@ -492,6 +492,9 @@ prep of 15 minutes or more, and only interviews that took place. The response ra
 rate. Achievements is a Premium feature (migration 015): while Payments is on, free plans
 see every badge locked with **Request Premium**, and their data isn't read for it.
 
+Below them are six combinations (`COMBOS` in the same file): one badge each for reaching several goals
+together, such as 100 applications and 30 active days. They come back as `combos` and aren't part of the 18.
+
 The artwork in `public/badges` is 3D renders made by `npm run badges` (see
 [scripts/badges](scripts/badges/README.md)). A level's number is part of its picture, so **changing a
 level means rendering that badge again**. Shared cards keep badge ids like `applications:250`; an id

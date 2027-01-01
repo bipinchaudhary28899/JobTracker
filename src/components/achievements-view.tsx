@@ -2,6 +2,7 @@ import { Lock } from "lucide-react";
 import type { CSSProperties } from "react";
 import { Badge3D } from "@/components/badge-3d";
 import { BadgeTile } from "@/components/badge-tile";
+import { ComboTile } from "@/components/combo-tile";
 import { RequestButton } from "@/components/premium";
 import { type AchievementsView as View, GROUPS, TIER_COLOR, TIER_LABEL, TIERS } from "@/lib/achievements";
 import type { FeatureAccess } from "@/lib/features";
@@ -49,7 +50,7 @@ export function AchievementsView({ view, access }: { view: View; access: Feature
           <div className="min-w-0 flex-1">
             <h2 className="flex items-center gap-2 text-lg font-semibold"><Lock className="size-4" /> Achievements is a Premium feature</h2>
             <p className="mt-1 max-w-prose text-sm text-muted-foreground">
-              Unlock {summary.total} badges for applications, streaks, interviews, offers and more. They level up from Bronze to Diamond on their own, from
+              Unlock {summary.total + view.combos.length} badges for applications, streaks, interviews, offers and more. Most level up from Bronze to Diamond, all from
               what you already track. Your data stays yours either way: you can still view, export and delete everything.
             </p>
             <div className="mt-4"><RequestButton feature="achievements" requested={access.requested} /></div>
@@ -73,6 +74,17 @@ export function AchievementsView({ view, access }: { view: View; access: Feature
           );
         })}
       </div>
+
+      <section id="combinations" className="scroll-mt-24">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 className="text-lg font-semibold">Combinations</h2>
+          {!locked && <span className="text-sm tabular-nums text-muted-foreground">{view.combos.filter((c) => c.earned).length} of {view.combos.length} earned</span>}
+        </div>
+        <p className="text-sm text-muted-foreground">Reach several goals together. Each one is earned once.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 lg:gap-4">
+          {view.combos.map((c) => <ComboTile key={c.key} c={c} locked={locked} />)}
+        </div>
+      </section>
     </div>
   );
 }

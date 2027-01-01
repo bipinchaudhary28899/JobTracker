@@ -97,6 +97,36 @@ export const EMBLEMS = {
   ],
   // Envelope
   outreach: () => [part({ d: [box(3, 17, 94, 68, 9)], subst: [["M3 27L43 56Q50 61 57 56L97 27", 5.5]] })],
+  // Crossed swords
+  job_search_warrior: () => [45, -45].map((rot, i) => part({
+    d: ["M45 8L50 -4L55 8V63H45Z", box(31, 62, 38, 8, 3.5), box(46, 69, 8, 20), disc(50, 92, 6.5)], xf: { rot, s: 1.2, cx: 50, cy: 50 }, wall: i ? 0.07 : 0.17, h: 0.09, r: 0.09,
+  })),
+  // Microphone
+  interview_ready: () => [
+    part({ d: [box(34, 0, 32, 58, 15.9)], sub: [20, 30].map((y) => box(34, y, 13, 4)), h: 0.13, r: 0.16, wall: 0.13 }),
+    part({ st: [["M20 38V44A30 30 0 0 0 80 44V38", 7.5], ["M50 74V93", 7.5], ["M30 95H70", 8]], wall: 0.08 }),
+  ],
+  // People joined to one in the middle
+  networking_champion: () => [
+    part({ st: [["M50 52V12", 6], ["M50 52L87 78", 6], ["M50 52L13 78", 6]], wall: 0.05, h: 0.05 }),
+    part({ d: [disc(50, 11, 13), disc(87, 78, 13), disc(13, 78, 13)], h: 0.11, r: 0.14, wall: 0.08 }),
+    part({ d: [disc(50, 52, 18)], h: 0.13, r: 0.18, wall: 0.12 }),
+  ],
+  // A person, ticked off
+  complete_candidate: () => [
+    part({ d: [disc(42, 24, 19), "M4 92C4 66 20 50 42 50C64 50 80 66 80 92Z"], sub: [disc(77, 71, 26)], h: 0.11, r: 0.13 }),
+    part({ d: [disc(77, 71, 21)], subst: [["M67 71L74.5 78.5L87 64", 6]], h: 0.08, r: 0.09, wall: 0.13 }),
+  ],
+  // Chess knight
+  career_strategist: () => [
+    part({ d: ["M29 82C29 66 45 60 47 45C40 50 34 54 27 55C19 56 13 49 17 41L34 20L32 4L47 12C68 15 82 34 82 60C82 69 80 76 78 82Z"], sub: [disc(43, 29, 4)], h: 0.13, r: 0.16 }),
+    part({ d: [box(20, 86, 67, 12, 4)], wall: 0.15, h: 0.06 }),
+  ],
+  // Crown
+  all_rounder: () => [
+    part({ d: ["M7 28L30 50L50 12L70 50L93 28L84 76H16Z", disc(7, 25, 7.5), disc(50, 9, 7.5), disc(93, 25, 7.5)], h: 0.13, r: 0.15 }),
+    part({ d: [box(15, 81, 70, 12, 4)], wall: 0.15, h: 0.06 }),
+  ],
   // Compass
   portals: () => [
     part({ d: [disc(50, 50, 47)], sub: [disc(50, 50, 37.5)] }),

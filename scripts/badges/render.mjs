@@ -5,13 +5,14 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
-import { SERIES } from "../../src/lib/achievements.ts";
+import { COMBOS, SERIES } from "../../src/lib/achievements.ts";
 import { save } from "./save.mjs";
 
 const QUALITY = { size: 512, ss: 2, spp: 64, bounces: 4 };
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const only = process.argv.slice(2);
 const jobs = SERIES.flatMap((s) => s.rungs.map((r) => ({ name: `${s.key}-${r.tier}`, series: s.key, group: s.group, tier: r.tier, label: s.percent ? `${r.at}%` : String(r.at) })))
+  .concat(COMBOS.map((c) => ({ name: `${c.key}-${c.tier}`, series: c.key, group: "combo", tier: c.tier, label: "" })))
   .filter((j) => !only.length || only.includes(j.name) || only.includes(j.series));
 if (!jobs.length) throw new Error(`No badge matches ${only.join(", ")}`);
 

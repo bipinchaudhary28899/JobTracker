@@ -297,9 +297,16 @@ export type AchievementSeries = {
   value: number | null; display: string | null; percentHint?: boolean; badges: AchievementBadge[];
   next: { threshold: number; title: string; progress: number; remaining: number } | null;
 };
+/** A badge for several goals together. */
+export type AchievementCombo = {
+  key: string; name: string; description: string; tier: AchievementBadge["tier"]; earned: boolean; earnedAt: string | null;
+  parts: { label: string; status: string; goal: string; done: boolean; progress: number }[];
+};
 export type Achievements = {
   locked: boolean;
   series: AchievementSeries[];
+  /** Missing on a server from before the combinations. */
+  combos?: AchievementCombo[];
   summary: {
     earned: number; total: number; byTier: Record<AchievementBadge["tier"], number>;
     latest: (AchievementBadge & { series: string; icon: string; shape: AchievementSeries["shape"] })[];
