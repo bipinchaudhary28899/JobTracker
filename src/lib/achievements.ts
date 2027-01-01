@@ -59,103 +59,103 @@ export const SERIES: SeriesDef[] = [
   // ---- Applications
   {
     key: "applications", group: "applications", name: "Applications", icon: "applied", shape: "hex",
-    description: "Applications that went out (any status from Applied onwards).",
-    unit: ["application", "applications"], rungs: levels(25, 100, 250, 500, 2000),
+    description: "Applications that went out (any status from Applied onwards). The same job logged twice counts once.",
+    unit: ["application", "applications"], rungs: levels(50, 150, 350, 750, 2000),
   },
   {
     key: "companies", group: "applications", name: "Companies", icon: "company", shape: "hex",
-    description: "Different companies you have applied to.",
-    unit: ["company", "companies"], rungs: levels(25, 100, 200, 400, 1200),
+    description: "Different companies you have applied to. Other spellings of one name count as the same company.",
+    unit: ["company", "companies"], rungs: levels(30, 100, 250, 500, 1200),
   },
   {
     key: "best_day", group: "applications", name: "Best day", icon: "bolt", shape: "hex",
     description: "Most applications you have sent in one day.",
-    unit: ["in a day", "in a day"], rungs: levels(10, 25, 50, 75, 150),
+    unit: ["in a day", "in a day"], rungs: levels(15, 25, 50, 75, 150),
   },
   {
     key: "best_week", group: "applications", name: "Best week", icon: "week", shape: "hex",
     description: "Most applications you have sent in one week (Monday to Sunday).",
-    unit: ["in a week", "in a week"], rungs: levels(25, 50, 100, 200, 500),
+    unit: ["in a week", "in a week"], rungs: levels(30, 60, 120, 200, 500),
   },
 
   // ---- Consistency
   {
     key: "apply_streak", group: "consistency", name: "Daily streak", icon: "streak", shape: "round",
     description: "Most days in a row with at least one application.",
-    unit: ["day in a row", "days in a row"], rungs: levels(7, 14, 30, 60, 100),
+    unit: ["day in a row", "days in a row"], rungs: levels(7, 21, 45, 90, 180),
   },
   {
     key: "weekday_run", group: "consistency", name: "Weekday streak", icon: "weekday", shape: "round",
     description: "Most weekdays in a row with an application (weekends don't break it).",
-    unit: ["weekday in a row", "weekdays in a row"], rungs: levels(10, 20, 40, 65, 130),
+    unit: ["weekday in a row", "weekdays in a row"], rungs: levels(15, 30, 60, 100, 200),
   },
   {
     key: "week_streak", group: "consistency", name: "Weekly streak", icon: "calendar", shape: "round",
     description: "Most weeks in a row with at least one application.",
-    unit: ["week in a row", "weeks in a row"], rungs: levels(4, 10, 20, 35, 52),
+    unit: ["week in a row", "weeks in a row"], rungs: levels(4, 12, 26, 52, 104),
   },
   {
     key: "active_days", group: "consistency", name: "Active days", icon: "activity", shape: "round",
     description: "Days with logged activity that counts toward your heatmap.",
-    unit: ["active day", "active days"], rungs: levels(14, 50, 100, 200, 365),
+    unit: ["active day", "active days"], rungs: levels(30, 90, 180, 270, 365),
   },
 
   // ---- Responses
   {
     key: "callbacks", group: "responses", name: "Shortlists", icon: "callback", shape: "shield",
     description: "Applications that got a recruiter call, assessment or interview.",
-    unit: ["shortlist", "shortlists"], rungs: levels(3, 10, 25, 50, 100),
+    unit: ["shortlist", "shortlists"], rungs: levels(5, 15, 35, 75, 150),
   },
   {
     key: "viewed", group: "responses", name: "Resume views", icon: "viewed", shape: "shield",
     description: "Applications marked Resume Viewed at some point.",
-    unit: ["resume view", "resume views"], rungs: levels(5, 20, 50, 100, 200),
+    unit: ["resume view", "resume views"], rungs: levels(10, 30, 75, 150, 300),
   },
   {
     key: "response_rate", group: "responses", name: "Response rate", icon: "rate", shape: "shield", percent: true,
-    description: "Share of applications that got any response (rejections count). Needs 50+ applications.",
+    description: "The best share of your applications that got any response (rejections count). Needs 50+ applications. Once earned, it stays.",
     unit: ["% response rate", "% response rate"], rungs: levels(10, 20, 30, 40, 50),
   },
 
   // ---- Interviews
   {
     key: "interviews", group: "interviews", name: "Interviews", icon: "interview", shape: "shield",
-    description: "Applications that reached an interview.",
-    unit: ["interview", "interviews"], rungs: levels(1, 5, 10, 25, 50),
+    description: "Applications where you attended an interview. One that is only scheduled counts once it's done.",
+    unit: ["interview", "interviews"], rungs: levels(2, 5, 15, 30, 60),
   },
   {
     key: "assessments", group: "interviews", name: "Assessments", icon: "assessment", shape: "shield",
     description: "Applications that sent you an online assessment or take-home.",
-    unit: ["assessment", "assessments"], rungs: levels(3, 10, 20, 35, 50),
+    unit: ["assessment", "assessments"], rungs: levels(5, 15, 30, 60, 100),
   },
   {
     key: "rounds_cleared", group: "interviews", name: "Rounds cleared", icon: "cleared", shape: "shield",
     description: "Interview rounds marked Passed.",
-    unit: ["round cleared", "rounds cleared"], rungs: levels(1, 5, 10, 25, 50),
+    unit: ["round cleared", "rounds cleared"], rungs: levels(2, 5, 15, 30, 60),
   },
   {
     key: "prep", group: "interviews", name: "Prep sessions", icon: "prep", shape: "shield",
-    description: "Interview preparation sessions in your activity log.",
-    unit: ["prep session", "prep sessions"], rungs: levels(10, 30, 75, 150, 300),
+    description: "Interview preparation sessions of 15 minutes or more. Without the minutes, one a day counts.",
+    unit: ["prep session", "prep sessions"], rungs: levels(15, 40, 100, 200, 400),
   },
 
   // ---- Offers (the first one is already gold)
   {
     key: "offers", group: "offers", name: "Offers", icon: "offer", shape: "shield",
     description: "Applications that reached Offer Received.",
-    unit: ["offer", "offers"], rungs: levels(1, 2, 3),
+    unit: ["offer", "offers"], rungs: levels(1, 3, 5),
   },
 
   // ---- Networking
   {
     key: "outreach", group: "networking", name: "Outreach", icon: "outreach", shape: "round",
-    description: "Follow-ups and recruiter outreach in your activity log.",
-    unit: ["follow-up", "follow-ups"], rungs: levels(25, 75, 150, 300, 500),
+    description: "Follow-ups and recruiter outreach in your activity log. The same one logged twice in a day counts once.",
+    unit: ["follow-up", "follow-ups"], rungs: levels(30, 100, 250, 500, 1000),
   },
   {
     key: "portals", group: "networking", name: "Portals", icon: "portal", shape: "round",
     description: "Career portals and company boards you have explored.",
-    unit: ["portal", "portals"], rungs: levels(10, 25, 50, 75, 250),
+    unit: ["portal", "portals"], rungs: levels(15, 40, 80, 150, 300),
   },
 ];
 
@@ -178,6 +178,8 @@ export type AchievementFacts = {
   today: string;
   /** One date per submitted application (date applied, else the day it was logged). */
   applied: string[];
+  /** The same without repeats of one job (achievement-rules.ts). */
+  sent: string[];
   /** One date per distinct company: the first application to it. */
   companies: string[];
   callbacks: string[];
@@ -191,8 +193,8 @@ export type AchievementFacts = {
   portals: string[];
   /** Distinct days with heatmap-counted activity. */
   activeDays: string[];
-  responded: number;
-  responseBase: number;
+  /** Applications that count toward the response rate, and the day each got its first response. */
+  responses: { applied: string; responded: string | null }[];
 };
 
 export const RESPONSE_RATE_MIN = 50;
@@ -217,7 +219,7 @@ export type SeriesView = {
   shape: BadgeShape;
   /** Null while the feature is locked (values are not computed for free plans). */
   value: number | null;
-  /** Value as text ("182", "24%"), or a hint like "Needs 50 applications". */
+  /** Value as text ("182", "24%"; "24% (now 20%)" for a best that is above today's), or a hint like "Needs 50 applications". */
   display: string | null;
   /** True when `display` is a hint rather than a value (response rate before enough data). */
   percentHint?: boolean;
@@ -279,6 +281,32 @@ function longestRun(steps: string[], prevStep: (d: string) => string): Checkpoin
   return out;
 }
 
+/**
+ * The best response rate so far, tracked day by day once there are enough applications. The rate itself
+ * falls whenever applications are still waiting for an answer, and that shouldn't take a badge away.
+ */
+function bestRate(apps: AchievementFacts["responses"]): Checkpoints {
+  const per = new Map<string, { sent: number; back: number }>();
+  const on = (d: string) => per.get(d) ?? per.set(d, { sent: 0, back: 0 }).get(d)!;
+  for (const a of apps) {
+    on(a.applied).sent++;
+    // An answer can't come before the application, whatever the dates say.
+    if (a.responded) on(a.responded > a.applied ? a.responded : a.applied).back++;
+  }
+  const out: Checkpoints = [];
+  let sent = 0;
+  let back = 0;
+  let best = 0;
+  for (const [d, n] of [...per].sort(([a], [b]) => a.localeCompare(b))) {
+    sent += n.sent;
+    back += n.back;
+    if (sent < RESPONSE_RATE_MIN) continue;
+    const rate = Math.round((back / sent) * 100);
+    if (rate > best) out.push([d, (best = rate)]);
+  }
+  return out;
+}
+
 const prevWeekday = (iso: string) => {
   let d = addDays(iso, -1);
   while (weekday(d) === 0 || weekday(d) === 6) d = addDays(d, -1);
@@ -297,10 +325,10 @@ const shortLabel = (def: SeriesDef, at: number) => (def.percent ? `${at}%` : Str
 
 function checkpointsFor(key: string, f: AchievementFacts): Checkpoints | null {
   switch (key) {
-    case "applications": return counted(f.applied);
+    case "applications": return counted(f.sent);
     case "companies": return counted(f.companies);
-    case "best_day": return bestBucket(f.applied, (d) => d);
-    case "best_week": return bestBucket(f.applied, weekStart);
+    case "best_day": return bestBucket(f.sent, (d) => d);
+    case "best_week": return bestBucket(f.sent, weekStart);
     case "apply_streak": return longestRun(f.applied, (d) => addDays(d, -1));
     case "weekday_run": return longestRun(f.applied.filter((d) => weekday(d) !== 0 && weekday(d) !== 6), prevWeekday);
     case "week_streak": return longestRun(f.applied.map(weekStart), (w) => addDays(w, -7));
@@ -314,7 +342,8 @@ function checkpointsFor(key: string, f: AchievementFacts): Checkpoints | null {
     case "offers": return counted(f.offers);
     case "outreach": return counted(f.outreach);
     case "portals": return counted(f.portals);
-    default: return null; // response_rate is a current value, not a history
+    case "response_rate": return bestRate(f.responses);
+    default: return null;
   }
 }
 
@@ -336,18 +365,19 @@ export function buildAchievements(facts: AchievementFacts | null): AchievementsV
     let isEarned: (t: number) => boolean = () => false;
 
     if (facts) {
+      const cps = checkpointsFor(def.key, facts) ?? [];
+      value = cps.length ? cps[cps.length - 1][1] : 0;
+      display = def.percent ? `${value}%` : fmt(value);
+      isEarned = (t) => (value ?? 0) >= t;
+      earnedAt = (t) => cps.find(([, v]) => v >= t)?.[0] ?? null;
       if (def.key === "response_rate") {
-        const enough = facts.responseBase >= RESPONSE_RATE_MIN;
-        value = enough ? Math.round((facts.responded / Math.max(facts.responseBase, 1)) * 100) : 0;
-        display = enough ? `${value}%` : `Needs ${RESPONSE_RATE_MIN} applications (${facts.responseBase} so far)`;
-        percentHint = !enough;
-        isEarned = (t) => enough && (value ?? 0) >= t;
-      } else {
-        const cps = checkpointsFor(def.key, facts) ?? [];
-        value = cps.length ? cps[cps.length - 1][1] : 0;
-        display = fmt(value);
-        isEarned = (t) => (value ?? 0) >= t;
-        earnedAt = (t) => cps.find(([, v]) => v >= t)?.[0] ?? null;
+        const base = facts.responses.length;
+        percentHint = base < RESPONSE_RATE_MIN;
+        if (percentHint) display = `Needs ${RESPONSE_RATE_MIN} applications (${base} so far)`;
+        else {
+          const current = Math.round((facts.responses.filter((r) => r.responded).length / base) * 100);
+          if (current < value) display += ` (now ${current}%)`;
+        }
       }
     }
 

@@ -861,6 +861,7 @@ export const TOOLS: Tool[] = [
       type: z.enum(ACTIVITY_KEYS.filter((k) => k !== "applied") as [string, ...string[]]).describe("Applications are logged with log_application instead"),
       title: z.string().min(1).max(300).describe("What was done, e.g. 'Reviewed 40 Node.js roles on Naukri'"),
       quantity: z.number().int().min(1).max(500).optional(),
+      durationMinutes: z.number().int().min(1).max(1440).optional().describe("How long it took, if the user said. Prep sessions of 15 minutes or more count toward their badge; never guess it"),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     run: async (agent, args) => {

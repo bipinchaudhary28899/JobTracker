@@ -487,7 +487,9 @@ at Gold). `src/lib/achievements.ts` holds the badges, their levels and the pure 
 data behind it is recorded: applications sent, companies, best day/week, daily/weekday/weekly streaks,
 active days, shortlists, resume views, response rate (50+ applications), interviews, assessments,
 rounds cleared, prep sessions, offers, follow-ups and portals. `GET /api/v1/achievements` serves the
-app and extension. Achievements is a Premium feature (migration 015): while Payments is on, free plans
+app and extension. What counts is checked in `src/lib/achievement-rules.ts`: no repeats of one job,
+prep of 15 minutes or more, and only interviews that took place. The response rate badge keeps the best
+rate. Achievements is a Premium feature (migration 015): while Payments is on, free plans
 see every badge locked with **Request Premium**, and their data isn't read for it.
 
 The artwork in `public/badges` is 3D renders made by `npm run badges` (see
