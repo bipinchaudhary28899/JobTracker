@@ -6,11 +6,12 @@ import { api, type Dashboard, type Notifications, type ProfileOverview } from ".
 import { questionChecklist } from "../application-questions";
 import { UpdateCard } from "../components/AppUpdate";
 import { BrandIcon, type IconName } from "../components/BrandIcon";
+import { Hello, QuoteLine } from "../components/Greeting";
 import { Heatmap } from "../components/Heatmap";
 import { useTabBarSpace } from "../components/TabBar";
 import { Text } from "../components/Typography";
 import { WrapCard } from "../components/WrapCard";
-import { Button, Card, Chip, ErrorState, H1, IconButton, Loading, Muted, SectionTitle, StatusBadge } from "../components/ui";
+import { Button, Card, Chip, ErrorState, IconButton, Loading, Muted, SectionTitle, StatusBadge } from "../components/ui";
 import { useNav } from "../nav";
 import { activityMeta, C, firstName, fmtDate, relDay, STATUSES, themed } from "../theme";
 import { useLoad } from "../useLoad";
@@ -101,11 +102,13 @@ export function DashboardScreen() {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <View style={{ flex: 1 }}>
             <Muted>{new Date(d.today + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}</Muted>
-            <H1>Hey {firstName(d.user.name)} 👋</H1>
+            <Hello name={firstName(d.user.name)} />
           </View>
           <IconButton icon="calendar" label="Calendar" onPress={() => nav.navigate("Calendar")} />
           <IconButton icon="reminder" label="Inbox" badge={inbox?.unread} onPress={() => nav.navigate("Inbox")} />
         </View>
+
+        <QuoteLine />
 
         <UpdateCard />
         <WrapCard today={d.today} />
