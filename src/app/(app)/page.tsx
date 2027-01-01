@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, Play, Trophy } from "lucide-react";
 import { BrandIcon, type BrandIconName } from "@/components/brand-icons";
+import { Greeting } from "@/components/greeting";
 import { Heatmap } from "@/components/heatmap";
 import { QuestionsNudge } from "@/components/questions-nudge";
 import { StatusBadge } from "@/components/status-badge";
@@ -11,6 +12,7 @@ import { requireUser } from "@/lib/auth/session";
 import { MOTIVATION, STATUSES, activityMeta } from "@/lib/constants";
 import { getDashboard } from "@/lib/data";
 import { getCandidateProfile } from "@/lib/profile";
+import { anotherQuote } from "@/lib/greetings";
 import { cn } from "@/lib/utils";
 import { wrapYear } from "@/lib/wrap";
 
@@ -79,7 +81,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
           <p className="text-sm text-muted-foreground">
             {new Date(d.today + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Hey {firstName}, {s.activeToday ? "nice work today." : "ready for today's square?"}</h1>
+          <Greeting name={firstName} nudge={s.activeToday ? "nice work today." : "ready for today's square?"} first={anotherQuote()} />
         </div>
       </div>
 
