@@ -1,6 +1,6 @@
 // Watches every company in src/lib/watch-companies.ts for one student: careers page, how its site
 // is read, product flag, group and priority. Re-running updates them; visits and logins are kept.
-// The Openings page does the same for chosen companies; this is for the whole list at once, or for
+// The Job Finder page does the same for chosen companies; this is for the whole list at once, or for
 // a private list in a file.
 //
 //   npm run import:watchlist -- you@example.com [--target live] [--file path.json]

@@ -6,10 +6,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, apiCheck, ApiError, errorMessage } from "../api";
 import { applyStep, checkAll, type Live } from "../check-all";
 import { CheckProgress } from "../components/CheckProgress";
-import { AdviceLine, hasMatch, isWorth, MAX_AGE_DAYS, Reasons, Score, type OpeningMatch } from "../components/OpeningMatch";
+import { AdviceLine, DISMISS_REASONS, hasMatch, isWorth, MAX_AGE_DAYS, Reasons, reasonSummary, Score, type OpeningMatch } from "../components/OpeningMatch";
 import { Text } from "../components/Typography";
 import { WatchSheet } from "../components/WatchSheet";
-import { Button, Card, Chip, EmptyState, ErrorState, Loading, Muted, useToast } from "../components/ui";
+import { Button, Card, Chip, EmptyState, ErrorState, Loading, Muted, Sheet, useToast } from "../components/ui";
 import { useNav } from "../nav";
 import { C, fmtDate, themed } from "../theme";
 import { useLoad } from "../useLoad";
@@ -21,7 +21,7 @@ type Status = "new" | "saved" | "applied" | "dismissed" | "all";
 type Opening = {
   id: string; company: string; title: string; location: string | null; url: string; status: string;
   postedAt?: string | null; firstSeenAt?: string | null; applicationId?: string | null;
-  closedAt?: string | null; posted_at?: string | null; first_seen_at?: string | null; application_id?: string | null;
+  closedAt?: string | null; posted_at?: string | null; first_seen_at?: string | null; application_id?: string | null; dismissReason?: string | null;
 } & Partial<OpeningMatch>;
 type Site = { name: string; url: string; note?: string };
 /** `watching` is missing from servers older than the company picker. */
@@ -57,6 +57,8 @@ export function OpeningsScreen() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [showByHand, setShowByHand] = useState(false);
+  // The job being dismissed, while its reason is asked for.
+  const [dismissing, setDismissing] = useState<Opening | null>(null);
   const statusRef = useRef(status);
   statusRef.current = status;
   const { data, setData, error, reload, refreshing, onRefresh } = useLoad(
@@ -91,10 +93,10 @@ export function OpeningsScreen() {
 
   const open = (o: Opening) => WebBrowser.openBrowserAsync(o.url).catch(() => toast("Couldn't open the link.", "error"));
 
-  const act = async (o: Opening, next: Exclude<Status, "all">, msg: string) => {
+  const act = async (o: Opening, next: Exclude<Status, "all">, msg: string, reason?: string) => {
     setBusyId(o.id);
     try {
-      const r = await api<{ ok: boolean; error?: string; applicationId?: string | null }>(`/openings/${o.id}`, { method: "PATCH", body: { status: next } });
+      const r = await api<{ ok: boolean; error?: string; applicationId?: string | null }>(`/openings/${o.id}`, { method: "PATCH", body: { status: next, ...(reason ? { reason } : {}) } });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       // Drop it from this tab right away (unless viewing All) and move the count.
       setData((prev) => {
@@ -103,7 +105,7 @@ export function OpeningsScreen() {
         counts[o.status] = Math.max(0, (counts[o.status] ?? 0) - 1);
         counts[next] = (counts[next] ?? 0) + 1;
         const openings = prev.status === "all"
-          ? prev.openings.map((x) => (x.id === o.id ? { ...x, status: next, applicationId: r.applicationId ?? appId(x) } : x))
+          ? prev.openings.map((x) => (x.id === o.id ? { ...x, status: next, dismissReason: reason ?? null, applicationId: r.applicationId ?? appId(x) } : x))
           : prev.openings.filter((x) => x.id !== o.id);
         return { ...prev, counts, openings };
       });
@@ -161,6 +163,13 @@ export function OpeningsScreen() {
   const byHand = watching?.byHand ?? [];
   const notChecked = missed.length + byHand.length;
   const nothingWatched = !!watching && !n && !byHand.length;
+
+  const whyDismissed = status === "dismissed" ? reasonSummary(inCompany) : null;
+  const dismiss = (reason?: string) => {
+    const o = dismissing;
+    setDismissing(null);
+    if (o) act(o, "dismissed", "Dismissed", reason);
+  };
 
   const header = (
     <View style={{ gap: 12, paddingBottom: 4 }}>
@@ -221,6 +230,7 @@ export function OpeningsScreen() {
           <Chip label={`Last ${MAX_AGE_DAYS} days ${inCompany.filter((o) => isRecent(o) && (!worth || isWorth(o))).length}`} active={recent} onPress={() => setRecent(!recent)} />
         </View>
       ) : null}
+      {whyDismissed ? <Muted style={{ lineHeight: 19 }}><Text style={{ color: C.text, fontSize: 13, fontWeight: "600" }}>Why you dismissed them: </Text>{whyDismissed}</Muted> : null}
       {switching ? <JtLoader size={40} style={{ marginTop: 24 }} /> : null}
     </View>
   );
@@ -263,6 +273,7 @@ export function OpeningsScreen() {
                 <Muted style={{ fontSize: 12 }} numberOfLines={2}>
                   <Text style={{ color: C.text, fontSize: 12 }}>{o.company}</Text> · {o.location || "India"} · {when}{o.closedAt ? " · no longer listed" : ""}{o.copies?.length ? ` · listed ${o.copies.length + 1} times` : ""}
                 </Muted>
+                {o.status === "dismissed" && o.dismissReason && DISMISS_REASONS[o.dismissReason] ? <Muted style={{ fontSize: 12 }}>Dismissed: {DISMISS_REASONS[o.dismissReason].toLowerCase()}</Muted> : null}
               </View>
               {o.status !== "new" ? (
                 <View style={[st.badge, { borderColor: (STATUS_COLOR[o.status] ?? C.faint) + "55", backgroundColor: (STATUS_COLOR[o.status] ?? C.faint) + "1f" }]}>
@@ -278,7 +289,7 @@ export function OpeningsScreen() {
                 <>
                   <Button title="Save" icon="saved" variant="outline" small disabled={busy} onPress={() => act(o, "saved", "Saved to your applications")} />
                   <Button title="Applied" icon="applied" variant="outline" small disabled={busy} onPress={() => act(o, "applied", "Marked applied")} />
-                  <Button title="Dismiss" icon="close" variant="ghost" small disabled={busy} onPress={() => act(o, "dismissed", "Dismissed")} />
+                  <Button title="Dismiss" icon="close" variant="ghost" small disabled={busy} onPress={() => setDismissing(o)} />
                 </>
               ) : null}
               {o.status === "saved" ? (
@@ -296,6 +307,13 @@ export function OpeningsScreen() {
         );
       }}
     />
+    <Sheet visible={!!dismissing} onClose={() => setDismissing(null)} title="Why dismiss it?">
+      <Muted style={{ marginBottom: 12 }} numberOfLines={2}>{dismissing ? `${dismissing.title.trim()}, ${dismissing.company}` : ""}</Muted>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {Object.entries(DISMISS_REASONS).map(([k, label]) => <Chip key={k} label={label} active={false} onPress={() => dismiss(k)} />)}
+      </View>
+      <Button title="Dismiss without a reason" variant="outline" onPress={() => dismiss()} style={{ marginTop: 16 }} />
+    </Sheet>
     {choosing ? <WatchSheet onClose={() => setChoosing(false)} onSaved={(added) => { setChoosing(false); if (added) check(); else { toast("Saved"); reload(); } }} /> : null}
     </>
   );

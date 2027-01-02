@@ -32,7 +32,7 @@ export type ShortlistApp = {
   withdrawn: boolean;
   portal: string | null;
   jobUrl: string | null;
-  /** Posting date from the company's job board, when the job came from Openings. */
+  /** Posting date from the company's job board, when the job came from Job Finder. */
   boardPosted: string | null;
   /** The "posted ..." part of the notes, if any. */
   postedNote: string | null;
@@ -336,7 +336,7 @@ function timing(apps: ShortlistApp[]): Cause {
   };
   if (tooFew(aged.length, apps.length)) return unknown(
     base, recorded(aged.length, apps.length), `The posting date is known for ${aged.length} of ${count(apps.length, "application")}, too few to judge.`,
-    "Write “Posted 2026-01-31” in an application's notes, with the date the job went up. Naukri links and jobs from Openings are read automatically.",
+    "Write “Posted 2026-01-31” in an application's notes, with the date the job went up. Naukri links and jobs from Job Finder are read automatically.",
   );
   return compared(base, late, early, {
     intro: `Of ${aged.length} with a known posting date, ${Math.round((late.n / aged.length) * 100)}% went in more than a week after the job was posted.`,

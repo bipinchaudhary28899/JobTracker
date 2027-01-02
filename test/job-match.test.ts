@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { foldCopies, htmlToText, jobId, prioritise, rankJobs, readJob, sameJob, scoreJob, skillsInResume, titleLevel, type Me, type ResumeText } from "../src/lib/job-match";
+import { DISMISS_REASONS, isDismissReason, MAX_AGE_DAYS } from "../src/lib/job-advice";
+import { countsToLimit, foldCopies, htmlToText, jobId, prioritise, rankJobs, readJob, sameJob, scoreJob, skillsInResume, titleLevel, type Me, type ResumeText } from "../src/lib/job-match";
 
 const me: Me = {
   skills: ["React", "Node.js", "TypeScript", "JavaScript", "Next.js", "Angular", "Express", "MongoDB", "PostgreSQL", "AWS", "Docker", "CI/CD"],
@@ -168,11 +170,15 @@ test("advice: fresh strong matches first, then limits per company", () => {
   const c = { ageDays: 1, companyPriority: 1, contacts: 0, openAtCompany: 0, applied: null };
   assert.equal(prioritise(m, c).advice, "now");
   assert.equal(prioritise(m, { ...c, ageDays: 3 }).advice, "now");
-  assert.equal(prioritise(m, { ...c, ageDays: 4 }).advice, "low");
+  assert.equal(prioritise(m, { ...c, ageDays: 7 }).advice, "now");
+  assert.equal(prioritise(m, { ...c, ageDays: 8 }).advice, "low");
+  assert.ok(prioritise(m, c).priority > prioritise(m, { ...c, ageDays: 6 }).priority, "newer still ranks first");
   assert.equal(prioritise(m, { ...c, ageDays: null }).advice, "apply");
   assert.equal(prioritise(m, { ...c, ageDays: null, seenDays: 20 }).advice, "low");
   assert.equal(prioritise(m, { ...c, ageDays: null, seenDays: 0 }).advice, "apply");
   assert.equal(prioritise(m, { ...c, openAtCompany: 2 }).advice, "low");
+  assert.match(prioritise(m, { ...c, openAtCompany: 2 }).why, /2 open applications here from the last 30 days$/);
+  assert.match(prioritise(m, { ...c, openAtCompany: 3, undatedAtCompany: 1 }).why, /3 open applications here from the last 30 days, counting 1 without a date$/);
   assert.equal(prioritise(m, { ...c, applied: { certain: true, where: "You applied" } }).advice, "done");
   assert.equal(prioritise(m, { ...c, applied: { certain: false, where: "Maybe" } }).advice, "low");
   assert.ok(prioritise(m, { ...c, contacts: 1 }).priority > prioritise(m, c).priority);
@@ -221,7 +227,7 @@ test("a job below the student's level isn't marked Apply", () => {
 });
 
 test("a role in another field isn't marked Apply, unless the student works in it", () => {
-  const plain = posting("Requirements:", "- 3+ years of experience", "- Strong communication");
+  const plain = posting("Requirements:", "- 3+ years of experience", "- Programming in at least one language", "- Strong communication");
   for (const t of ["Data and AI Engineer", "System Software Engineer", "Senior Systems Software Engineer", "Linux Software Engineer", "Cloud Infrastructure / Platform Engineer - FinOps", "Machine Learning Engineer", "Android Developer", "SDET II", "DevOps Engineer"])
     assert.equal(advise(score(t, plain).m).advice, "low", t);
   for (const t of ["Software Engineer II", "Full Stack Engineer, Cloud Infrastructure", "Software Engineer - AI", "Distributed Systems Software Engineer", "Platform Software Engineer", "Software Engineer, Knowledge Catalog Data Products"])
@@ -259,4 +265,89 @@ test("strong wording says what the work is in, wherever it stands", () => {
   const { m } = score("Software Engineer", posting("The ideal candidate has strong expertise in modern C++ development.", "Requirements:", "- 2+ years of experience", "Preferred Qualifications:", "- Strong proficiency in C, C++, and Python"));
   assert.match(m.blocker ?? "", /Mainly C\+\+/);
   assert.equal(advise(m).advice, "low");
+});
+
+test("senior titles are recognised, and judged against the student's own years", () => {
+  const at = (t: string, company?: string) => titleLevel(t, company)?.name ?? null;
+  assert.equal(at("Vice President, Software Engineering", "Mastercard"), "Vice President");
+  assert.equal(at("VP Engineering"), "Vice President");
+  assert.equal(at("Vice President - Java", "JPMorgan Chase & Co"), "Vice President (at a bank)");
+  assert.equal(at("Senior Vice President, Engineering", "Citi"), "Vice President");
+  assert.equal(at("Director of Engineering"), "Director");
+  assert.equal(at("Associate Director, Software"), "Director");
+  assert.equal(at("Head of Engineering"), "Head");
+  assert.equal(at("Software Engineer IV"), "Level 4");
+  assert.equal(at("Software Engineering LMTS", "Salesforce"), "Lead");
+  assert.equal(at("Software Engineering PMTS", "Salesforce"), "Principal");
+  // Words that only look like a level.
+  for (const t of ["Software Engineer, Active Directory", "Headless CMS Engineer", "Software Engineer, Head Office Systems", "Software Engineer, Chief Data Office", "Assistant Vice President", "AVP - Full Stack"]) assert.equal(at(t), null, t);
+  const text = posting("Requirements:", "- React, Node.js and TypeScript", "- Strong leadership");
+  const vp = score("Vice President, Software Engineering", text).m;
+  assert.ok(vp.score <= 45 && /12\+ years/.test(vp.blocker!), JSON.stringify(vp.blocker));
+  assert.equal(score("Director of Engineering", text, { ...me, years: 15 }).m.blocker, null, "right for someone with 15 years");
+});
+
+test("a company's own level codes count only there", () => {
+  assert.deepEqual([titleLevel("Software Engineering IC4", "Microsoft")?.name, titleLevel("Software Engineering IC4", "Microsoft")?.min], ["Senior (IC4 at Microsoft)", 4]);
+  assert.equal(titleLevel("Software Engineering IC5", "Microsoft")?.min, 10);
+  assert.equal(titleLevel("Software Developer 4", "Oracle")?.min, 6);
+  for (const t of ["Software Engineering IC4", "Software Engineer L5", "Software Engineer E4", "Software Engineer 4"]) assert.equal(titleLevel(t, "Acme"), null, t);
+});
+
+test("a language in the title is asked for, and C isn't read into other words", () => {
+  const text = posting("Requirements:", "- 3+ years of experience", "- Good communication");
+  const lang = (t: string) => readJob(t, text).must.flatMap((n) => n.any);
+  for (const t of ["Senior Software Engineer - C", "Software Engineer (C)", "C Developer", "Software Engineer, C"]) {
+    assert.deepEqual(lang(t), ["c"], t);
+    assert.ok(score(t, text).m.score <= 45 && /Needs C,/.test(score(t, text).m.blocker!), t);
+  }
+  assert.deepEqual(lang("Software Engineer - C/C++"), ["c", "cpp"]);
+  assert.deepEqual(lang("Software Engineer - C++"), ["cpp"]);
+  assert.deepEqual(lang("Software Engineer - C#"), ["csharp"]);
+  for (const t of ["Engineer - Series C startup", "Objective-C Engineer", "Engineer, C-suite Tools", "Software Engineer I/C", "Software Engineer - B2C", "Software Engineer, Tower C"]) assert.ok(!lang(t).includes("c"), t);
+  assert.equal(score("Software Engineer - C", text, { ...me, skills: [...me.skills, "C programming"] }).m.blocker, null, "fine for someone who knows C");
+  assert.equal(score("Software Engineer (Java/Node.js)", text).m.blocker, null, "one of the two is enough");
+});
+
+test("without years or skills in the posting: read it first, and it says what's missing", () => {
+  const noYears = advise(score("Full Stack Engineer", posting("Requirements:", "- React, Node.js and TypeScript")).m);
+  assert.equal(noYears.advice, "read");
+  assert.match(noYears.why, /Couldn't find how many years it asks for/);
+  const noSkills = advise(score("Software Engineer", posting("Requirements:", "- 3+ years of experience", "- Strong communication")).m);
+  assert.equal(noSkills.advice, "read");
+  assert.match(noSkills.why, /which skills it needs/);
+  assert.equal(advise(score("Software Engineer II", posting("Requirements:", "- 3+ years of experience", "- Experience programming with at least one software programming language")).m).advice, "now", "any language is an answer");
+});
+
+test("years are found in lines that are partly a preference, under other headings and in the introduction", () => {
+  const y = (...l: string[]) => readJob("Software Engineer", posting(...l)).years?.text;
+  assert.equal(y("Requirements:", "- 5-8 years of software engineering experience, preferably in backend"), "5-8 years");
+  assert.equal(y("Requirements:", "- 5+ years of administration; 8+ years preferred."), "5+ years");
+  assert.equal(y("Requirements:", "- 5+ years of React, preferred"), undefined);
+  assert.equal(y("What You Need to Bring", "- 8+ years of frontend engineering experience"), "8+ years");
+  assert.equal(y("The ideal candidate with 5+ years of hands-on experience can apply.", "Requirements:", "- React"), "5+ years");
+  assert.equal(y("We have 12 years of experience in payments.", "Requirements:", "- React"), undefined);
+  assert.equal(y("Requirements:", "- Bachelor's degree (4+ years)", "- 3 to 6 years of experience"), "3 to 6 years");
+});
+
+test("a short bullet that names a skill is a requirement, not a heading", () => {
+  const f = readJob("Engineer", posting("What you will bring", "• Strong C/C++ programming skills - mandatory", "• 3+ years of experience"));
+  assert.deepEqual(f.must.map((n) => n.any.join("|")), ["c|cpp"]);
+  assert.deepEqual(readJob("Engineer", posting("Requirements", "Strong Java skills", "React experience")).must.map((n) => n.any[0]), ["java", "react"]);
+  assert.deepEqual(readJob("Engineer", posting("Skills: React, Node.js")).must.map((n) => n.any[0]), ["react", "node"]);
+});
+
+test("only open applications from the last 30 days count towards a company's limit", () => {
+  const now = Date.parse("2027-01-02T10:00:00Z");
+  assert.equal(countsToLimit("2027-01-02", now), true);
+  assert.equal(countsToLimit("2026-12-03", now), true, "30 days ago");
+  assert.equal(countsToLimit("2026-12-02", now), false, "31 days ago");
+  assert.equal(countsToLimit(null, now), true, "no date might be new");
+});
+
+test("the phone app shows the same reasons and the same number of days", () => {
+  const app = readFileSync("mobile/src/components/OpeningMatch.tsx", "utf8");
+  for (const [k, label] of Object.entries(DISMISS_REASONS)) assert.ok(app.includes(`${k}: "${label}"`), k);
+  assert.ok(app.includes(`MAX_AGE_DAYS = ${MAX_AGE_DAYS};`));
+  assert.ok(!isDismissReason("toString") && !isDismissReason("") && isDismissReason("low_pay"));
 });

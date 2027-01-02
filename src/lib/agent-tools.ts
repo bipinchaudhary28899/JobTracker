@@ -15,7 +15,7 @@ import { assignGroup } from "@/lib/experiments-server";
 import { applicationPortalName, matchPortal } from "@/lib/import-map";
 import { getInterviews } from "@/lib/interviews";
 import { logActivityFor, saveApplicationFor, saveRoundFor, setApplicationStatusFor } from "@/lib/mutations";
-import { ADVICE } from "@/lib/job-advice";
+import { ADVICE, DISMISS_REASONS, type DismissReason } from "@/lib/job-advice";
 import { listScoredOpenings, scoreAnyJob, type Scored } from "@/lib/opening-scores";
 import { linkOpeningToApplication, refreshOpenings, setOpeningStatus } from "@/lib/openings";
 import { changeWatchlist, getWatchlist } from "@/lib/watchlist";
@@ -895,9 +895,9 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "check_openings",
-    title: "Check watched companies for new openings",
+    title: "Job Finder: check watched companies for new jobs",
     description:
-      "Reads the career site of every company the user watches (their product-company target list, see watch_companies) and stores new software roles in India that fit their search. Also reads each job's description, so it can be scored. Returns how many new openings were found, and which sites didn't answer. One call reads for a minute or two: while left isn't 0, call again with since set to startedAt from the first call (wait a minute first if rest is true), until left is 0 or stops going down. If boards is 0, the user watches no companies yet: offer watch_companies. Then use list_openings.",
+      "Runs the check in Job Finder (the page was called Openings before). Reads the career site of every company the user watches (their product-company target list, see watch_companies) and stores new software roles in India that fit their search. Also reads each job's description, so it can be scored. Returns how many new openings were found, and which sites didn't answer. One call reads for a minute or two: while left isn't 0, call again with since set to startedAt from the first call (wait a minute first if rest is true), until left is 0 or stops going down. If boards is 0, the user watches no companies yet: offer watch_companies. Then use list_openings.",
     scope: "write",
     input: z.object({ days: z.number().min(1).max(60).optional().describe("Only roles posted in the last N days (default 14)"), since: z.iso.datetime().optional().describe("startedAt from the first call, to finish that check") }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -908,7 +908,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "watch_companies",
-    title: "See or change the companies watched for openings",
+    title: "Job Finder: see or change the companies watched",
     description:
       "Lists the companies check_openings can watch, by group, and which of them the user watches. Pass add and/or remove (company names from the list) to change that, only as the user asks. Companies with checked: false can't be read automatically; note says why and url is the page to open instead (often the company's software jobs in India from the last 7 days on LinkedIn).",
     scope: "write",
@@ -929,9 +929,9 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "list_openings",
-    title: "List openings at watched companies",
+    title: "Job Finder: list jobs at watched companies",
     description:
-      "Lists roles found on the user's watched (product) companies' own career boards, the best ones to apply to first. Each has a match score (0-100: skills, tech stack, experience, seniority, location), advice (now = apply immediately, apply, read = open it first: only its title could be read, or it names only languages the user doesn't have, low, skip, done = already applied), the reason, what's missing and the resume to use. The score is an estimate of fit, not a chance of being shortlisted. status: new (not acted on yet), saved, applied, dismissed or all.",
+      "Lists the jobs in Job Finder (the page was called Openings before): roles found on the user's watched (product) companies' own career boards, the best ones to apply to first. Each has a match score (0-100: skills, tech stack, experience, seniority, location), advice (now = apply immediately, apply, read = open it first: only its title could be read, its years or skills couldn't be found, or it names only languages the user doesn't have, low, skip, done = already applied), the reason, what's missing and the resume to use. The score is an estimate of fit, not a chance of being shortlisted. status: new (not acted on yet), saved, applied, dismissed or all.",
     scope: "read",
     input: z.object({
       status: z.enum(["new", "saved", "applied", "dismissed", "all"]).optional().describe("Default new"),
@@ -945,14 +945,14 @@ export const TOOLS: Tool[] = [
       const { worthApplying, postedWithinDays: within, limit } = args as { worthApplying?: boolean; postedWithinDays?: number; limit?: number };
       const all = await listScoredOpenings(agent.userId, { status: (args.status as string | undefined) ?? "new", company: args.company as string | undefined, limit: 500 });
       const rows = all.filter((o) => (!worthApplying || o.advice === "now" || o.advice === "apply") && (within === undefined || (o.ageDays ?? Math.floor((Date.now() - o.firstSeenAt.getTime()) / 86400_000)) <= within));
-      return { data: { count: rows.length, openings: rows.slice(0, limit ?? 50).map((o) => ({ id: o.id, company: o.company, title: o.title, location: o.location, url: o.url, posted: o.postedAt?.toISOString().slice(0, 10) ?? null, status: o.status, applicationId: o.applicationId, ...scoreFor(o), ...(o.copies.length ? { alsoListedAt: o.copies } : {}) })) } };
+      return { data: { count: rows.length, openings: rows.slice(0, limit ?? 50).map((o) => ({ id: o.id, company: o.company, title: o.title, location: o.location, url: o.url, posted: o.postedAt?.toISOString().slice(0, 10) ?? null, status: o.status, ...(o.dismissReason ? { dismissReason: o.dismissReason } : {}), applicationId: o.applicationId, ...scoreFor(o), ...(o.copies.length ? { alsoListedAt: o.copies } : {}) })) } };
     },
   },
   {
     name: "score_job",
     title: "Score a job",
     description:
-      "Says whether a job found anywhere (LinkedIn, Naukri, a company site) is worth applying to, before filling its form: match score (0-100), advice, requirements the user doesn't meet, the resume that fits best, and whether they already applied, including through another site. Pass the full job description: without it only the title is judged. Saves nothing.",
+      "Says whether a job found anywhere (LinkedIn, Naukri, a company site) is worth applying to, before filling its form: match score (0-100), advice, requirements the user doesn't meet, the resume that fits best, whether they already applied, including through another site, and how many open applications from the last 30 days they have at the company. Pass the full job description: without it only the title is judged. Saves nothing.",
     scope: "read",
     input: z.object({
       company: z.string().min(1).max(200),
@@ -970,14 +970,14 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "update_opening",
-    title: "Save, apply or dismiss an opening",
+    title: "Job Finder: save, apply or dismiss a job",
     description:
-      "Acts on an opening from list_openings: 'saved' or 'applied' also creates the application in the tracker (applied = the user has submitted it), 'dismissed' hides it, 'new' undoes a dismissal.",
+      "Acts on a job from Job Finder (list_openings): 'saved' or 'applied' also creates the application in the tracker (applied = the user has submitted it), 'dismissed' hides it, 'new' undoes a dismissal. When the user says why they're dismissing it, pass reason; never guess one.",
     scope: "write",
-    input: z.object({ id: z.uuid(), status: z.enum(["new", "saved", "applied", "dismissed"]) }),
+    input: z.object({ id: z.uuid(), status: z.enum(["new", "saved", "applied", "dismissed"]), reason: z.enum(Object.keys(DISMISS_REASONS) as [DismissReason, ...DismissReason[]]).optional().describe("With dismissed: why, in the user's words matched to one of these") }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     run: async (agent, args) => {
-      const r = await setOpeningStatus(agent.userId, String(args.id), args.status as "new" | "saved" | "applied" | "dismissed", agent.name);
+      const r = await setOpeningStatus(agent.userId, String(args.id), args.status as "new" | "saved" | "applied" | "dismissed", { via: agent.name, reason: args.reason as DismissReason | undefined });
       return { data: r, log: `Opening marked ${String(args.status)}` };
     },
   },

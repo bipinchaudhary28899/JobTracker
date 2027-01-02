@@ -171,7 +171,7 @@ export function RootNavigator() {
         <Stack.Screen name="Achievements" component={AchievementsScreen} options={{ title: "Achievements" }} />
         <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: "Profile" }} />
         <Stack.Screen name="DailyTasks" component={DailyTasksScreen} options={{ title: "Daily tasks" }} />
-        <Stack.Screen name="Openings" component={OpeningsScreen} options={{ title: "Openings" }} />
+        <Stack.Screen name="Openings" component={OpeningsScreen} options={{ title: "Job Finder" }} />
         <Stack.Screen name="Interviews" component={InterviewsScreen} options={{ title: "Interviews" }} />
         <Stack.Screen name="Analytics" component={AnalyticsScreen} options={{ title: "Analytics" }} />
         <Stack.Screen name="Resumes" component={ResumesScreen} options={{ title: "Resumes" }} />

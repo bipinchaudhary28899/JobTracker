@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   ACTIVITY_KEYS, EMPLOYMENT_TYPES, JOB_LEVELS, OUTCOME_KEYS, PORTAL_CATEGORIES, STATUS_KEYS, WORK_MODES,
 } from "./constants";
+import { DISMISS_REASONS, type DismissReason } from "./job-advice";
 import { ReminderSettingsSchema } from "./reminder-settings";
 import { CandidateProfileSchema } from "./candidate-profile";
 import { AskedQuestionSchema } from "./interview-questions";
@@ -241,6 +242,8 @@ const Referral = z.object({
 const Opening = z.object({
   id, portalId: id.nullable(), applicationId: id.nullable(), company: text, title: text, location: optText, url: text,
   postedAt: ts.nullable(), firstSeenAt: ts, status: word, description: optText, detailsCheckedAt: ts.nullable(),
+  // Files made before reasons were asked for don't have it.
+  dismissReason: z.enum(Object.keys(DISMISS_REASONS) as [DismissReason, ...DismissReason[]]).nullable().default(null),
 });
 const DailyTask = z.object({
   id, title: text, details: optText, target: z.number().int().min(1).max(200), unit: optText, cadence: word,

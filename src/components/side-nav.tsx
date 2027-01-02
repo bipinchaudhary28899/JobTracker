@@ -19,7 +19,7 @@ const GROUPS: Group[] = [
   { key: "search", label: "Job search", items: [
     { href: "/applications", label: "Applications", icon: "applied" },
     { href: "/interviews", label: "Interviews", icon: "interview" },
-    { href: "/openings", label: "Openings", icon: "search" },
+    { href: "/openings", label: "Job Finder", icon: "search" },
     { href: "/portals", label: "Career Portals", icon: "company" },
   ] },
   { key: "people", label: "People", items: [

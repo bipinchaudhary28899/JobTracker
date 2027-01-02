@@ -8,8 +8,9 @@ import { toast } from "sonner";
 import { NativeSelect } from "@/components/native-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { setOpeningStatusAction } from "@/lib/openings-actions";
-import { ADVICE, MAX_AGE_DAYS, type Advice } from "@/lib/job-advice";
+import { ADVICE, DISMISS_REASONS, MAX_AGE_DAYS, type Advice, type DismissReason } from "@/lib/job-advice";
 import type { Check as Point, Part, ResumeFit } from "@/lib/job-match";
 import { applyStep, checkAll, LIVE, readSteps, type CheckResult, type Live } from "@/lib/check-all";
 import { safe } from "@/lib/safe-call";
@@ -18,7 +19,7 @@ import { CheckProgress } from "@/components/check-progress";
 import { LoadMore, useIncremental } from "@/components/load-more";
 import { WatchCompaniesDialog, type WatchItem } from "@/components/watch-companies-dialog";
 
-type Row = { id: string; company: string; title: string; location: string; url: string; status: string; posted: string | null; seen: string; applicationId: string | null;
+type Row = { id: string; company: string; title: string; location: string; url: string; status: string; posted: string | null; seen: string; applicationId: string | null; dismissReason: DismissReason | null;
   ageDays: number | null; isNew: boolean; closed: boolean; score: number; titleOnly: boolean; advice: Advice; why: string; parts: Part[]; checks: Point[];
   have: string[]; missing: string[]; resume: ResumeFit | null; copies: { location: string | null; url: string }[];
 };
@@ -101,6 +102,27 @@ function Reasons({ r }: { r: Row }) {
   );
 }
 
+/** Dismissing asks why: one tap on a reason, or none at all. Closing the menu keeps the job. */
+function Dismiss({ disabled, onPick }: { disabled: boolean; onPick: (reason?: DismissReason) => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button size="sm" variant="ghost" disabled={disabled} aria-label="Dismiss"><X /></Button></DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuLabel>Why dismiss it?</DropdownMenuLabel>
+        {(Object.keys(DISMISS_REASONS) as DismissReason[]).map((k) => <DropdownMenuItem key={k} onSelect={() => onPick(k)}>{DISMISS_REASONS[k]}</DropdownMenuItem>)}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => onPick()}>Dismiss without a reason</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+/** How often each reason was given, most common first. */
+function reasonCounts(rows: Row[]) {
+  const n = new Map<DismissReason, number>();
+  for (const r of rows) if (r.dismissReason) n.set(r.dismissReason, (n.get(r.dismissReason) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]);
+}
+
 type Site = { name: string; url: string; note?: string };
 /** The companies whose jobs aren't in the list, why, and a link to each site. */
 function NotChecked({ missed, byHand, onLinkedIn }: { missed: Site[]; byHand: Site[]; onLinkedIn: string | null }) {
@@ -142,6 +164,7 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
   // useIncremental starts over when it gets a new array, so the filtered list has to stay the same one between renders.
   const shown = useMemo(() => rows.filter((r) => (!worth || isWorth(r)) && (!recent || isRecent(r))), [rows, worth, recent]);
   const paged = useIncremental(shown);
+  const why = useMemo(() => (status === "dismissed" ? reasonCounts(rows) : []), [rows, status]);
   const router = useRouter();
   const [checking, setChecking] = useState(false);
   const [pending, start] = useTransition();
@@ -177,10 +200,10 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
     }
   };
 
-  const act = (r: Row, next: string, msg: string) => {
+  const act = (r: Row, next: string, msg: string, reason?: DismissReason) => {
     setBusyId(r.id);
     start(async () => {
-      const res = await safe(setOpeningStatusAction(r.id, next));
+      const res = await safe(setOpeningStatusAction(r.id, next, reason));
       setBusyId(null);
       if (!res.ok) return void toast.error(res.error ?? "That didn't save.");
       toast.success(msg);
@@ -192,7 +215,7 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
     <div className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Openings</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Job Finder</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {companies.length
               ? <>Every software role in India that fits your search, from the career sites of the {companies.length} {companies.length === 1 ? "company" : "companies"} you watch. The best ones to apply to come first.{lastChecked ? ` Last checked ${lastChecked}.` : " Not checked yet."}</>
@@ -237,6 +260,8 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
         </div>
       )}
 
+      {why.length > 0 && <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">Why you dismissed them:</span> {why.map(([r, n]) => `${DISMISS_REASONS[r]} ${n}`).join(" · ")}</p>}
+
       {shown.length === 0 ? (
         <div className="surface rounded-xl border border-border p-8 text-center text-sm text-muted-foreground">
           {rows.length > 0 && recent && !worth ? (
@@ -267,6 +292,7 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
                   <span className="text-foreground">{r.company}</span> · {r.location || "India"} · {r.posted ? `posted ${r.posted}` : `found ${r.seen}, no posting date given`}
                   {r.closed ? " · no longer listed" : ""}
                   {r.copies.length > 0 ? ` · listed ${r.copies.length + 1} times` : ""}
+                  {r.status === "dismissed" && r.dismissReason ? ` · dismissed: ${DISMISS_REASONS[r.dismissReason].toLowerCase()}` : ""}
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                   <span className={cn("rounded-full border px-2 py-0.5 font-medium", TONE[r.advice])}>{ADVICE[r.advice].label}</span>
@@ -283,7 +309,7 @@ export function OpeningsView({ status, company, counts, companies, missed, byHan
                   <>
                     <Button size="sm" variant="outline" disabled={pending && busyId === r.id} onClick={() => act(r, "saved", "Saved to your applications")}><Bookmark /> Save</Button>
                     <Button size="sm" variant="outline" disabled={pending && busyId === r.id} onClick={() => act(r, "applied", "Marked applied")}><Check /> Applied</Button>
-                    <Button size="sm" variant="ghost" disabled={pending && busyId === r.id} onClick={() => act(r, "dismissed", "Dismissed")} aria-label="Dismiss"><X /></Button>
+                    <Dismiss disabled={pending && busyId === r.id} onPick={(reason) => act(r, "dismissed", "Dismissed", reason)} />
                   </>
                 )}
                 {r.status === "saved" && <Button size="sm" variant="outline" disabled={pending && busyId === r.id} onClick={() => act(r, "applied", "Marked applied")}><Check /> Applied</Button>}

@@ -343,6 +343,7 @@ Always migrate before deploying code that depends on the new schema.
 | `032_admin_login_track_records.sql` | `admin_logins` (the admin panel's own login, RLS, no policies) and the functions behind its track records, as numbers only |
 | `033_premium_welcome.sql` | `users.premium_welcomed_at`: when the Premium celebration was last shown |
 | `035_badge_celebrations.sql` | `users.badges_celebrated`: the highest level of each badge whose celebration was shown |
+| `036_dismiss_reasons.sql` | `openings.dismiss_reason`: why a job in Job Finder was dismissed, when the student said |
 
 ### Import an existing spreadsheet tracker
 
@@ -510,9 +511,9 @@ The artwork in `public/badges` is 3D renders made by `npm run badges` (see
 level means rendering that badge again**. Shared cards keep badge ids like `applications:250`; an id
 whose level no longer exists shows the highest current level that number reaches.
 
-## Openings: watching product companies' own career boards
+## Job Finder: watching product companies' own career boards
 
-**Openings** (`/openings`) reads the career site of every company a student watches, keeps software
+**Job Finder** (`/openings`; the page was called Openings, and the address, API, database and connector tools keep that name) reads the career site of every company a student watches, keeps software
 roles in India that fit the search (same title rules as `~/jobs/job_watch.py`) and lists them to save,
 mark applied or dismiss; saving creates the application. The connector has `watch_companies`,
 `check_openings`, `list_openings`, `update_opening` and `score_job`.
@@ -535,7 +536,8 @@ mark applied or dismiss; saving creates the application. The connector has `watc
   `left`; the website and the app (`check-all.ts`, the same file in both) call again with
   `since: startedAt` until it's 0, resting when a site says it's busy. Each site's jobs are saved as soon
   as it's read. Sites that never answer are named at the end.
-- **What the list shows**: New starts on the last 3 days (`MAX_AGE_DAYS`); the filter turns off to show the
+- **What the list shows**: New starts on the last 7 days (`MAX_AGE_DAYS`, also in the app's
+  `OpeningMatch.tsx`); the filter turns off to show the
   14 days that are kept. A job whose site gives no date counts from when it was first found. A job its
   site has stopped listing gets `closed_at` and leaves New (saved ones say "no longer listed").
 
@@ -543,9 +545,9 @@ To add a company, find its feed and add a line to `watch-companies.ts`. A new ki
 reader, a sample in `test/job-boards.test.ts`, and a migration that allows its name (like 027). Students
 already watching a company whose site becomes readable get it on their next check.
 
-### Match score: which openings are worth applying to
+### Match score: which jobs are worth applying to
 
-Each opening gets a score out of 100 and one piece of advice: Apply immediately, Apply, Read it first,
+Each job gets a score out of 100 and one piece of advice: Apply immediately, Apply, Read it first,
 Low priority, Skip or Already applied. The rules are in `src/lib/job-match.ts` (no AI call, no
 database) and `src/lib/opening-scores.ts` runs them over a student's openings.
 
@@ -565,7 +567,14 @@ database) and `src/lib/opening-scores.ts` runs them over a student's openings.
   of the languages named, the advice is "Read it first".
 - **Resume**: every stored resume version is compared with the job, and the best one is named.
 - **Advice** also weighs how old the posting is and open applications at that company: posted more
-  than 3 days ago (`MAX_AGE_DAYS`), or 2 open applications there already, means Low priority.
+  than 7 days ago (`MAX_AGE_DAYS`), or 2 open applications there from the last 30 days (`COMPANY_LIMIT`,
+  `COMPANY_DAYS`), means Low priority. An application without a date counts as recent. When no years, or no
+  skills at all, could be found in the posting, the advice is "Read it first" and says which.
+- **Levels in titles** (`titleLevel`): Senior, Lead, Director, Vice President and so on, against the student's
+  own years. Codes such as "IC4" mean a different level at each company, so only those in `CODES` are read;
+  the rest count as unknown.
+- **Dismissing** asks why (one tap, or none): `openings.dismiss_reason`, one of `DISMISS_REASONS`. The Dismissed
+  tab adds them up. They show what the list gets wrong; no score changes because of them.
 - **Duplicates**: the same job under another link or on another board is shown once, and one that was
   already applied to elsewhere is marked. Only a matching job id or description counts as certain; a
   similar title at the same company is shown as a warning.

@@ -8,7 +8,7 @@ import { openingCounts } from "@/lib/openings";
 import { getWatchlist, watchSummary } from "@/lib/watchlist";
 
 export const instant = false;
-export const metadata: Metadata = { title: "Openings" };
+export const metadata: Metadata = { title: "Job Finder" };
 
 export default async function OpeningsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { userId } = await requireUser();
@@ -36,7 +36,7 @@ export default async function OpeningsPage({ searchParams }: { searchParams: Pro
       watchlist={watchlist}
       lastChecked={watching.lastChecked ? fmtTime.format(watching.lastChecked) : null}
       rows={rows.map((o) => ({
-        id: o.id, company: o.company, title: o.title, location: o.location ?? "", url: o.url, status: o.status,
+        id: o.id, company: o.company, title: o.title, location: o.location ?? "", url: o.url, status: o.status, dismissReason: o.dismissReason,
         posted: o.postedAt ? fmt.format(o.postedAt) : null, seen: fmt.format(o.firstSeenAt), applicationId: o.applicationId,
         ageDays: o.ageDays, isNew: isRecentJob(o.postedAt, o.firstSeenAt), closed: !!o.closedAt, score: o.score, titleOnly: o.titleOnly, advice: o.advice, why: o.why, parts: o.parts, checks: o.checks,
         have: o.have, missing: o.missing, resume: o.resume, copies: o.copies,

@@ -116,7 +116,7 @@ const older = {
 const text = "a".repeat(32), pdf = "b".repeat(64), pdf2 = "c".repeat(64);
 const opening = {
   id: uuid(3), portalId: uuid(1), applicationId: null, company: "Acme", title: "Engineer", location: null, url: "https://acme.example/1", postedAt: null,
-  firstSeenAt: at, status: "new", description: null, detailsCheckedAt: null,
+  firstSeenAt: at, status: "new", description: null, detailsCheckedAt: null, dismissReason: null,
 };
 const full = {
   ...older, resumeVersions: [resume(2, { text, pdf, pdfRevision: 1 })], candidateProfile: EMPTY_PROFILE, salaryTalks: [], salaryBenchmarks: [], experiments: [],

@@ -7,7 +7,7 @@ import { EMPTY_PROFILE, type CandidateProfile } from "@/lib/candidate-profile";
 import { STATUSES } from "@/lib/constants";
 import type { Advice } from "@/lib/job-advice";
 import {
-  companyKey, FACTS_VERSION, foldCopies, htmlToText, prioritise, rankJobs, readJob, sameJob, scoreJob, skillsInResume,
+  companyKey, countsToLimit, FACTS_VERSION, foldCopies, htmlToText, prioritise, rankJobs, readJob, sameJob, scoreJob, skillsInResume,
   type JobFacts, type Listing, type Match, type Me, type ResumeText,
 } from "@/lib/job-match";
 import { listOpenings } from "@/lib/openings";
@@ -65,17 +65,17 @@ function assess(ctx: Context, job: Listing & { ageDays: number | null; seenDays?
   const m = scoreJob(job, facts, ctx.me, ctx.resumes);
   const k = companyKey(job.company);
   let applied: { certain: boolean; where: string } | null = null;
-  let openAtCompany = 0;
+  let openAtCompany = 0, undatedAtCompany = 0;
   if (!own && facts.print && ctx.sent.has(facts.print)) applied = { certain: true, where: `You applied to the same job${ctx.sent.get(facts.print) ? ` in ${ctx.sent.get(facts.print)}` : ""}` };
   for (const a of ctx.apps) {
     if (a.id === own || STAGE.get(a.status) === "pre" || companyKey(a.company) !== k) continue;
-    if (STAGE.get(a.status) !== "closed") openAtCompany++;
+    if (STAGE.get(a.status) !== "closed" && countsToLimit(a.applied)) { openAtCompany++; if (!a.applied) undatedAtCompany++; }
     const same = sameJob({ ...job, print: null }, a);
     if (!same || applied?.certain) continue;
     const when = `${a.applied ? ` on ${day(a.applied)}` : ""}${a.platform ? `, via ${a.platform}` : ""}`;
     applied = same === "same" ? { certain: true, where: `You applied${when}` } : { certain: false, where: `You applied to a ${a.title} role here${when}` };
   }
-  const p = prioritise(m, { ageDays: job.ageDays, seenDays: job.seenDays, companyPriority: ctx.priority.get(k) ?? null, contacts: ctx.contacts.get(k) ?? 0, openAtCompany, applied });
+  const p = prioritise(m, { ageDays: job.ageDays, seenDays: job.seenDays, companyPriority: ctx.priority.get(k) ?? null, contacts: ctx.contacts.get(k) ?? 0, openAtCompany, undatedAtCompany, applied });
   return { ...m, ...p, openAtCompany, copies: [] };
 }
 

@@ -81,7 +81,7 @@ export async function addNewReaders(tx: Tx) {
 }
 
 /**
- * For the Openings page: what's watched, when it was last checked, the sites that weren't read in
+ * For the Job Finder page: what's watched, when it was last checked, the sites that weren't read in
  * the last check and why, and the ones that never can be.
  */
 export async function watchSummary(userId: string) {

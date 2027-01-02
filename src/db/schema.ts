@@ -13,6 +13,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AskedQuestion } from "@/lib/interview-questions";
+import type { DismissReason } from "@/lib/job-advice";
 import type { JobFacts } from "@/lib/job-match";
 
 // Mirrors db/migrations/*.sql (the SQL files are the source of truth, they
@@ -322,6 +323,8 @@ export const openings = pgTable("openings", {
   detailsCheckedAt: timestamp("details_checked_at", { withTimezone: true }),
   // When the company stopped listing it (migration 027). Null while it's open.
   closedAt: timestamp("closed_at", { withTimezone: true }),
+  // Why it was dismissed, when the student said (migration 036).
+  dismissReason: text("dismiss_reason").$type<DismissReason>(),
 });
 
 // Resume files: the PDF (bytea, read with SQL) and LaTeX source per resume version (migration 014).

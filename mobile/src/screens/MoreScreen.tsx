@@ -77,7 +77,7 @@ export function MoreScreen() {
           ...(year ? [{ icon: "trophy" as IconName, label: `${year} Wrap`, hint: "Your year in a 30-second video", onPress: () => void wrap.open() }] : []),
           { icon: "streak", label: "Daily tasks", hint: "Small habits, every day, with a streak", to: "DailyTasks" },
           { icon: "interview", label: "Interviews", hint: "Weak topics, questions asked, every round", to: "Interviews" },
-          { icon: "search", label: "Openings", hint: "New roles on your watched company boards", to: "Openings" },
+          { icon: "search", label: "Job Finder", hint: "New jobs at the companies you watch", to: "Openings" },
           { icon: "target", label: "Referrals", hint: "Asks per job, thank-yous, Refer me link", to: "Referrals" },
           { icon: "profile", label: "Contacts", hint: "Referrers, recruiters and follow-ups", to: "Contacts" },
           { icon: "stats", label: "Analytics", hint: "Funnel, response rates, trends", to: "Analytics" },

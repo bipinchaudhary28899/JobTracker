@@ -3,6 +3,7 @@ import { and, desc, eq, getTableColumns, inArray, isNotNull, ne, sql } from "dri
 import { withUser, type Tx } from "@/db";
 import { applications, openings, portals } from "@/db/schema";
 import type { Step } from "@/lib/check-all";
+import type { DismissReason } from "@/lib/job-advice";
 import { DETAILS, failureReason, FETCHERS, matchesSearch, PartlyRead, type Ats, type Detail, type Posting } from "@/lib/job-boards";
 import { htmlToText, isCopy, readJob, type Listing } from "@/lib/job-match";
 import { saveApplicationFor } from "@/lib/mutations";
@@ -246,8 +247,8 @@ export async function openingCounts(userId: string) {
   return Object.fromEntries(r.rows.map((x) => [x.status, x.n])) as Record<string, number>;
 }
 
-/** Marks an opening dismissed / new, or saves it (or records it as applied) as an application. */
-export async function setOpeningStatus(userId: string, id: string, status: (typeof OPENING_STATUSES)[number], via?: string) {
+/** Marks an opening dismissed (with the reason, if one was given) / new, or saves it (or records it as applied) as an application. */
+export async function setOpeningStatus(userId: string, id: string, status: (typeof OPENING_STATUSES)[number], { via, reason }: { via?: string; reason?: DismissReason | null } = {}) {
   const [o] = await withUser(userId, (tx) => tx.select().from(openings).where(eq(openings.id, id)));
   if (!o) throw new Error("No opening with that id.");
   let applicationId = o.applicationId;
@@ -267,8 +268,9 @@ export async function setOpeningStatus(userId: string, id: string, status: (type
       notes: `Found on ${o.company}'s careers board${o.postedAt ? ` (posted ${o.postedAt.toISOString().slice(0, 10)})` : ""}.`,
     }, { via });
   }
+  const dismissReason = status === "dismissed" ? (reason ?? null) : null;
   await withUser(userId, async (tx) => {
-    await tx.update(openings).set({ status, applicationId }).where(eq(openings.id, id));
+    await tx.update(openings).set({ status, applicationId, dismissReason }).where(eq(openings.id, id));
     // The list shows one entry for a job listed more than once, so dismissing it dismisses every copy.
     if (status === "dismissed") {
       const others = await tx.select({ id: openings.id, company: openings.company, title: openings.title, location: openings.location, url: openings.url, facts: openings.facts })
@@ -282,7 +284,7 @@ export async function setOpeningStatus(userId: string, id: string, status: (type
         found.push(listing);
         copies.push(c.id);
       }
-      if (copies.length) await tx.update(openings).set({ status }).where(inArray(openings.id, copies));
+      if (copies.length) await tx.update(openings).set({ status, dismissReason }).where(inArray(openings.id, copies));
     }
   });
   return { id, status, applicationId };
@@ -291,6 +293,6 @@ export async function setOpeningStatus(userId: string, id: string, status: (type
 /** Marks the watchlist opening for a job as applied (or saved) once an application for it is logged. */
 export async function linkOpeningToApplication(userId: string, jobUrl: string | undefined, applicationId: string, status: "saved" | "applied") {
   if (!jobUrl) return;
-  await withUser(userId, (tx) => tx.update(openings).set({ status, applicationId })
+  await withUser(userId, (tx) => tx.update(openings).set({ status, applicationId, dismissReason: null })
     .where(and(eq(openings.url, jobUrl), sql`${openings.applicationId} is null`)));
 }

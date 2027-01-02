@@ -1,6 +1,6 @@
 import type { Ats } from "@/lib/job-boards";
 
-// The product companies any student can choose to watch on the Openings page, by group. `ats` and
+// The product companies any student can choose to watch on the Job Finder page, by group. `ats` and
 // `slug` say how job-boards.ts reads the company's career site. A company without them can still be
 // chosen: `note` says why it isn't checked. The page then links to the company's software jobs on
 // LinkedIn (`linkedin` is its number there), or to its own site.

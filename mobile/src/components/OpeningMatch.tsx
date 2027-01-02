@@ -1,4 +1,4 @@
-// Openings: how well a job fits, what to do about it, and everything behind the score. The server works it
+// Job Finder: how well a job fits, what to do about it, and everything behind the score. The server works it
 // out and writes the sentences (src/lib/job-match.ts and opening-scores.ts in the web app); this lays them out.
 import { Linking, Pressable, View } from "react-native";
 import { C, themed } from "../theme";
@@ -17,9 +17,21 @@ export type OpeningMatch = {
 };
 
 /** Older postings are Low priority on the server too: most people who apply have done so by then. */
-export const MAX_AGE_DAYS = 3;
+export const MAX_AGE_DAYS = 7;
 export const isWorth = (m: Partial<OpeningMatch>) => m.advice === "now" || m.advice === "apply";
 export const hasMatch = (m: Partial<OpeningMatch>): m is OpeningMatch => typeof m.score === "number" && !!m.advice && !!m.parts;
+
+/** Why a job was dismissed. Same keys and wording as DISMISS_REASONS on the server (src/lib/job-advice.ts). */
+export const DISMISS_REASONS: Record<string, string> = {
+  too_senior: "Too senior", too_junior: "Too junior", wrong_stack: "Wrong tech stack", low_pay: "Low pay",
+  location: "Location", company: "Company", not_a_match: "Not a real match", other: "Other",
+};
+/** "Too senior 4 · Low pay 1", most common first; null when no reason was given. */
+export function reasonSummary(jobs: { dismissReason?: string | null }[]) {
+  const n = new Map<string, number>();
+  for (const { dismissReason: r } of jobs) if (r && DISMISS_REASONS[r]) n.set(r, (n.get(r) ?? 0) + 1);
+  return n.size ? [...n].sort((a, b) => b[1] - a[1]).map(([r, c]) => `${DISMISS_REASONS[r]} ${c}`).join(" · ") : null;
+}
 
 const ADVICE: Record<string, string> = {
   now: "Apply immediately", apply: "Apply", read: "Read it first", low: "Low priority", skip: "Skip", done: "Already applied",

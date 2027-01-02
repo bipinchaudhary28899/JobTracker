@@ -54,10 +54,10 @@ test("a first call that drops after a while is carried on; one that never got th
   await assert.rejects(press(500), /dropped/);
 });
 
-test("the last 3 days: by posting date, or by when it was found if the site gives none", () => {
+test("the last 7 days: by posting date, or by when it was found if the site gives none", () => {
   const now = Date.parse("2026-12-25T10:00:00Z"), d = (s: string) => new Date(s);
-  assert.equal(isRecentJob(d("2026-12-22T00:00:00Z"), d("2026-12-25T00:00:00Z"), now), true);
-  assert.equal(isRecentJob(d("2026-12-21T00:00:00Z"), d("2026-12-25T00:00:00Z"), now), false);
+  assert.equal(isRecentJob(d("2026-12-18T00:00:00Z"), d("2026-12-25T00:00:00Z"), now), true);
+  assert.equal(isRecentJob(d("2026-12-17T00:00:00Z"), d("2026-12-25T00:00:00Z"), now), false);
   assert.equal(isRecentJob(null, d("2026-12-24T00:00:00Z"), now), true);
   assert.equal(isRecentJob(null, d("2026-12-10T00:00:00Z"), now), false);
 });

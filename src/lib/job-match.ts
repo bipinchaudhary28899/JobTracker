@@ -10,7 +10,7 @@
 import { ADVICE, MAX_AGE_DAYS, type Advice } from "./job-advice";
 
 /** Raise when reading a description changes, so saved facts are worked out again. */
-export const FACTS_VERSION = 2;
+export const FACTS_VERSION = 3;
 
 // ---------------------------------------------------------------- skills
 
@@ -26,7 +26,7 @@ const SKILLS: Skill[] = [
   skill("python", "Python", /\bpython\b/i, "language"),
   skill("go", "Go", /\b[Gg]olang\b|\bGo\b(?=\s*(?:[,/;.)]|$|or\b|and\b|lang))|(?<=[,/]\s?|\bin |\bor )Go\b(?![- ]?to\b)/m, "language"),
   skill("csharp", "C#/.NET", /\bC#|\.NET\b|\bASP\.NET/i, "language"),
-  skill("c", "C", /(?<![\w+#.&-])C\b(?=\s*(?:\/\s*C\+\+|,\s*C\+\+|\)|programming|language))/, "language"),
+  skill("c", "C", /(?<![\w+#.&-])C\b(?=\s*(?:\/\s*C\+\+|,\s*C\+\+|\)|programming|language))|C\x01/, "language"),
   skill("cpp", "C++", /\bC\+\+/i, "language"),
   skill("ruby", "Ruby", /\bruby\b/i, "language"),
   skill("php", "PHP", /\bphp\b|\blaravel\b/i, "language"),
@@ -102,6 +102,14 @@ function withImplied(keys: Iterable<string>) {
   return out;
 }
 
+/**
+ * "Senior Software Engineer - C", "Developer (C)": a C that stands alone in a title is the language. Not
+ * C++ or C#, nor the C of "Series C", "Objective-C", "I/C" or "C-suite". Marked so the skill rule above sees it.
+ */
+const C_IN_TITLE = /(^\s*|\s[-–—|]\s*|[,(:&]\s*|(?<!\b[A-Z])\/\s?|\b(?:and|or|in)\s+)C(?=\s*$|\s+[-–—|]|\s*[,)/:&]|\s+(?:and|or|[Dd]eveloper|[Ee]ngineer|[Pp]rogrammer)\b)/g;
+const markC = (title: string) => title.replace(C_IN_TITLE, "$1C\x01");
+const skillsInTitle = (title: string) => skillsInText(markC(title));
+
 /** LaTeX source to words, so commands and links aren't read as skills. */
 const plainTex = (tex: string) =>
   tex.replace(/(?<!\\)%.*$/gm, " ").replace(/\\href\{[^}]*\}/g, " ").replace(/\\(?:usepackage|documentclass|input|definecolor)(?:\[[^\]]*\])?\{[^}]*\}/g, " ")
@@ -132,15 +140,21 @@ type Section = "must" | "nice" | "duties" | "skip";
 const HEADINGS: [Section, RegExp][] = [
   ["nice", /nice[\s-]to[\s-]have|preferred|good[\s-]to[\s-]have|bonus|desir(?:ed|able)|extra credit|added advantage|stand out|\bpluses\b/i],
   ["skip", /about (?:us|the company|our company|[A-Z]\w+)$|benefits|perks|what we offer|we offer|equal opportunit|our culture|compensation|why (?:join|work)|life at|accommodation|privacy|disclaimer/i],
-  ["must", /requirement|qualification|must[\s-]have|(?:what|who) (?:you|we)(?:'ll| will|'re| are)? ?(?:bring|need|have|looking for|look for)?$|who you are|skills|need to see|you have|you bring|you.ll (?:need|bring)|looking for|minimum|experience|expertise|ideal candidate/i],
+  ["must", /what (?:do |will )?you(?:'ll)? need to (?:bring|have|succeed)|needed to succeed|you will (?:need|bring)$|requirement|qualification|must[\s-]have|(?:what|who) (?:you|we)(?:'ll| will|'re| are)? ?(?:bring|need|have|looking for|look for)?$|who you are|skills|need to see|you have|you bring|you.ll (?:need|bring)|looking for|minimum|experience|expertise|ideal candidate/i],
   ["duties", /responsibilit|what you.?ll (?:do|be doing)|what you will do|the role|role overview|job description|key job|day[\s-]to[\s-]day|your impact|the opportunity|about the (?:job|role|team|position)/i],
 ];
 const headingOf = (line: string): Section | null => {
-  const t = line.replace(/^[-*•\s]+/, "").replace(/[:\s]+$/, "");
+  const t = line.replace(/^[-*•\s]+/, "").replace(/[:\s-]+$/, "");
   if (t.length > 70 || t.split(" ").length > 9 || /[.;,]$/.test(t) || (/^-/.test(line) && !/:\s*$/.test(line))) return null;
   if (/\d\s*\+?\s*(?:years|yrs)/i.test(t)) return null;
+  // "Strong Java skills" on a line of its own is a requirement, not the start of a list.
+  if (!/:\s*$/.test(line) && skillsInText(t).length) return null;
   return HEADINGS.find(([, re]) => re.test(t))?.[0] ?? null;
 };
+/** "Skills: Java, Kafka": the heading and what it asks for on one line. */
+const INLINE = /^((?:\S+ ){0,3}\S+):\s+(\S.*)$/;
+/** Every kind of bullet as "- ", and a bullet alone on its line joined to its text (a short line there is a heading). */
+const evenBullets = (text: string) => text.replace(/^[•·▪●◦*]\s*|^o\s+(?=[A-Z])/gm, "- ").replace(/^-\s*\n(?=\S.{40})/gm, "- ");
 const SOFT = /\b(?:a|an added|definite|big|strong) plus\b|\bnice to have\b|\bpreferred\b|\bpreferably\b|\bbonus\b|\badvantage(?:ous)?\b|\bdesirable\b|\bgood to have\b|\bnot (?:required|mandatory|necessary)\b|\boptional\b/i;
 /** Between sentences, but not after "e.g." or "i.e.". */
 const SENTENCE = /(?<=[.;])(?<!\b[ei]\.\s?[eg]\.)\s+(?=[A-Z(])/;
@@ -167,6 +181,8 @@ export type JobFacts = {
   years: { min: number; max: number | null; text: string } | null;
   degree: "bachelor" | "master" | "phd" | null;
   flags: Flag[];
+  /** It asks for any programming language, whichever one that is. */
+  anyLanguage?: boolean;
   /** The same text gives the same value, whatever city it's posted for. */
   print: string | null;
   /** False when there was no description to read, only the title. */
@@ -180,12 +196,26 @@ const YEARS = new RegExp(String.raw`\b${N}\s*\+?\s*(?:\(\d+\)\s*)?(?:(?:-|to|and
 const num = (s: string) => WORDS[s.toLowerCase()] ?? Number(s);
 
 /** The years a line asks for. "Bachelor's with 5 years or Master's with 3" asks for the smaller. */
-function yearsIn(line: string) {
+function yearsIn(raw: string) {
+  // "Bachelor's degree (4+ years)" is how long the degree takes.
+  const line = raw.replace(/\b(degree|diploma)\s*\([^)]*\b(?:years?|yrs?)\)/gi, "$1");
   const all = [...line.matchAll(YEARS)].map((m) => ({ min: num(m[1]), max: m[2] ? num(m[2]) : null, text: m[0].trim() })).filter((y) => y.min <= 20 && (y.max === null || y.max >= y.min));
   if (!all.length) return null;
   const either = /\bor\b/i.test(line) && /bachelor|master|ph\.?d|degree|b\.?\s?tech|m\.?\s?tech/i.test(line);
   return all.reduce((a, b) => ((either ? b.min < a.min : b.min > a.min) ? b : a));
 }
+
+/** The years in a line that is partly a preference: "5-8 years of experience, preferably in backend" asks for 5. */
+function firmYears(line: string) {
+  if (!SOFT.test(line)) return yearsIn(line);
+  const parts = line.split(/[,;]\s+|\s+-\s+/);
+  // "5+ years of Java, preferred": the preference is about all of it.
+  if (parts.some((c) => /^\W*(?:(?:is|are|strongly|highly) )*(?:preferred|desirable|optional|(?:a |an )?(?:plus|bonus|advantage)|nice to have|good to have)\W*$/i.test(c))) return null;
+  return yearsIn(parts.filter((c) => !SOFT.test(c)).join("; "));
+}
+/** "We have 15 years of experience" is about the company. */
+const OURS = /\b(?:we|we've|our|us|company|founded|years ago|over the (?:last|past)|for the (?:last|past))\b/i;
+const ANY_LANGUAGE = /\b(?:one|any)(?: or more)?(?: of)?(?: [^\s,;.]+){0,4} languages?\b/i;
 
 /** Languages, and what is written in one of them: React, Node.js, Spring. */
 const isCoding = (k: string) => { const s = BY_KEY.get(k); return s?.kind === "frontend" || [...withImplied([k])].some(isLanguage); };
@@ -231,7 +261,7 @@ export function readJob(title: string, description: string | null | undefined): 
   const text = description?.trim() ?? "";
   // A few lines are enough when they name the skills; "Apply on our site" isn't a description.
   const read = text.length >= 200 || (text.length >= 80 && skillsInText(text).length > 0);
-  const lines = read ? text.split("\n") : [];
+  const lines = read ? evenBullets(text).split("\n") : [];
   const tagged: { line: string; in: Section | null; wanted?: boolean }[] = [];
   let wanted = false;
   let section: Section | null = null;
@@ -239,6 +269,8 @@ export function readJob(title: string, description: string | null | undefined): 
     const h = headingOf(line);
     if (h) { section = h; wanted = h === "nice" && /qualification|requirement|experience|skills/i.test(line); continue; }
     if (LEGAL.test(line)) continue;
+    const inline = INLINE.exec(line);
+    if (inline && !/^-/.test(line) && headingOf(`${inline[1]}:`) === "must") { tagged.push({ line: inline[2], in: "must", wanted: false }); continue; }
     // One bullet can hold both: "Mandatory Ruby or Go. Kafka is a plus."
     for (const s of line.split(SENTENCE)) for (const l of s.length > RUN_ON ? s.split(BULLET) : [s]) tagged.push({ line: l, in: section, wanted });
   }
@@ -253,7 +285,7 @@ export function readJob(title: string, description: string | null | undefined): 
 
   const needs = new Map<string, Need>();
   const single = new Set<string>();
-  for (const n of [...skillsInText(title).map((k) => ({ any: [k] })), ...(wants || !read ? firm.flatMap(needsIn) : firm.filter((l) => /experience|proficien|knowledge|skill|expert|hands-on|familiar|strong|must/i.test(l)).flatMap(needsIn))]) {
+  for (const n of [...needsIn(markC(title)), ...(wants || !read ? firm.flatMap(needsIn) : firm.filter((l) => /experience|proficien|knowledge|skill|expert|hands-on|familiar|strong|must/i.test(l)).flatMap(needsIn))]) {
     const any = [...new Set(n.any)];
     needs.set([...any].sort().join("|"), { any, ...("open" in n && n.open ? { open: true } : {}) });
     if (any.length === 1) single.add(any[0]);
@@ -266,7 +298,7 @@ export function readJob(title: string, description: string | null | undefined): 
   // The main stack: languages and frameworks by where and how often they come up.
   const weight = new Map<string, number>();
   const bump = (k: string, n: number) => { const s = BY_KEY.get(k); if (s && (s.kind === "language" || s.family === "ui" || k === "node" || k === "spring" || k === "django" || k === "reactnative")) weight.set(k, (weight.get(k) ?? 0) + n); };
-  skillsInText(title).forEach((k) => bump(k, 5));
+  skillsInTitle(title).forEach((k) => bump(k, 5));
   // A choice ("Java, Python or Go") doesn't say which one the work is in; the duties do.
   must.forEach((n) => { if (n.any.length === 1 && !n.open) bump(n.any[0], 3); });
   duties.forEach((l) => skillsInText(l).forEach((k) => bump(k, 1)));
@@ -282,11 +314,19 @@ export function readJob(title: string, description: string | null | undefined): 
 
   // The largest firm figure is the bar: "5+ years building software" outranks "2+ years of React".
   let years: JobFacts["years"] = null;
-  for (const l of firm) {
+  const asked = tagged.filter((t) => (wants ? t.in === "must" : t.in !== "nice" && t.in !== "skip")).map((t) => t.line);
+  for (const l of [...asked, ...firm.filter((l) => !asked.includes(l))]) {
     if (!wants && !/experience|professional|background|working|building|developing/i.test(l)) continue;
-    const y = yearsIn(l);
+    const y = firmYears(l);
     const at = y ? l.indexOf(y.text) : 0;
     if (y && /\b(?:founded|years ago|over the (?:last|past)|for the (?:last|past)|company|age)\b/i.test(l.slice(Math.max(0, at - 80), at + y.text.length + 80))) continue;
+    if (y && (!years || y.min > years.min)) years = y;
+  }
+
+  // Some say it in the introduction: "The ideal candidate with 5+ years of hands-on experience".
+  if (!years) for (const t of tagged) {
+    if (t.in === "nice" || t.in === "skip" || !/\b(?:years?|yrs?)\b.{0,80}\bexperience\b/i.test(t.line) || OURS.test(t.line)) continue;
+    const y = firmYears(t.line);
     if (y && (!years || y.min > years.min)) years = y;
   }
 
@@ -309,7 +349,7 @@ export function readJob(title: string, description: string | null | undefined): 
   if (/\b(?:night|rotational|rotating|us|uk) shifts?\b|\bshift timings?\b/i.test(body)) flags.push("shift");
   if (firm.some((l) => /\b(?:people management|managing (?:a team|engineers|people)|direct reports|manage(?:d|ment of)? (?:a )?teams?)\b/i.test(l))) flags.push("manager");
 
-  return { v: FACTS_VERSION, must, nice, stack, years, degree, flags, print: read ? fingerprint(text) : null, read };
+  return { v: FACTS_VERSION, must, nice, stack, years, degree, flags, anyLanguage: firm.some((l) => ANY_LANGUAGE.test(l)), print: read ? fingerprint(text) : null, read };
 }
 
 // ---------------------------------------------------------------- the student
@@ -339,17 +379,50 @@ const REGION: [RegExp, string][] = [
 export const cities = (s: string | null | undefined) => new Set(REGION.filter(([re]) => re.test(s ?? "")).map(([, k]) => k));
 const overlap = (a: Set<string>, b: Set<string>) => [...a].some((x) => b.has(x));
 
-/** The level a title implies, as years of experience. Null when it doesn't say. */
-export function titleLevel(title: string): { name: string; min: number; max: number } | null {
+type Level = { name: string; min: number; max: number };
+const LEVELS = {
+  1: { name: "Level 1", min: 0, max: 3 }, 2: { name: "Level 2", min: 2, max: 6 }, 3: { name: "Level 3", min: 5, max: 10 },
+  senior: { name: "Senior", min: 4, max: 9 }, lead: { name: "Lead", min: 6, max: 15 }, principal: { name: "Principal", min: 10, max: 30 },
+} satisfies Record<string, Level>;
+/**
+ * Codes that mean something only at one company. Left out on purpose: an "IC4", "L5" or "E4" anywhere
+ * else, because the same code is a different level at each company. Those stay unknown.
+ */
+const CODES: { company: RegExp; code: RegExp; levels: Record<string, Level> }[] = [
+  // Microsoft: IC3 is Software Engineer II, IC4 Senior, IC5 Principal.
+  { company: /^microsoft/, code: /\bic\s?-?(\d)\b/, levels: { 2: LEVELS[1], 3: LEVELS[2], 4: LEVELS.senior, 5: LEVELS.principal, 6: LEVELS.principal } },
+  // Oracle: Software Developer 3 is Senior, 4 Principal, which there asks for 6 to 10 years.
+  { company: /^oracle/, code: /\b(?:ic\s?-?|(?:developer|engineer)\s)(\d)\b/, levels: { 1: LEVELS[1], 2: LEVELS[2], 3: LEVELS.senior, 4: { name: "Principal", min: 6, max: 15 }, 5: LEVELS.principal } },
+];
+/** At a bank, Vice President is a grade many engineers reach after six or so years. */
+const BANK = /^(?:jpmorgan|jpmc|jpmorganchase|goldman|morganstanley|barclays|citi|deutsche|hsbc|ubs|nomura|bankofamerica|bofa|wellsfargo|bny|statestreet|bnpparibas|standardchartered|natwest|macquarie|blackrock|societegenerale|creditsuisse)/;
+
+/** The level a title implies, as years of experience. Null when it doesn't say, or the code isn't one that's known. */
+export function titleLevel(title: string, company = ""): Level | null {
   const t = title.toLowerCase();
-  if (/\b(?:principal|distinguished|architect)\b/.test(t)) return { name: "Principal", min: 10, max: 30 };
+  const at = companyKey(company);
+  const own = CODES.find((c) => c.company.test(at));
+  const code = own?.code.exec(t);
+  if (own && code && own.levels[code[1]]) return { ...own.levels[code[1]], name: `${own.levels[code[1]].name} (${code[0].startsWith("ic") ? "IC" : "level "}${code[1]} at ${company.trim()})` };
+  // "Head Office" and "Office of the Vice President" are places, not levels.
+  const role = t.replace(/\boffice of (?:the )?[\w ]+|\b(?:head|director'?s?|chief(?: \w+)?) office\b/g, " ");
+  if (/\b(?:vice[\s-]president|[as]?vp)\b/.test(role)) {
+    // An assistant or associate VP can have four years or fourteen.
+    if (/\b(?:assistant|associate|asst\.?) (?:vice|vp)|\bavp\b/.test(role)) return null;
+    return BANK.test(at) && !/\bsvp\b|\b(?:senior|executive) vice\b/.test(role) ? { name: "Vice President (at a bank)", min: 6, max: 15 } : { name: "Vice President", min: 12, max: 35 };
+  }
+  if (/\bdirector\b/.test(role)) return { name: "Director", min: 10, max: 30 };
+  if (/\bhead\b(?!\s?(?:count|less|quarter|unit|set))|^chief\b|\bchief (?:technology|engineer|architect)/.test(role)) return { name: "Head", min: 10, max: 30 };
+  if (/\b(?:principal|distinguished|architect|pmts)\b/.test(t)) return LEVELS.principal;
   if (/\bstaff\b/.test(t) && !/member of technical staff/.test(t)) return { name: "Staff", min: 8, max: 20 };
-  if (/\blead\b|\bmanager\b/.test(t)) return { name: "Lead", min: 6, max: 15 };
-  if (/\biii\b|\b(?:sde|swe|engineer|developer)[\s-]*3\b/.test(t)) return { name: "Level 3", min: 5, max: 10 };
-  if (/\bsenior\b|\bsr\b\.?|\bsmts\b/.test(t)) return { name: "Senior", min: 4, max: 9 };
-  if (/\bii\b|\b(?:sde|swe|engineer|developer)[\s-]*2\b/.test(t)) return { name: "Level 2", min: 2, max: 6 };
+  // LMTS, SMTS and AMTS: Lead, Senior and Associate Member of Technical Staff.
+  if (/\blead\b|\bmanager\b|\blmts\b/.test(t)) return LEVELS.lead;
+  if (/\biv\b/.test(t)) return { name: "Level 4", min: 7, max: 15 };
+  if (/\biii\b|\b(?:sde|swe|engineer|developer)[\s-]*3\b/.test(t)) return LEVELS[3];
+  if (/\bsenior\b|\bsr\b\.?|\bsmts\b/.test(t)) return LEVELS.senior;
+  if (/\bii\b|\b(?:sde|swe|engineer|developer)[\s-]*2\b/.test(t)) return LEVELS[2];
   if (/\bintern(?:ship)?\b|\bgraduate\b|\btrainee\b/.test(t)) return { name: "Entry", min: 0, max: 1 };
-  if (/\bjunior\b|\bjr\b|\bassociate\b|\bi\b|\b(?:sde|swe|engineer|developer)[\s-]*1\b/.test(t)) return { name: "Level 1", min: 0, max: 3 };
+  if (/\bjunior\b|\bjr\b|\bassociate\b|\bamts\b|\bi\b|\b(?:sde|swe|engineer|developer)[\s-]*1\b/.test(t)) return LEVELS[1];
   return null;
 }
 
@@ -383,6 +456,8 @@ export type Match = {
   blocker: string | null;
   /** What the student should look at before applying: it may not be their stack, but the posting leaves it open. */
   doubt: string | null;
+  /** What the posting doesn't seem to say. Without it, a good score is only a guess. */
+  unknown: string | null;
 };
 
 const UNKNOWN = 0.7;
@@ -478,7 +553,7 @@ export function scoreJob(job: { title: string; company: string; location: string
   }
   // "A language such as Java or C++", and none of the ones named: often a Java shop, but it doesn't say so.
   const others = languageNeeds.find((g) => g.m === NEAR);
-  const doubt = others && !stackHave.length && !languageNeeds.some((g) => g.m === 1) ? `The languages it names are ${listed(others.n.any.map(label), 3)}. You don't have any of them` : null;
+  const doubt = others && !stackHave.length && !languageNeeds.some((g) => g.m === 1) ? (others.n.any.length > 1 ? `The languages it names are ${listed(others.n.any.map(label), 3)}. You don't have any of them` : `The language it names is ${label(others.n.any[0])}, which you don't have`) : null;
 
   // Experience: the years asked for, against the years the student has.
   const y = facts.years;
@@ -494,11 +569,11 @@ export function scoreJob(job: { title: string; company: string; location: string
     else if (short >= 1) caps.push({ max: 74, why: `Asks for ${range}, you have ${me.years}` });
   } else {
     parts.push({ key: "experience", label: "Experience", weight: 25, value: null, note: me.years === null ? "Add your experience in Profile to compare it." : "It doesn't say how many years." });
-    if (me.years !== null) checks.push({ status: "check", text: "The years of experience aren't stated" });
+    if (me.years !== null) checks.push({ status: "check", text: "No years of experience found in the posting" });
   }
 
   // Seniority: what the title implies, even when the years look fine.
-  const level = titleLevel(job.title);
+  const level = titleLevel(job.title, job.company);
   const junior = level !== null && level.max <= 3;
   if (y && me.years !== null && y.max !== null && me.years > y.max) {
     const why = `Asks for ${y.min} to ${y.max} years, you have ${me.years}`;
@@ -546,13 +621,16 @@ export function scoreJob(job: { title: string; company: string; location: string
     if (rank && rank < want) caps.push({ max: 45, why: `Asks for ${name}` });
   }
 
+  const unsaid = [!y && "how many years it asks for", !facts.must.length && !facts.stack.length && !facts.anyLanguage && "which skills it needs"].filter(Boolean);
+  const unknown = facts.read && unsaid.length ? `Couldn't find ${unsaid.join(" or ")}` : null;
+
   const raw = parts.reduce((s, p) => s + p.weight * (p.value ?? UNKNOWN), 0);
   const cap = caps.sort((a, b) => a.max - b.max)[0];
   const order = { gap: 0, check: 1, met: 2 };
   return {
     score: Math.round(Math.min(raw, cap?.max ?? 100)), titleOnly: !facts.read, parts,
     checks: checks.sort((a, b) => order[a.status] - order[b.status]), have: matched, missing,
-    resume: pickResume(facts, job.company, have, resumes), blocker: cap?.why ?? null, doubt,
+    resume: pickResume(facts, job.company, have, resumes), blocker: cap?.why ?? null, doubt, unknown,
   };
 }
 
@@ -609,6 +687,10 @@ export const isCopy = (found: Listing[], o: Listing) =>
 
 /** More open applications than this at one company and another adds little. */
 export const COMPANY_LIMIT = 2;
+/** Only applications this recent count towards it: an older one that heard nothing isn't in the way any more. */
+export const COMPANY_DAYS = 30;
+/** Whether an open application still counts towards the limit. One without a date might be new, so it does. */
+export const countsToLimit = (applied: string | null, now = Date.now()) => !applied || (now - Date.parse(`${applied}T00:00:00Z`)) / 86400_000 < COMPANY_DAYS + 1;
 export type Chance = {
   /** Days since it was posted; null when the board doesn't say. */
   ageDays: number | null;
@@ -617,7 +699,9 @@ export type Chance = {
   /** The student's own ranking of the company, 1 (top) to 9. */
   companyPriority: number | null;
   contacts: number;
+  /** Open applications there that count towards the limit, and how many of those have no date. */
   openAtCompany: number;
+  undatedAtCompany?: number;
   applied: { certain: boolean; where: string } | null;
 };
 
@@ -634,11 +718,15 @@ export function prioritise(m: Match, c: Chance): { advice: Advice; priority: num
   if (c.applied?.certain) return out("done", c.applied.where);
   if (m.score < 50) return out("skip", m.blocker ?? "Too little of it matches your profile");
   if (c.applied) return out("low", `${c.applied.where}. Check it's a different role`);
-  if (c.openAtCompany >= COMPANY_LIMIT) return out("low", `You already have ${c.openAtCompany} open applications here`);
+  if (c.openAtCompany >= COMPANY_LIMIT) {
+    const u = c.undatedAtCompany ?? 0;
+    return out("low", `You already have ${c.openAtCompany} open applications here from the last ${COMPANY_DAYS} days${u ? `, counting ${u} without a date` : ""}`);
+  }
   if (days !== null && days > MAX_AGE_DAYS) return out("low", `${age}. Jobs from the last ${MAX_AGE_DAYS} days come first`);
   if (m.titleOnly) return out("read", "Only the title could be read");
   if (m.score < 70) return out("low", m.blocker ?? "A partial match");
   if (m.doubt) return out("read", m.doubt);
+  if (m.unknown) return out("read", `${m.unknown}${age ? `. ${age}` : ""}`);
   const plus = c.contacts ? `. You know ${c.contacts === 1 ? "someone" : `${c.contacts} people`} here` : "";
   if (m.score >= 80 && !m.blocker && !undated) return out("now", `Strong match. ${age}${plus}`);
   return out("apply", `${m.blocker ?? "Good match"}${age ? `. ${age}` : ""}${plus}`);
