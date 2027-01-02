@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ThemeProvider, useTheme } from "./src/appearance";
 import { AuthProvider } from "./src/auth";
+import { BadgeCelebration } from "./src/components/BadgeCelebration";
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
 import { IntroAnimation } from "./src/components/IntroAnimation";
 import { PremiumWelcome } from "./src/components/PremiumWelcome";
@@ -38,6 +39,7 @@ export default function App() {
               <RootNavigator />
               {intro ? <IntroAnimation onDone={() => setIntro(false)} /> : null}
               <PremiumWelcome ready={!intro} />
+              <BadgeCelebration ready={!intro} />
               <ThemedStatusBar />
             </AuthProvider>
           </ToastProvider>

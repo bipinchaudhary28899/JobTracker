@@ -341,6 +341,8 @@ Always migrate before deploying code that depends on the new schema.
 | `030_year_wrap_consent.sql` | the year wrap counts only people who agreed to the notice of 28 December 2026 or later |
 | `031_linkedin_posts.sql` | `linkedin_posts`, `linkedin_drafts` and `linkedin_reports`: a student's own LinkedIn posts with their numbers, the next drafts with what they test, and the written findings, with RLS |
 | `032_admin_login_track_records.sql` | `admin_logins` (the admin panel's own login, RLS, no policies) and the functions behind its track records, as numbers only |
+| `033_premium_welcome.sql` | `users.premium_welcomed_at`: when the Premium celebration was last shown |
+| `035_badge_celebrations.sql` | `users.badges_celebrated`: the highest level of each badge whose celebration was shown |
 
 ### Import an existing spreadsheet tracker
 
@@ -494,6 +496,14 @@ see every badge locked with **Request Premium**, and their data isn't read for i
 
 Below them are six combinations (`COMBOS` in the same file): one badge each for reaching several goals
 together, such as 100 applications and 30 active days. They come back as `combos` and aren't part of the 18.
+
+When a badge is earned or levels up, a celebration plays once, on the website or in the app, whichever is open
+first: the new metal rises through the badge, and its colour, number and level change as it passes.
+`src/lib/badge-celebration.ts` decides what is due by comparing each badge with the last level shown
+(`users.badges_celebrated`). Someone's first visit saves the badges they already have without playing them. On the
+website it is checked with every page and every save (`components/badge-celebration.tsx`); the app asks
+`GET /api/v1/achievements/celebrate` when it opens and after saving, and answers with `POST` once it plays. Changing a
+level's number moves everyone to the level their numbers reach now.
 
 The artwork in `public/badges` is 3D renders made by `npm run badges` (see
 [scripts/badges](scripts/badges/README.md)). A level's number is part of its picture, so **changing a

@@ -15,7 +15,8 @@ export const TIER_LABEL: Record<Tier, string> = {
   bronze: "Bronze", silver: "Silver", gold: "Gold", platinum: "Platinum", diamond: "Diamond",
 };
 
-const BLANK = {
+/** A level that isn't reached yet: the badge without its colour or shine. */
+export const BLANK = {
   dark: { opacity: 0.42, filter: [{ grayscale: 1 }, { contrast: 0.85 }, { brightness: 0.62 }] },
   light: { opacity: 0.3, filter: [{ grayscale: 1 }, { contrast: 0.7 }, { brightness: 1.15 }] },
 };

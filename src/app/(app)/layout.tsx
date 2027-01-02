@@ -1,9 +1,13 @@
+import { Suspense } from "react";
 import { AccountGuard } from "@/components/account-guard";
 import { AppPromo } from "@/components/app-promo";
 import { AppShell } from "@/components/app-shell";
+import { BadgeCelebration } from "@/components/badge-celebration";
 import { PremiumWelcome } from "@/components/premium-welcome";
 import { QuickActionsProvider } from "@/components/quick-actions";
 import { requireUser } from "@/lib/auth/session";
+import { NOTHING_DUE } from "@/lib/badge-celebration";
+import { badgesToCelebrate } from "@/lib/badge-celebration-server";
 import { getFormOptions, getProfile } from "@/lib/data";
 import { premiumWelcomeDue } from "@/lib/premium-welcome";
 import { getInbox } from "@/lib/reminders";
@@ -25,7 +29,17 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         {/* One pop-up at a time: the app invitation waits for the next visit. */}
         {!welcome && <AppPromo />}
         <PremiumWelcome due={welcome} name={profile.name} />
+        {!welcome && <Suspense fallback={null}><Badges userId={userId} /></Suspense>}
       </AppShell>
     </QuickActionsProvider>
   );
+}
+
+/** Streams in after the page, and again after every change that is saved, so a level-up plays right away. */
+async function Badges({ userId }: { userId: string }) {
+  const due = await badgesToCelebrate(userId).catch((err) => {
+    console.error("badge celebration failed", err); // never worth losing the page for
+    return NOTHING_DUE;
+  });
+  return <BadgeCelebration due={due} />;
 }

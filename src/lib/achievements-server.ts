@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { sql } from "drizzle-orm";
 import { withUser } from "@/db";
 import { type AchievementFacts, type AchievementsView, buildAchievements } from "@/lib/achievements";
@@ -126,9 +127,10 @@ export async function achievementFacts(userId: string): Promise<AchievementFacts
 /**
  * Badges for the signed-in user. While Achievements is a locked Premium feature for them, nothing
  * of theirs is read: every badge comes back locked, with the access details for the upgrade prompt.
+ * Worked out once per page, for the page and for the celebration in the layout.
  */
-export async function getAchievements(userId: string): Promise<{ access: FeatureAccess; view: AchievementsView }> {
+export const getAchievements = cache(async (userId: string): Promise<{ access: FeatureAccess; view: AchievementsView }> => {
   const access = await featureAccess(userId, "achievements");
   const view = buildAchievements(access.allowed ? await achievementFacts(userId) : null);
   return { access, view };
-}
+});

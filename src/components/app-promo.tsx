@@ -39,6 +39,7 @@ export function AppPromo() {
   useEffect(() => {
     if (isInstalledApp() || !due()) return;
     const t = setTimeout(() => {
+      if (document.querySelector("[data-celebration]")) return; // one pop-up at a time: this one waits for the next visit
       setDevice(isAppleMobile() ? "ios" : /Android/i.test(navigator.userAgent) ? "android" : "computer");
       setOpen(true);
     }, 4000);

@@ -39,7 +39,7 @@ export function TopBadges({ badges, earned, total, locked }: { badges: TopBadge[
               </Link>
             ))}
         {!locked && badges.length === 0 && (
-          <p className="self-center text-sm text-muted-foreground">No badges yet. Your first could be a 7-day streak, 15 applications in one day or 2 interviews.</p>
+          <p className="self-center text-sm text-muted-foreground">No badges yet. Your first could be a 10-day streak, 20 applications in one day or 3 interviews.</p>
         )}
         <Link
           href="/achievements"

@@ -60,102 +60,102 @@ export const SERIES: SeriesDef[] = [
   {
     key: "applications", group: "applications", name: "Applications", icon: "applied", shape: "hex",
     description: "Applications that went out (any status from Applied onwards). The same job logged twice counts once.",
-    unit: ["application", "applications"], rungs: levels(50, 150, 350, 750, 2000),
+    unit: ["application", "applications"], rungs: levels(100, 300, 700, 1500, 4000),
   },
   {
     key: "companies", group: "applications", name: "Companies", icon: "company", shape: "hex",
     description: "Different companies you have applied to. Other spellings of one name count as the same company.",
-    unit: ["company", "companies"], rungs: levels(30, 100, 250, 500, 1200),
+    unit: ["company", "companies"], rungs: levels(60, 200, 400, 900, 2000),
   },
   {
     key: "best_day", group: "applications", name: "Best day", icon: "bolt", shape: "hex",
     description: "Most applications you have sent in one day.",
-    unit: ["in a day", "in a day"], rungs: levels(15, 25, 50, 75, 150),
+    unit: ["in a day", "in a day"], rungs: levels(20, 40, 80, 125, 200),
   },
   {
     key: "best_week", group: "applications", name: "Best week", icon: "week", shape: "hex",
     description: "Most applications you have sent in one week (Monday to Sunday).",
-    unit: ["in a week", "in a week"], rungs: levels(30, 60, 120, 200, 500),
+    unit: ["in a week", "in a week"], rungs: levels(50, 100, 200, 350, 700),
   },
 
   // ---- Consistency
   {
     key: "apply_streak", group: "consistency", name: "Daily streak", icon: "streak", shape: "round",
     description: "Most days in a row with at least one application.",
-    unit: ["day in a row", "days in a row"], rungs: levels(7, 21, 45, 90, 180),
+    unit: ["day in a row", "days in a row"], rungs: levels(10, 30, 60, 120, 240),
   },
   {
     key: "weekday_run", group: "consistency", name: "Weekday streak", icon: "weekday", shape: "round",
     description: "Most weekdays in a row with an application (weekends don't break it).",
-    unit: ["weekday in a row", "weekdays in a row"], rungs: levels(15, 30, 60, 100, 200),
+    unit: ["weekday in a row", "weekdays in a row"], rungs: levels(20, 45, 90, 150, 260),
   },
   {
     key: "week_streak", group: "consistency", name: "Weekly streak", icon: "calendar", shape: "round",
     description: "Most weeks in a row with at least one application.",
-    unit: ["week in a row", "weeks in a row"], rungs: levels(4, 12, 26, 52, 104),
+    unit: ["week in a row", "weeks in a row"], rungs: levels(8, 20, 40, 75, 150),
   },
   {
     key: "active_days", group: "consistency", name: "Active days", icon: "activity", shape: "round",
     description: "Days with logged activity that counts toward your heatmap.",
-    unit: ["active day", "active days"], rungs: levels(30, 90, 180, 270, 365),
+    unit: ["active day", "active days"], rungs: levels(60, 150, 300, 450, 700),
   },
 
   // ---- Responses
   {
     key: "callbacks", group: "responses", name: "Shortlists", icon: "callback", shape: "shield",
     description: "Applications that got a recruiter call, assessment or interview.",
-    unit: ["shortlist", "shortlists"], rungs: levels(5, 15, 35, 75, 150),
+    unit: ["shortlist", "shortlists"], rungs: levels(10, 25, 60, 120, 250),
   },
   {
     key: "viewed", group: "responses", name: "Resume views", icon: "viewed", shape: "shield",
     description: "Applications marked Resume Viewed at some point.",
-    unit: ["resume view", "resume views"], rungs: levels(10, 30, 75, 150, 300),
+    unit: ["resume view", "resume views"], rungs: levels(20, 50, 125, 250, 500),
   },
   {
     key: "response_rate", group: "responses", name: "Response rate", icon: "rate", shape: "shield", percent: true,
     description: "The best share of your applications that got any response (rejections count). Needs 50+ applications. Once earned, it stays.",
-    unit: ["% response rate", "% response rate"], rungs: levels(10, 20, 30, 40, 50),
+    unit: ["% response rate", "% response rate"], rungs: levels(15, 25, 35, 45, 60),
   },
 
   // ---- Interviews
   {
     key: "interviews", group: "interviews", name: "Interviews", icon: "interview", shape: "shield",
     description: "Applications where you attended an interview. One that is only scheduled counts once it's done.",
-    unit: ["interview", "interviews"], rungs: levels(2, 5, 15, 30, 60),
+    unit: ["interview", "interviews"], rungs: levels(3, 10, 25, 50, 100),
   },
   {
     key: "assessments", group: "interviews", name: "Assessments", icon: "assessment", shape: "shield",
     description: "Applications that sent you an online assessment or take-home.",
-    unit: ["assessment", "assessments"], rungs: levels(5, 15, 30, 60, 100),
+    unit: ["assessment", "assessments"], rungs: levels(10, 25, 50, 100, 175),
   },
   {
     key: "rounds_cleared", group: "interviews", name: "Rounds cleared", icon: "cleared", shape: "shield",
     description: "Interview rounds marked Passed.",
-    unit: ["round cleared", "rounds cleared"], rungs: levels(2, 5, 15, 30, 60),
+    unit: ["round cleared", "rounds cleared"], rungs: levels(3, 10, 25, 50, 100),
   },
   {
     key: "prep", group: "interviews", name: "Prep sessions", icon: "prep", shape: "shield",
     description: "Interview preparation sessions of 15 minutes or more. Without the minutes, one a day counts.",
-    unit: ["prep session", "prep sessions"], rungs: levels(15, 40, 100, 200, 400),
+    unit: ["prep session", "prep sessions"], rungs: levels(25, 75, 175, 350, 700),
   },
 
   // ---- Offers (the first one is already gold)
   {
     key: "offers", group: "offers", name: "Offers", icon: "offer", shape: "shield",
     description: "Applications that reached Offer Received.",
-    unit: ["offer", "offers"], rungs: levels(1, 3, 5),
+    unit: ["offer", "offers"], rungs: levels(1, 4, 8),
   },
 
   // ---- Networking
   {
     key: "outreach", group: "networking", name: "Outreach", icon: "outreach", shape: "round",
     description: "Follow-ups and recruiter outreach in your activity log. The same one logged twice in a day counts once.",
-    unit: ["follow-up", "follow-ups"], rungs: levels(30, 100, 250, 500, 1000),
+    unit: ["follow-up", "follow-ups"], rungs: levels(50, 200, 500, 1000, 2000),
   },
   {
     key: "portals", group: "networking", name: "Portals", icon: "portal", shape: "round",
     description: "Career portals and company boards you have explored.",
-    unit: ["portal", "portals"], rungs: levels(15, 40, 80, 150, 300),
+    unit: ["portal", "portals"], rungs: levels(25, 75, 150, 250, 500),
   },
 ];
 

@@ -136,6 +136,15 @@ const unreachable = (e: unknown) => new ApiError(
   0,
 );
 
+/** What can earn a badge. */
+const COUNTS = /^\/(applications|activities|rounds|interviews|portals|referrals|openings|import)\b/;
+const savedListeners = new Set<() => void>();
+/** Called after something that can earn a badge is saved. Returns the way to stop listening. */
+export function onSaved(fn: () => void) {
+  savedListeners.add(fn);
+  return () => { savedListeners.delete(fn); };
+}
+
 export async function api<T = unknown>(path: string, init: Init = {}): Promise<T> {
   let res: Response;
   try {
@@ -143,7 +152,9 @@ export async function api<T = unknown>(path: string, init: Init = {}): Promise<T
   } catch (e) {
     throw unreachable(e);
   }
-  return answer<T>(path, res);
+  const data = await answer<T>(path, res);
+  if (init.method && init.method !== "GET" && COUNTS.test(path)) savedListeners.forEach((fn) => fn());
+  return data;
 }
 
 /** The openings check, which tells how far it is while it runs. React Native's own fetch can't read an answer as it arrives; Expo's can. */
@@ -206,6 +217,15 @@ export type Me = {
     premiumWelcome?: boolean;
   };
 };
+
+export type BadgeLevel = { tier: AchievementBadge["tier"]; at: number | null };
+/** One badge to celebrate (the web app's src/lib/badge-celebration.ts). `from` is null for a new badge. */
+export type BadgeMoment = {
+  key: string; name: string; shape: "hex" | "shield" | "round" | "crest"; from: BadgeLevel | null; to: BadgeLevel;
+  word: string; detail: string; tiers: AchievementBadge["tier"][];
+};
+/** GET /achievements/celebrate. `levels` goes back with POST once it plays. */
+export type DueBadges = { show: BadgeMoment[]; more: number; levels: Record<string, number> };
 
 /** The server's privacy notice, in English or Hindi. */
 export const privacyNoticeUrl = (lang: "en" | "hi" = "en") => `${baseUrl}/privacy${lang === "hi" ? "?lang=hi" : ""}`;

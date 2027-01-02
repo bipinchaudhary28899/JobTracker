@@ -59,6 +59,8 @@ export const users = pgTable("users", {
   planUpdatedAt: timestamp("plan_updated_at", { withTimezone: true }),
   /** When the Premium celebration was last shown (033). */
   premiumWelcomedAt: timestamp("premium_welcomed_at", { withTimezone: true }),
+  /** The highest level of each badge whose celebration was shown (035). */
+  badgesCelebrated: jsonb("badges_celebrated").$type<Record<string, number>>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
 });
 

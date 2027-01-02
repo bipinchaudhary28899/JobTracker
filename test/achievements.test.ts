@@ -41,8 +41,8 @@ test("a level is reached on the day its number is, not one short of it", () => {
 });
 
 test("a shared badge whose level got harder shows the highest level its number still reaches", () => {
-  assert.equal(describeBadge("applications:1000")?.title, "750 applications");
-  assert.equal(describeBadge("portals:100")?.tier, "gold");
+  assert.equal(describeBadge("applications:1000")?.title, "700 applications");
+  assert.equal(describeBadge("portals:200")?.tier, "gold");
   assert.equal(describeBadge("applications:3"), null);
 });
 
@@ -51,10 +51,10 @@ const answered = (sent: number, back: number, from = 0) =>
 
 test("a response rate badge stays when the rate falls, and shows where the rate is now", () => {
   const high = badge({ responses: answered(50, 20) }, "response_rate");
-  assert.equal(high.current?.tier, "platinum");
+  assert.equal(high.current?.tier, "gold");
   assert.equal(high.display, "40%");
   const later = badge({ responses: [...answered(50, 20), ...answered(50, 0, 50)] }, "response_rate");
-  assert.equal(later.current?.tier, "platinum");
+  assert.equal(later.current?.tier, "gold");
   assert.equal(later.current?.earnedAt, days(50).at(-1));
   assert.equal(later.display, "40% (now 20%)");
 });
@@ -116,12 +116,12 @@ test("Career Strategist needs the response rate with 100 applications sent, not 
 
 test("All-Rounder needs Gold in every category", () => {
   const all = {
-    sent: days(350), activeDays: days(180), callbacks: days(35), interviews: days(15), offers: days(1), outreach: days(250),
+    sent: days(700), activeDays: days(300), callbacks: days(60), interviews: days(25), offers: days(1), outreach: days(500),
   };
   const c = combo(all, "all_rounder");
   assert.equal(c.parts.length, GROUPS.length);
   assert.equal(c.earned, true);
-  assert.equal(c.earnedAt, days(350).at(-1));
+  assert.equal(c.earnedAt, days(700).at(-1));
   const short = combo({ ...all, offers: [] }, "all_rounder");
   assert.equal(short.earned, false);
   assert.deepEqual(short.parts.filter((p) => !p.done).map((p) => [p.label, p.status]), [["Offers", "None yet, needs Gold"]]);

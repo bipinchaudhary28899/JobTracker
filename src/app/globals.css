@@ -276,6 +276,83 @@
   100% { transform: translateY(calc(var(--far) - 6px)) scale(0); opacity: 0; }
 }
 
+/* ------------------------------------------------------------------ Badge celebration
+   components/badge-celebration.tsx: plays when a badge is earned or levels up. The badge lands as it was and heats
+   up, the new metal rises through it (its colour, its number and the level's name change together as the line
+   passes, and the old metal flakes off), then it spins and its own outline bursts outward. --from and --to are the
+   two levels' colours. Default styles are the finished badge (reduced motion). */
+.bc-stage { position: relative; display: grid; place-items: center; }
+.bc-layer { position: absolute; inset: 0; }
+.bc-badge { position: relative; width: 13rem; height: 13rem; }
+.bc-badge img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; }
+.bc-tilt { position: absolute; inset: 0; }
+.bc-old { opacity: 0; }
+.bc-blank { filter: grayscale(1) contrast(0.7) brightness(1.15); }
+.dark .bc-blank { filter: grayscale(1) contrast(0.85) brightness(0.62); }
+.bc-glow { position: absolute; width: 24rem; height: 24rem; border-radius: 9999px; }
+.bc-glow-old { opacity: 0; background: radial-gradient(closest-side, color-mix(in oklab, var(--from) 30%, transparent), transparent); }
+.bc-glow-new { opacity: 0.8; background: radial-gradient(closest-side, color-mix(in oklab, var(--to) 38%, transparent), transparent); }
+/* Cut to the badge's outline, so the line of hot metal and the shine never leave it. */
+.bc-cut { position: absolute; inset: 0; overflow: hidden; pointer-events: none; -webkit-mask: var(--bd-art) center / 100% 100% no-repeat; mask: var(--bd-art) center / 100% 100% no-repeat; }
+.bc-line { position: absolute; left: 0; right: 0; top: 100%; height: 26%; margin-top: -13%; opacity: 0; background: linear-gradient(transparent, color-mix(in oklab, var(--to) 75%, transparent) 34%, #fff 50%, var(--to) 62%, transparent); }
+.bc-shine { position: absolute; inset: -20% -60%; opacity: 0; background: linear-gradient(105deg, transparent 42%, rgb(255 255 255 / 0.85) 50%, transparent 58%); mix-blend-mode: soft-light; }
+.bc-chip { position: absolute; left: var(--x); top: var(--y); width: var(--size); height: var(--size); opacity: 0; background: var(--from); clip-path: polygon(20% 0, 100% 30%, 70% 100%, 0 65%); }
+.bc-burst { position: absolute; width: 24rem; height: 24rem; overflow: visible; }
+.bc-ring { fill: none; stroke: var(--to); stroke-width: 2.5; stroke-linejoin: round; opacity: 0; }
+.bc-spark { opacity: 0; }
+.bc-tone-0 { fill: var(--to); }
+.bc-tone-1 { fill: color-mix(in oklab, var(--to) 45%, #fff); }
+.bc-tone-2 { fill: var(--from); }
+.bc-word { display: inline-grid; justify-items: center; }
+.bc-word > span { grid-area: 1 / 1; }
+.bc-word-old { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .bc-pop { animation: bc-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) 0.1s both; }
+  .bc-heat { animation: bc-heat 0.65s ease-in-out 0.7s both; }
+  .bc-tilt { animation: bc-spin 1.05s linear 2.45s both; }
+  .bc-old { opacity: 1; animation: bc-wipe-out 1.15s cubic-bezier(0.5, 0, 0.3, 1) 1.3s both; }
+  .bc-new { animation: bc-wipe-in 1.15s cubic-bezier(0.5, 0, 0.3, 1) 1.3s both; }
+  .bc-line { animation: bc-line 1.15s cubic-bezier(0.5, 0, 0.3, 1) 1.3s both; }
+  .bc-shine { animation: bc-shine 0.9s ease-in-out 3.25s both; }
+  .bc-glow-old { animation: bc-glow-old 2.1s ease-in-out 0.2s both; }
+  .bc-glow-new { animation: bc-glow-new 1.6s ease-in-out 1.5s both; }
+  .bc-chip { animation: bc-chip 0.95s cubic-bezier(0.4, 0, 0.9, 0.6) var(--wait) both; }
+  .bc-ring { animation: bc-ring 1s cubic-bezier(0.2, 0.6, 0.35, 1) 2.45s both; }
+  .bc-ring-2 { animation-delay: 2.62s; }
+  .bc-spark { animation: bc-spark 1.15s cubic-bezier(0.16, 1, 0.3, 1) calc(2.45s + var(--wait, 0ms)) both; }
+  .bc-word-old { opacity: 1; animation: bc-wipe-out 0.7s cubic-bezier(0.5, 0, 0.3, 1) 1.55s both; }
+  .bc-word-new { animation: bc-wipe-in 0.7s cubic-bezier(0.5, 0, 0.3, 1) 1.55s both; }
+  .bc-step { transform-origin: left; animation: bc-step 0.7s cubic-bezier(0.5, 0, 0.3, 1) 1.55s both; }
+  .bc-rise { animation: jt-rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--wait, 2.6s) both; }
+}
+@keyframes bc-pop { from { transform: scale(0.3); opacity: 0; } 60% { opacity: 1; } to { transform: scale(1); opacity: 1; } }
+@keyframes bc-heat {
+  0%, 100% { transform: none; filter: none; }
+  20% { transform: translateX(-2px) rotate(-1.5deg); } 40% { transform: translateX(3px) rotate(1.8deg); }
+  60% { transform: translateX(-3px) rotate(-2deg); } 80% { transform: translateX(2px) rotate(1.5deg); filter: brightness(1.3); }
+}
+@keyframes bc-wipe-in { from { clip-path: inset(100% -10% -10% -10%); } to { clip-path: inset(-10%); } }
+@keyframes bc-wipe-out { from { clip-path: inset(-10%); } to { clip-path: inset(-10% -10% 100% -10%); } }
+@keyframes bc-line { 0% { top: 110%; opacity: 1; } 94% { opacity: 1; } 100% { top: -10%; opacity: 0; } }
+/* A full turn whose back is the front again, so the number never reads backwards. */
+@keyframes bc-spin {
+  0% { transform: perspective(700px) rotateY(0deg) scale(1); } 16% { transform: perspective(700px) rotateY(90deg) scale(1.08); }
+  16.01% { transform: perspective(700px) rotateY(-90deg) scale(1.08); } 46% { transform: perspective(700px) rotateY(90deg) scale(1.16); }
+  46.01% { transform: perspective(700px) rotateY(-90deg) scale(1.16); animation-timing-function: cubic-bezier(0.15, 0.6, 0.35, 1); } 100% { transform: perspective(700px) rotateY(0deg) scale(1); }
+}
+@keyframes bc-shine { 0% { transform: translateX(-45%); opacity: 0; } 20%, 80% { opacity: 1; } 100% { transform: translateX(45%); opacity: 0; } }
+@keyframes bc-glow-old { 0% { opacity: 0; transform: scale(0.6); } 50% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+@keyframes bc-glow-new { 0% { opacity: 0; transform: scale(0.8); } 65% { opacity: 1; transform: scale(1.18); } 100% { opacity: 0.8; transform: scale(1); } }
+@keyframes bc-chip { 0% { transform: none; opacity: 0; } 12% { opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(var(--dx), 9rem) rotate(var(--turn)); opacity: 0; } }
+@keyframes bc-ring { 0% { transform: scale(0.9); opacity: 0; } 15% { opacity: 0.9; } 100% { transform: scale(1.75); opacity: 0; } }
+@keyframes bc-spark {
+  0% { transform: translateY(-60px) scale(0.2); opacity: 0; }
+  20% { opacity: 1; }
+  60% { transform: translateY(var(--far)) scale(1); opacity: 1; }
+  100% { transform: translateY(calc(var(--far) - 8px)) scale(0); opacity: 0; }
+}
+@keyframes bc-step { from { transform: scaleX(0); } to { transform: none; } }
+
 /* ------------------------------------------------------------------ Loader
    components/jt-loader.tsx: the J draws, holds, then erases on a 1.6s loop; the dot pulses and pings. */
 .jt-loader { color: var(--foreground); }
